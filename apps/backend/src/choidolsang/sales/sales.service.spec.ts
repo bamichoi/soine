@@ -26,13 +26,16 @@ describe('ChoidolsangSalesService summary', () => {
   it('sums completed reservations by completion time, with trend, concepts and change', async () => {
     const { reservation, service } = createService([
       { _count: 3, _sum: { totalAmount: 800000 } },
+      { _count: 0, _sum: { cancelRevenue: null } },
       { _sum: { totalAmount: 400000 } },
+      { _sum: { cancelRevenue: null } },
       { _count: 2, _sum: { totalAmount: 600000 } },
       [
         { completedAt: new Date('2026-11-15T03:00:00.000Z'), totalAmount: 250000 },
         { completedAt: new Date('2026-11-22T03:00:00.000Z'), totalAmount: 550000 },
         { completedAt: new Date('2026-10-05T03:00:00.000Z'), totalAmount: 400000 },
       ],
+      [],
       [
         { concept: CONCEPT_A, totalAmount: 250000 },
         { concept: CONCEPT_B, totalAmount: 280000 },
@@ -88,8 +91,11 @@ describe('ChoidolsangSalesService summary', () => {
   it('returns zeros and no change rate when there are no sales', async () => {
     const { service } = createService([
       { _count: 0, _sum: { totalAmount: null } },
+      { _count: 0, _sum: { cancelRevenue: null } },
       { _sum: { totalAmount: null } },
+      { _sum: { cancelRevenue: null } },
       { _count: 0, _sum: { totalAmount: null } },
+      [],
       [],
       [],
     ]);
@@ -105,18 +111,87 @@ describe('ChoidolsangSalesService summary', () => {
   });
 });
 
-describe('ChoidolsangSalesService items', () => {
-  it('lists completed reservations of the period, newest completion first', async () => {
+describe('ChoidolsangSalesService cancel revenue', () => {
+  it('adds kept deposits of cancelled reservations by cancellation time', async () => {
     const { reservation, service } = createService([
-      1,
+      { _count: 2, _sum: { totalAmount: 500000 } },
+      { _count: 1, _sum: { cancelRevenue: 50000 } },
+      { _sum: { totalAmount: 200000 } },
+      { _sum: { cancelRevenue: 50000 } },
+      { _count: 0, _sum: { totalAmount: null } },
+      [
+        { completedAt: new Date('2026-11-15T03:00:00.000Z'), totalAmount: 250000 },
+        { completedAt: new Date('2026-11-22T03:00:00.000Z'), totalAmount: 250000 },
+      ],
+      [
+        // 11/30 23:30 한국 시간 = 11월
+        { cancelRevenue: 50000, cancelledAt: new Date('2026-11-30T14:30:00.000Z') },
+        // 11/1 00:10 한국 시간이지만 UTC로는 10월
+        { cancelRevenue: 30000, cancelledAt: new Date('2026-10-31T15:10:00.000Z') },
+      ],
+      [
+        { concept: CONCEPT_A, totalAmount: 250000 },
+        { concept: CONCEPT_A, totalAmount: 250000 },
+      ],
+    ]);
+
+    const summary = await service.summary({ month: '2026-11' });
+
+    expect(reservation.aggregate).toHaveBeenCalledWith({
+      _count: true,
+      _sum: { cancelRevenue: true },
+      where: {
+        cancelRevenue: { gt: 0 },
+        cancelledAt: {
+          gte: new Date('2026-10-31T15:00:00.000Z'),
+          lt: new Date('2026-11-30T15:00:00.000Z'),
+        },
+        status: 'cancelled',
+      },
+    });
+    expect(summary).toMatchObject({
+      // 건당 평균은 업무 완료 건만 센다.
+      averageAmount: 250000,
+      cancelRevenue: { count: 1, totalAmount: 50000 },
+      // (550,000 - 250,000) / 250,000
+      changeRate: 120,
+      completed: { count: 2, totalAmount: 500000 },
+      count: 2,
+      previousTotalAmount: 250000,
+      totalAmount: 550000,
+    });
+    expect(summary.trend.at(-1)).toEqual({ count: 4, month: '2026-11', totalAmount: 580000 });
+    // 컨셉별 매출은 업무 완료만, 비중도 업무 완료 합계 기준
+    expect(summary.byConcept).toEqual([
+      expect.objectContaining({ count: 2, share: 100, totalAmount: 500000 }),
+    ]);
+  });
+});
+
+const ROW = {
+  cancelRevenue: null,
+  cancelledAt: null,
+  completedAt: null,
+  concept: { name: '한복 클래식' },
+  createdAt: new Date('2026-11-01T00:00:00.000Z'),
+  customerName: '박민지',
+  eventAt: new Date('2026-11-15T02:00:00.000Z'),
+  totalAmount: 250000,
+};
+
+describe('ChoidolsangSalesService items', () => {
+  it('lists completed sales and cancel revenue of the period, newest first', async () => {
+    const { reservation, service } = createService([
+      [
+        { ...ROW, code: 'PWB9QT10', completedAt: new Date('2026-11-15T03:00:00.000Z') },
+        { ...ROW, code: 'OLDER001', completedAt: new Date('2026-11-02T03:00:00.000Z') },
+      ],
       [
         {
-          code: 'PWB9QT10',
-          completedAt: new Date('2026-11-15T03:00:00.000Z'),
-          concept: { name: '한복 클래식' },
-          customerName: '박민지',
-          eventAt: new Date('2026-11-15T02:00:00.000Z'),
-          totalAmount: 250000,
+          ...ROW,
+          cancelRevenue: 50000,
+          cancelledAt: new Date('2026-11-20T03:00:00.000Z'),
+          code: 'CANCEL01',
         },
       ],
     ]);
@@ -124,27 +199,41 @@ describe('ChoidolsangSalesService items', () => {
     const result = await service.items({ month: '2026-11', page: 1 });
 
     expect(reservation.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ orderBy: [{ completedAt: 'desc' }, { createdAt: 'desc' }] }),
+      expect.objectContaining({
+        where: expect.objectContaining({ cancelRevenue: { gt: 0 }, status: 'cancelled' }),
+      }),
     );
+    expect(result.items.map((item) => item.code)).toEqual(['CANCEL01', 'PWB9QT10', 'OLDER001']);
     expect(result.items[0]).toEqual({
-      code: 'PWB9QT10',
-      completedAt: '2026-11-15T03:00:00.000Z',
+      amount: 50000,
+      code: 'CANCEL01',
       conceptName: '한복 클래식',
       customerName: '박민지',
       eventAt: '2026-11-15T02:00:00.000Z',
-      totalAmount: 250000,
+      recordedAt: '2026-11-20T03:00:00.000Z',
+      status: 'cancelled',
     });
-    expect(result.pagination).toEqual({ page: 1, pageSize: 20, total: 1, totalPages: 1 });
+    expect(result.items[1]).toMatchObject({
+      amount: 250000,
+      recordedAt: '2026-11-15T03:00:00.000Z',
+      status: 'completed',
+    });
+    expect(result.pagination).toEqual({ page: 1, pageSize: 20, total: 3, totalPages: 1 });
   });
 
-  it('uses the requested page size', async () => {
-    const { reservation, service } = createService([45, []]);
+  it('uses the requested page and size', async () => {
+    const rows = Array.from({ length: 45 }, (_, index) => ({
+      ...ROW,
+      code: `CODE${String(index).padStart(4, '0')}`,
+      completedAt: new Date(Date.UTC(2026, 10, 1, 0, index)),
+    }));
+    const { service } = createService([rows, []]);
 
     const result = await service.items({ month: '2026-11', page: 2, size: 10 });
 
-    expect(reservation.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ skip: 10, take: 10 }),
-    );
+    expect(result.items).toHaveLength(10);
+    // 최근 순이므로 2페이지 첫 줄은 열한 번째로 늦은 행이다.
+    expect(result.items[0].code).toBe('CODE0034');
     expect(result.pagination).toEqual({ page: 2, pageSize: 10, total: 45, totalPages: 5 });
   });
 });

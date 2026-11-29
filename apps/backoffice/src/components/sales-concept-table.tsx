@@ -6,11 +6,13 @@ import { FAINT_CLASS_NAME, TAG_CLASS_NAME } from '@/lib/ui';
 
 const TH_CLASS_NAME = 'h-12 px-5 text-[13px] font-semibold whitespace-nowrap';
 
-// 돌상 컨셉별 매출. 비중은 얇은 막대로 함께 보여 준다.
+// 돌상 컨셉별 매출. 업무 완료 매출만 세며(취소 수익 제외), 비중은 얇은 막대로 함께 보여 준다.
 export function SalesConceptTable({ rows }: { rows: SalesSummary['byConcept'] }) {
   return (
     <section aria-label="돌상 컨셉별 매출">
-      <GroupHead count={`${formatCount(rows.length)}개`} title="돌상 컨셉별 매출" />
+      <GroupHead count={`${formatCount(rows.length)}개`} title="돌상 컨셉별 매출">
+        <span className={`text-xs ${FAINT_CLASS_NAME}`}>업무 완료 기준, 취소 수익 제외</span>
+      </GroupHead>
       {/* 표는 카드 안에서만 가로로 밀린다. */}
       <div className="overflow-x-auto rounded-[18px] bg-[var(--surface)]">
         <table className="w-full min-w-[32rem] table-fixed text-left text-sm">

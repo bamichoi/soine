@@ -1,7 +1,11 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
-import { buildReservationWhere, ChoidolsangReservationsService } from './reservations.service';
+import {
+  buildAssigneeWhere,
+  buildReservationWhere,
+  ChoidolsangReservationsService,
+} from './reservations.service';
 
 const CONCEPT = {
   components: [],
@@ -14,8 +18,10 @@ const CONCEPT = {
 };
 
 const RESERVATION = {
+  assignees: ['jo_yura'],
   babyGender: 'girl',
   babyName: '서윤',
+  cancelRevenue: null,
   cancelledAt: null,
   code: 'R7K3FQ9A',
   completedAt: null,
@@ -34,6 +40,7 @@ const RESERVATION = {
   id: 'reservation-1',
   inquiry: { code: '7K3FQ9AM' },
   inquiryId: 'inquiry-1',
+  refundAmount: null,
   requests: null,
   status: 'reserved',
   totalAmount: 300000,
@@ -41,6 +48,7 @@ const RESERVATION = {
 };
 
 const INPUT = {
+  assignees: ['jo_yura' as const, 'choi_gilwoo' as const],
   babyGender: 'boy' as const,
   babyName: '도윤',
   confirmedOn: '2026-11-24',
@@ -108,6 +116,8 @@ describe('ChoidolsangReservationsService create', () => {
     expect(mock.tx.$executeRaw).toHaveBeenCalled();
     expect(mock.reservation.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
+        // 담당자는 고정 목록 순서로 저장한다.
+        assignees: ['choi_gilwoo', 'jo_yura'],
         code: '7K3FQ9AM',
         conceptId: CONCEPT.id,
         confirmedOn: new Date('2026-11-24T00:00:00.000Z'),
@@ -127,7 +137,14 @@ describe('ChoidolsangReservationsService create', () => {
       data: { rejectionReason: null, status: 'confirmed' },
       where: { id: 'inquiry-1' },
     });
-    expect(result).toMatchObject({ balanceAmount: 250000, inquiryCode: '7K3FQ9AM' });
+    expect(result).toMatchObject({
+      assignees: ['jo_yura'],
+      balanceAmount: 250000,
+      cancelRevenue: null,
+      inquiryCode: '7K3FQ9AM',
+      refundAmount: null,
+      refundPolicy: { deadline: '2026-11-28' },
+    });
   });
 
   it('refuses a deposit larger than the total', async () => {
@@ -181,16 +198,73 @@ describe('ChoidolsangReservationsService status changes', () => {
     mock = createPrismaMock();
   });
 
-  it('cancels a reserved reservation and cancels the inquiry', async () => {
-    await mock.service.cancel('r7k3fq9a');
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('cancels a reserved reservation with the given refund and cancels the inquiry', async () => {
+    await mock.service.cancel('r7k3fq9a', { refundAmount: 20000 });
 
     expect(mock.reservation.updateMany).toHaveBeenCalledWith({
-      data: { cancelledAt: expect.any(Date), status: 'cancelled' },
-      where: { code: 'R7K3FQ9A', status: 'reserved' },
+      data: {
+        cancelRevenue: 30000,
+        cancelledAt: expect.any(Date),
+        refundAmount: 20000,
+        status: 'cancelled',
+      },
+      where: { code: 'R7K3FQ9A', depositAmount: 50000, status: 'reserved' },
     });
     expect(mock.inquiry.update).toHaveBeenCalledWith({
       data: { status: 'cancelled' },
       where: { id: 'inquiry-1' },
+    });
+  });
+
+  // 행사 2026-12-05 11:00(한국 시간) → 환불 마감일 11/28
+  it('refunds the whole deposit by default until the end of the deadline day', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-28T23:59:00+09:00') });
+
+    await mock.service.cancel('R7K3FQ9A');
+
+    expect(mock.reservation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ cancelRevenue: 0, refundAmount: 50000 }),
+      }),
+    );
+  });
+
+  it('refunds nothing by default from 6 days before the event (Korean midnight)', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-29T00:00:00+09:00') });
+
+    await mock.service.cancel('R7K3FQ9A', {});
+
+    expect(mock.reservation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ cancelRevenue: 50000, refundAmount: 0 }),
+      }),
+    );
+  });
+
+  it('accepts a refund of 0 or the whole deposit', async () => {
+    await mock.service.cancel('R7K3FQ9A', { refundAmount: 0 });
+    await mock.service.cancel('R7K3FQ9A', { refundAmount: 50000 });
+
+    expect(mock.reservation.updateMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a refund larger than the deposit with 400', async () => {
+    await expect(mock.service.cancel('R7K3FQ9A', { refundAmount: 50001 })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(mock.reservation.updateMany).not.toHaveBeenCalled();
+    expect(mock.inquiry.update).not.toHaveBeenCalled();
+  });
+
+  it('shows the refund deadline and the default refund for now', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-29T09:00:00+09:00') });
+
+    await expect(mock.service.findByCode('R7K3FQ9A')).resolves.toMatchObject({
+      refundPolicy: { deadline: '2026-11-28', defaultRefundAmount: 0 },
     });
   });
 
@@ -199,12 +273,19 @@ describe('ChoidolsangReservationsService status changes', () => {
 
     expect(mock.reservation.updateMany).toHaveBeenCalledWith({
       data: { completedAt: expect.any(Date), status: 'completed' },
-      where: { code: 'R7K3FQ9A', status: 'reserved' },
+      where: { code: 'R7K3FQ9A', depositAmount: 50000, status: 'reserved' },
     });
     expect(mock.inquiry.update).not.toHaveBeenCalled();
   });
 
-  it('returns 409 when the reservation is no longer reserved', async () => {
+  it('returns 409 for a completed or cancelled reservation', async () => {
+    mock.reservation.findUnique.mockResolvedValue({ ...RESERVATION, status: 'completed' });
+
+    await expect(mock.service.cancel('R7K3FQ9A')).rejects.toBeInstanceOf(ConflictException);
+    expect(mock.reservation.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('returns 409 when the reservation changed in the meantime', async () => {
     mock.reservation.updateMany.mockResolvedValue({ count: 0 });
 
     await expect(mock.service.cancel('R7K3FQ9A')).rejects.toBeInstanceOf(ConflictException);
@@ -225,6 +306,7 @@ describe('ChoidolsangReservationsService calendar', () => {
     mock = createPrismaMock();
     mock.reservation.findMany.mockResolvedValue([
       {
+        assignees: ['jo_yura', 'choi_gilwoo'],
         code: 'R7K3FQ9A',
         concept: { name: '한복 클래식' },
         customerName: '김고객',
@@ -251,6 +333,7 @@ describe('ChoidolsangReservationsService calendar', () => {
     );
     expect(items).toEqual([
       {
+        assignees: ['choi_gilwoo', 'jo_yura'],
         code: 'R7K3FQ9A',
         conceptName: '한복 클래식',
         customerName: '김고객',
@@ -322,6 +405,174 @@ describe('ChoidolsangReservationsService update', () => {
     mock.reservation.findUnique.mockResolvedValue(null);
 
     await expect(mock.service.update('ZZZZZZZZ', FIELDS)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('ChoidolsangReservationsService list', () => {
+  const NOW = new Date('2026-11-29T03:00:00.000Z');
+  const OVERDUE = { eventAt: { lt: NOW }, status: 'reserved' };
+
+  function createListMock(counts: { total: number; pinned: number; overdue: number }) {
+    const mock = createPrismaMock();
+    const prisma = {
+      $transaction: jest.fn(
+        (operations: unknown[]): Promise<unknown[]> =>
+          Promise.resolve(
+            operations.length === 3 && mock.reservation.findMany.mock.calls.length === 0
+              ? [counts.total, counts.pinned, counts.overdue]
+              : [counts.total, [], counts.overdue],
+          ),
+      ),
+      ...mock.tx,
+    };
+    mock.reservation.findMany.mockImplementation((args: { where: unknown }) =>
+      Promise.resolve(
+        JSON.stringify(args.where).includes('"NOT"')
+          ? [{ ...RESERVATION, eventAt: new Date('2026-12-05T02:00:00.000Z'), id: 'later' }]
+          : [{ ...RESERVATION, eventAt: new Date('2026-11-20T02:00:00.000Z'), id: 'overdue' }],
+      ),
+    );
+
+    return {
+      ...mock,
+      prisma,
+      service: new ChoidolsangReservationsService(prisma as unknown as PrismaService),
+    };
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('combines the search, the assignee filter and the status filter', async () => {
+    const mock = createListMock({ overdue: 0, pinned: 0, total: 0 });
+
+    await mock.service.list({ assignee: 'choi_gilwoo', status: 'reserved' });
+
+    expect(mock.reservation.count).toHaveBeenCalledWith({
+      where: {
+        // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+        AND: [{}, { assignees: { has: 'choi_gilwoo' } }, { status: 'reserved' }, {}],
+      },
+    });
+  });
+
+  it('puts overdue reservations first, oldest first, then the rest by the default order', async () => {
+    const mock = createListMock({ overdue: 1, pinned: 1, total: 2 });
+
+    const result = await mock.service.list({});
+
+    expect(mock.reservation.findMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
+        skip: 0,
+        take: 1,
+        // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+        where: { AND: [expect.anything(), OVERDUE] },
+      }),
+    );
+    expect(mock.reservation.findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        orderBy: [{ eventAt: 'desc' }, { eventAt: 'desc' }, { createdAt: 'desc' }],
+        skip: 0,
+        take: 19,
+        // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+        where: { AND: [expect.anything(), { NOT: OVERDUE }] },
+      }),
+    );
+    expect(result.items.map((item) => [item.id, item.needsCompletion])).toEqual([
+      ['overdue', true],
+      ['later', false],
+    ]);
+    expect(result.needsCompletionCount).toBe(1);
+  });
+
+  it('pages across the overdue block and the rest', async () => {
+    const mock = createListMock({ overdue: 25, pinned: 25, total: 60 });
+
+    await mock.service.list({ page: 2, size: 20 });
+
+    expect(mock.reservation.findMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ skip: 20, take: 5 }),
+    );
+    expect(mock.reservation.findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ skip: 0, take: 15 }),
+    );
+
+    mock.reservation.findMany.mockClear();
+    await mock.service.list({ page: 3, size: 20 });
+
+    expect(mock.reservation.findMany).toHaveBeenCalledTimes(1);
+    expect(mock.reservation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skip: 15, take: 20 }),
+    );
+  });
+
+  it('follows a chosen sort without pinning but still marks overdue reservations', async () => {
+    const mock = createListMock({ overdue: 1, pinned: 0, total: 1 });
+    mock.prisma.$transaction.mockResolvedValue([
+      1,
+      [{ ...RESERVATION, eventAt: new Date('2026-11-20T02:00:00.000Z') }],
+      1,
+    ]);
+
+    const result = await mock.service.list({ order: 'asc', sort: 'customerName' });
+
+    expect(mock.reservation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ customerName: 'asc' }, { eventAt: 'desc' }, { createdAt: 'desc' }],
+      }),
+    );
+    expect(result.items[0]?.needsCompletion).toBe(true);
+  });
+
+  it('filters only reservations that need completion', async () => {
+    const mock = createListMock({ overdue: 0, pinned: 0, total: 0 });
+
+    await mock.service.list({ needs: 'completion' });
+
+    expect(mock.reservation.count).toHaveBeenCalledWith({
+      // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+      where: { AND: [{}, {}, {}, OVERDUE] },
+    });
+  });
+
+  it('does not mark completed reservations or upcoming ones', async () => {
+    const mock = createListMock({ overdue: 0, pinned: 0, total: 1 });
+    mock.prisma.$transaction.mockResolvedValue([
+      2,
+      [
+        { ...RESERVATION, eventAt: new Date('2026-11-20T02:00:00.000Z'), status: 'completed' },
+        { ...RESERVATION, eventAt: new Date('2026-12-20T02:00:00.000Z') },
+      ],
+      0,
+    ]);
+
+    const result = await mock.service.list({ sort: 'eventAt' });
+
+    expect(result.items.map((item) => item.needsCompletion)).toEqual([false, false]);
+  });
+});
+
+describe('buildAssigneeWhere', () => {
+  it('finds reservations of one assignee, including ones shared with the other', () => {
+    expect(buildAssigneeWhere('jo_yura')).toEqual({ assignees: { has: 'jo_yura' } });
+  });
+
+  it('finds reservations without an assignee for none', () => {
+    expect(buildAssigneeWhere('none')).toEqual({ assignees: { isEmpty: true } });
+  });
+
+  it('does not filter without an assignee', () => {
+    expect(buildAssigneeWhere()).toEqual({});
   });
 });
 

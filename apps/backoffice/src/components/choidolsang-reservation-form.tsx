@@ -28,8 +28,11 @@ import {
   EXTRA_COMPONENTS_MAX_COUNT,
   getReservation,
   RESERVATION_AMOUNT_MAX,
+  RESERVATION_ASSIGNEE_LABELS,
+  RESERVATION_ASSIGNEES,
   RESERVATION_REQUESTS_MAX_LENGTH,
   type Reservation,
+  type ReservationAssignee,
   type ReservationFieldsInput,
   updateReservation,
 } from '@/lib/choidolsang-reservations-api';
@@ -53,6 +56,7 @@ const INQUIRIES_PATH = '/choidolsang/inquiries';
 const RESERVATIONS_PATH = '/choidolsang/reservations';
 
 type FormValues = {
+  assignees: ReservationAssignee[];
   customerName: string;
   customerPhone: string;
   eventDate: string;
@@ -75,6 +79,8 @@ function getValuesFromReservation(reservation: Reservation): FormValues {
   const event = toSeoulDateAndTime(reservation.eventAt);
 
   return {
+    // 담당자 도입 전 예약은 비어 있으므로 저장 전에 골라야 한다.
+    assignees: reservation.assignees,
     babyGender: reservation.babyGender,
     babyName: reservation.babyName,
     conceptId: reservation.concept.id,
@@ -101,6 +107,7 @@ function getInitialValues(inquiry: InquiryDetail): FormValues {
   const concept = inquiry.desiredConcept;
 
   return {
+    assignees: [],
     // 아기 성별은 둘 중 하나를 반드시 고른다. 기본은 남아.
     babyGender: 'boy',
     babyName: '',
@@ -121,6 +128,10 @@ function getInitialValues(inquiry: InquiryDetail): FormValues {
 }
 
 function validateRequired(values: FormValues): string | null {
+  if (values.assignees.length === 0) {
+    return '담당자를 한 명 이상 골라 주세요.';
+  }
+
   if (!values.customerName.trim()) {
     return '예약자 성함을 입력해 주세요.';
   }
@@ -176,6 +187,7 @@ function buildInput(values: FormValues): ReservationFieldsInput | string {
   }
 
   return {
+    assignees: values.assignees,
     babyGender: values.babyGender,
     babyName: values.babyName.trim(),
     conceptId: values.conceptId,
@@ -303,6 +315,21 @@ function ReservationForm({ target }: { target: FormTarget }) {
 
       <fieldset className="flex flex-col gap-8" disabled={isSubmitting}>
         <legend className="sr-only">예약 정보</legend>
+
+        <section className="flex flex-col gap-5">
+          <SectionTitle>담당</SectionTitle>
+          <FormField hint="한 명 또는 두 명 모두 고를 수 있습니다." label="담당자" required>
+            <MultiChoiceButtons
+              label="담당자"
+              onChange={(assignees) => update('assignees', assignees)}
+              options={RESERVATION_ASSIGNEES.map((assignee) => ({
+                label: RESERVATION_ASSIGNEE_LABELS[assignee],
+                value: assignee,
+              }))}
+              values={values.assignees}
+            />
+          </FormField>
+        </section>
 
         <section className="flex flex-col gap-5">
           <SectionTitle>행사</SectionTitle>
@@ -548,6 +575,48 @@ function ChoiceButtons<T extends string | boolean>({
             className={chipClassName(isSelected, 'card')}
             key={String(option.value)}
             onClick={() => onChange(option.value)}
+            type="button"
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </fieldset>
+  );
+}
+
+// 여러 개를 고르는 칩 묶음 (흰 카드 안). 누르면 켜고 끈다. 고른 값은 options 순서로 둔다.
+function MultiChoiceButtons<T extends string>({
+  label,
+  options,
+  values,
+  onChange,
+}: {
+  label: string;
+  options: { label: string; value: T }[];
+  values: T[];
+  onChange: (values: T[]) => void;
+}) {
+  return (
+    <fieldset className="flex flex-wrap gap-2">
+      <legend className="sr-only">{label}</legend>
+      {options.map((option) => {
+        const isSelected = values.includes(option.value);
+
+        return (
+          <button
+            aria-pressed={isSelected}
+            className={chipClassName(isSelected, 'card')}
+            key={option.value}
+            onClick={() =>
+              onChange(
+                options
+                  .map((item) => item.value)
+                  .filter((value) =>
+                    value === option.value ? !isSelected : values.includes(value),
+                  ),
+              )
+            }
             type="button"
           >
             {option.label}

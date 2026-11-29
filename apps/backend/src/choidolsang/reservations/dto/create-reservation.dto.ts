@@ -1,6 +1,8 @@
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsIn,
@@ -20,6 +22,11 @@ import { cleanStringList } from '../../concepts/dto/concept.dto';
 import { DateOnlyField } from '../../inquiries/dto/create-inquiry.dto';
 
 export const BABY_GENDERS = ['boy', 'girl'] as const;
+/** 예약 담당자 (고정 목록, ADR-0012). 화면 이름은 프론트 라벨 상수에 둔다. */
+export const RESERVATION_ASSIGNEES = ['choi_gilwoo', 'jo_yura'] as const;
+export type ReservationAssignee = (typeof RESERVATION_ASSIGNEES)[number];
+/** 담당자 필터에서 '담당자 없음(미정)' */
+export const RESERVATION_ASSIGNEE_NONE = 'none';
 export const RESERVATION_AMOUNT_MAX = 100_000_000;
 export const DEFAULT_DEPOSIT_AMOUNT = 50_000;
 export const EXTRA_COMPONENTS_MAX_COUNT = 50;
@@ -127,6 +134,14 @@ export class ReservationFieldsDto {
   /** 예약 확정 날짜 (YYYY-MM-DD) */
   @DateOnlyField()
   confirmedOn!: string;
+
+  /** 담당자. 한 명 이상, 겹치지 않게 */
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(RESERVATION_ASSIGNEES.length)
+  @ArrayUnique()
+  @IsIn(RESERVATION_ASSIGNEES, { each: true })
+  assignees!: ReservationAssignee[];
 }
 
 /** 문의에서 예약을 만든다. */
@@ -140,6 +155,18 @@ export class CreateReservationDto extends ReservationFieldsDto {
 
 /** 예약중인 예약을 고친다. 문의는 바꿀 수 없다. */
 export class UpdateReservationDto extends ReservationFieldsDto {}
+
+/**
+ * 예약을 취소환불한다. 환불액(원)을 보내지 않으면 환불 규칙값(ADR-0012)을 쓴다.
+ * 0 ~ 예약금 범위만 받는다(예약금보다 크면 400, 서비스에서 확인).
+ */
+export class CancelReservationDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(RESERVATION_AMOUNT_MAX)
+  refundAmount?: number;
+}
 
 /** 검색 항목. all은 모든 항목에서 찾는다. */
 export const RESERVATION_SEARCH_FIELDS = [
@@ -162,8 +189,16 @@ export const RESERVATION_SORT_FIELDS = [
 ] as const;
 export type ReservationSortField = (typeof RESERVATION_SORT_FIELDS)[number];
 export const RESERVATION_FILTER_STATUSES = ['reserved', 'completed', 'cancelled'] as const;
+export const RESERVATION_ASSIGNEE_FILTERS = [
+  ...RESERVATION_ASSIGNEES,
+  RESERVATION_ASSIGNEE_NONE,
+] as const;
+export type ReservationAssigneeFilter = (typeof RESERVATION_ASSIGNEE_FILTERS)[number];
 export const RESERVATION_SORT_ORDERS = ['asc', 'desc'] as const;
 export type ReservationSortOrder = (typeof RESERVATION_SORT_ORDERS)[number];
+/** 할 일 필터. completion은 행사 일시가 지났는데 업무 완료가 안 된(예약중) 예약 */
+export const RESERVATION_NEEDS = ['completion'] as const;
+export type ReservationNeeds = (typeof RESERVATION_NEEDS)[number];
 
 export class ListReservationsQueryDto {
   @IsOptional()
@@ -194,6 +229,17 @@ export class ListReservationsQueryDto {
   @IsIn(RESERVATION_FILTER_STATUSES)
   status?: (typeof RESERVATION_FILTER_STATUSES)[number];
 
+  /** 담당자 필터. 그 사람이 담당자에 들어 있는 예약, none이면 담당자가 비어 있는(미정) 예약 */
+  @IsOptional()
+  @IsIn(RESERVATION_ASSIGNEE_FILTERS)
+  assignee?: ReservationAssigneeFilter;
+
+  /** completion이면 업무 완료가 필요한 예약만 */
+  @IsOptional()
+  @IsIn(RESERVATION_NEEDS)
+  needs?: ReservationNeeds;
+
+  /** 정렬 열. 없으면 업무 완료가 필요한 예약을 맨 위에 두고 그 아래는 행사 일시가 늦은 순 */
   @IsOptional()
   @IsIn(RESERVATION_SORT_FIELDS)
   sort?: ReservationSortField;

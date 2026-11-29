@@ -9,6 +9,7 @@ import {
   type ChoidolsangBabyGender,
   type ChoidolsangConcept,
   type ChoidolsangReservation,
+  type ChoidolsangReservationAssignee,
   type ChoidolsangReservationStatus,
   Prisma,
 } from '../../generated/prisma/client';
@@ -16,16 +17,23 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { normalizeInquiryCode } from '../inquiries/inquiry-code';
 import {
+  type CancelReservationDto,
   type CreateReservationDto,
   DEFAULT_DEPOSIT_AMOUNT,
   type ListReservationsQueryDto,
+  RESERVATION_ASSIGNEE_NONE,
+  RESERVATION_ASSIGNEES,
+  type ReservationAssigneeFilter,
   type ReservationCalendarQueryDto,
   type ReservationFieldsDto,
+  type ReservationNeeds,
   type ReservationSearchField,
   type ReservationSortField,
   type ReservationSortOrder,
   type UpdateReservationDto,
 } from './dto/create-reservation.dto';
+import { buildOverdueWhere, isOverdueReservation } from './overdue';
+import { getDefaultRefundAmount, getRefundDeadline } from './refund-policy';
 
 /** 예약을 만들 수 있는 문의 상태. 예약확정·취소된 문의는 이미 예약이 있다. */
 const RESERVABLE_INQUIRY_STATUSES = new Set(['pending', 'rejected']);
@@ -57,8 +65,21 @@ export type Reservation = {
   /** 예약 확정 날짜 (YYYY-MM-DD) */
   confirmedOn: string;
   status: ChoidolsangReservationStatus;
+  /** 담당자. 비어 있으면 미정(담당자 도입 전 예약) */
+  assignees: ChoidolsangReservationAssignee[];
   cancelledAt: string | null;
+  /** 취소 때 돌려준 예약금 (원). 취소환불된 예약만 값이 있다. */
+  refundAmount: number | null;
+  /** 취소 수익 (원) = 예약금 - 환불액. 취소 시각 기준 매출에 들어간다. */
+  cancelRevenue: number | null;
+  /**
+   * 환불 규칙(ADR-0012). deadline(한국 날짜)까지 취소하면 예약금 전액 환불.
+   * defaultRefundAmount는 지금 취소할 때의 규칙값으로, 취소 창의 기본값이다.
+   */
+  refundPolicy: { deadline: string; defaultRefundAmount: number };
   completedAt: string | null;
+  /** 행사 일시가 지났는데 아직 예약중이라 업무 완료가 필요하다 (ADR-0013) */
+  needsCompletion: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -71,6 +92,7 @@ export type ReservationCalendarItem = {
   eventLocation: string;
   conceptName: string;
   status: ChoidolsangReservationStatus;
+  assignees: ChoidolsangReservationAssignee[];
 };
 
 /** 달력 조회 기간 최대 길이. 6주짜리 월 달력(42일)을 넉넉히 덮는다. */
@@ -80,6 +102,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export type ReservationListResponse = {
   items: Reservation[];
   pagination: Pagination;
+  /** 업무 완료가 필요한 예약 수. 검색·필터와 관계없이 전체에서 센다(목록 위 안내 줄). */
+  needsCompletionCount: number;
 };
 
 type ReservationWithRelations = ChoidolsangReservation & {
@@ -92,12 +116,14 @@ const RESERVATION_INCLUDE = {
   inquiry: { select: { code: true } },
 } satisfies Prisma.ChoidolsangReservationInclude;
 
-function toReservation(reservation: ReservationWithRelations): Reservation {
+function toReservation(reservation: ReservationWithRelations, now = new Date()): Reservation {
   return {
+    assignees: sortAssignees(reservation.assignees),
     babyGender: reservation.babyGender,
     babyName: reservation.babyName,
     balanceAmount: reservation.totalAmount - reservation.depositAmount,
     cancelledAt: reservation.cancelledAt?.toISOString() ?? null,
+    cancelRevenue: reservation.cancelRevenue,
     code: reservation.code,
     completedAt: reservation.completedAt?.toISOString() ?? null,
     concept: {
@@ -117,6 +143,16 @@ function toReservation(reservation: ReservationWithRelations): Reservation {
     hasSnap: reservation.hasSnap,
     id: reservation.id,
     inquiryCode: reservation.inquiry.code,
+    needsCompletion: isOverdueReservation(reservation, now),
+    refundAmount: reservation.refundAmount,
+    refundPolicy: {
+      deadline: getRefundDeadline(reservation.eventAt),
+      defaultRefundAmount: getDefaultRefundAmount(
+        reservation.eventAt,
+        reservation.depositAmount,
+        now,
+      ),
+    },
     requests: reservation.requests,
     status: reservation.status,
     totalAmount: reservation.totalAmount,
@@ -124,9 +160,35 @@ function toReservation(reservation: ReservationWithRelations): Reservation {
   };
 }
 
+/** 할 일 필터. completion이면 업무 완료가 필요한 예약만 */
+export function buildNeedsWhere(needs: ReservationNeeds | undefined, now: Date): ReservationWhere {
+  return needs === 'completion' ? buildOverdueWhere(now) : {};
+}
+
+/** 담당자는 고정 목록 순서(최길우 → 조유라)로 둔다. */
+function sortAssignees(
+  assignees: ChoidolsangReservationAssignee[],
+): ChoidolsangReservationAssignee[] {
+  return [...new Set(assignees)].sort(
+    (a, b) => RESERVATION_ASSIGNEES.indexOf(a) - RESERVATION_ASSIGNEES.indexOf(b),
+  );
+}
+
+/** 담당자 필터. none은 담당자가 비어 있는(미정) 예약 */
+export function buildAssigneeWhere(assignee?: ReservationAssigneeFilter): ReservationWhere {
+  if (!assignee) {
+    return {};
+  }
+
+  return assignee === RESERVATION_ASSIGNEE_NONE
+    ? { assignees: { isEmpty: true } }
+    : { assignees: { has: assignee } };
+}
+
 // 입력을 저장할 값으로 바꾼다. 비운 선택 항목은 null, 날짜만 받는 값은 UTC 자정으로 넣는다.
 function toReservationData(input: ReservationFieldsDto, depositAmount: number) {
   return {
+    assignees: sortAssignees(input.assignees),
     babyGender: input.babyGender,
     babyName: input.babyName,
     confirmedOn: new Date(`${input.confirmedOn}T00:00:00.000Z`),
@@ -205,30 +267,97 @@ const RESERVATION_ORDER_BY: Record<
 export class ChoidolsangReservationsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * 예약 목록. 정렬을 고르지 않으면 업무 완료가 필요한 예약(행사 일시 오름차순)을 맨 위에 두고,
+   * 그 아래에 나머지를 행사 일시가 늦은 순으로 둔다. 정렬을 고르면 그 정렬만 따른다.
+   */
   async list({
     field = 'all',
     order = 'desc',
     page = 1,
     size = DEFAULT_PAGE_SIZE,
     q = '',
-    sort = 'eventAt',
+    sort,
     status,
+    assignee,
+    needs,
   }: ListReservationsQueryDto = {}): Promise<ReservationListResponse> {
-    const where = { ...buildReservationWhere(field, q), ...(status ? { status } : {}) };
-    const [total, reservations] = await this.prisma.$transaction([
+    const now = new Date();
+    const overdue = buildOverdueWhere(now);
+    const where: ReservationWhere = {
+      // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+      AND: [
+        buildReservationWhere(field, q),
+        buildAssigneeWhere(assignee),
+        status ? { status } : {},
+        buildNeedsWhere(needs, now),
+      ],
+    };
+    // 같은 값끼리는 행사가 늦은 것, 최근 예약 순.
+    const orderBy: Prisma.ChoidolsangReservationOrderByWithRelationInput[] = [
+      RESERVATION_ORDER_BY[sort ?? 'eventAt'](order),
+      { eventAt: 'desc' },
+      { createdAt: 'desc' },
+    ];
+    const skip = (page - 1) * size;
+
+    if (sort) {
+      const [total, reservations, needsCompletionCount] = await this.prisma.$transaction([
+        this.prisma.choidolsangReservation.count({ where }),
+        this.prisma.choidolsangReservation.findMany({
+          include: RESERVATION_INCLUDE,
+          orderBy,
+          skip,
+          take: size,
+          where,
+        }),
+        this.prisma.choidolsangReservation.count({ where: overdue }),
+      ]);
+
+      return {
+        items: reservations.map((reservation) => toReservation(reservation, now)),
+        needsCompletionCount,
+        pagination: toPagination(page, size, total),
+      };
+    }
+
+    // 기본 정렬: [업무 완료 필요 | 나머지] 두 구간을 이어 붙여 페이지를 자른다.
+    // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+    const pinnedWhere: ReservationWhere = { AND: [where, overdue] };
+    // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+    const restWhere: ReservationWhere = { AND: [where, { NOT: overdue }] };
+    const [total, pinnedTotal, needsCompletionCount] = await this.prisma.$transaction([
       this.prisma.choidolsangReservation.count({ where }),
-      this.prisma.choidolsangReservation.findMany({
-        include: RESERVATION_INCLUDE,
-        // 기본은 행사 날짜가 늦은 것부터. 같은 값끼리는 행사가 늦은 것, 최근 예약 순.
-        orderBy: [RESERVATION_ORDER_BY[sort](order), { eventAt: 'desc' }, { createdAt: 'desc' }],
-        skip: (page - 1) * size,
-        take: size,
-        where,
-      }),
+      this.prisma.choidolsangReservation.count({ where: pinnedWhere }),
+      this.prisma.choidolsangReservation.count({ where: overdue }),
+    ]);
+    const pinnedTake = Math.max(0, Math.min(size, pinnedTotal - skip));
+    const restTake = size - pinnedTake;
+    const [pinned, rest] = await Promise.all([
+      pinnedTake > 0
+        ? this.prisma.choidolsangReservation.findMany({
+            include: RESERVATION_INCLUDE,
+            // 오래 밀린 것부터
+            orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
+            skip,
+            take: pinnedTake,
+            where: pinnedWhere,
+          })
+        : Promise.resolve([]),
+      restTake > 0
+        ? this.prisma.choidolsangReservation.findMany({
+            include: RESERVATION_INCLUDE,
+            orderBy,
+            skip: Math.max(0, skip - pinnedTotal),
+            take: restTake,
+            where: restWhere,
+          })
+        : Promise.resolve([]),
     ]);
 
     return {
-      items: reservations.map(toReservation),
+      items: [...pinned, ...rest].map((reservation) => toReservation(reservation, now)),
+      needsCompletionCount,
       pagination: toPagination(page, size, total),
     };
   }
@@ -252,6 +381,7 @@ export class ChoidolsangReservationsService {
     const reservations = await this.prisma.choidolsangReservation.findMany({
       orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
       select: {
+        assignees: true,
         code: true,
         concept: { select: { name: true } },
         customerName: true,
@@ -263,6 +393,7 @@ export class ChoidolsangReservationsService {
     });
 
     return reservations.map((reservation) => ({
+      assignees: sortAssignees(reservation.assignees),
       code: reservation.code,
       conceptName: reservation.concept.name,
       customerName: reservation.customerName,
@@ -390,20 +521,47 @@ export class ChoidolsangReservationsService {
     return this.findByCode(code);
   }
 
-  /** 예약중인 예약을 취소환불로 바꾸고, 이어진 문의를 취소로 바꾼다. */
-  cancel(rawCode: string): Promise<Reservation> {
-    return this.finish(rawCode, { cancelledAt: new Date(), status: 'cancelled' }, 'cancelled');
+  /**
+   * 예약중인 예약을 취소환불로 바꾸고, 이어진 문의를 취소로 바꾼다.
+   * 환불액을 보내지 않으면 환불 규칙값을 쓰고, 보내면 0 ~ 예약금인지 확인한다(아니면 400).
+   * 취소 수익 = 예약금 - 환불액. 사람이 확정해야 함: 환불·취소 수익 계산.
+   */
+  cancel(rawCode: string, input: CancelReservationDto = {}): Promise<Reservation> {
+    return this.finish(
+      rawCode,
+      (reservation) => {
+        const cancelledAt = new Date();
+        const refundAmount =
+          input.refundAmount ??
+          getDefaultRefundAmount(reservation.eventAt, reservation.depositAmount, cancelledAt);
+
+        if (refundAmount < 0 || refundAmount > reservation.depositAmount) {
+          throw new BadRequestException('refundAmount must be between 0 and depositAmount');
+        }
+
+        return {
+          cancelledAt,
+          cancelRevenue: reservation.depositAmount - refundAmount,
+          refundAmount,
+          status: 'cancelled',
+        };
+      },
+      'cancelled',
+    );
   }
 
-  /** 예약중인 예약을 업무 완료로 바꾼다. 완료 시각은 나중에 매출 집계 기준이 된다. */
+  /** 예약중인 예약을 업무 완료로 바꾼다. 완료 시각은 매출 집계 기준이 된다. */
   complete(rawCode: string): Promise<Reservation> {
-    return this.finish(rawCode, { completedAt: new Date(), status: 'completed' }, null);
+    return this.finish(rawCode, () => ({ completedAt: new Date(), status: 'completed' }), null);
   }
 
   // 예약중(reserved)일 때만 바꾼다. 동시에 눌러도 한 번만 반영되도록 조건부로 갱신한다.
   private async finish(
     rawCode: string,
-    data: Prisma.ChoidolsangReservationUpdateManyMutationInput,
+    buildData: (reservation: {
+      depositAmount: number;
+      eventAt: Date;
+    }) => Prisma.ChoidolsangReservationUpdateManyMutationInput,
     inquiryStatus: 'cancelled' | null,
   ): Promise<Reservation> {
     const code = normalizeInquiryCode(rawCode);
@@ -414,7 +572,7 @@ export class ChoidolsangReservationsService {
 
     await this.prisma.$transaction(async (tx) => {
       const reservation = await tx.choidolsangReservation.findUnique({
-        select: { inquiryId: true, status: true },
+        select: { depositAmount: true, eventAt: true, inquiryId: true, status: true },
         where: { code },
       });
 
@@ -422,15 +580,20 @@ export class ChoidolsangReservationsService {
         throw reservationNotFound();
       }
 
-      const { count } = await tx.choidolsangReservation.updateMany({
-        data,
-        where: { code, status: 'reserved' },
-      });
-
-      if (count === 0) {
+      if (reservation.status !== 'reserved') {
         throw new ConflictException(
           `Reservation status must be reserved but is ${reservation.status}`,
         );
+      }
+
+      // 예약중인 동안에는 예약금이 바뀔 수 있으므로, 읽은 예약금이 그대로일 때만 바꾼다.
+      const { count } = await tx.choidolsangReservation.updateMany({
+        data: buildData(reservation),
+        where: { code, depositAmount: reservation.depositAmount, status: 'reserved' },
+      });
+
+      if (count === 0) {
+        throw new ConflictException('Reservation changed while finishing');
       }
 
       if (inquiryStatus) {

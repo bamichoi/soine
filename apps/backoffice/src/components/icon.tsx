@@ -7,6 +7,7 @@ const ICON_NAMES = [
   'arrow-down',
   'arrow-left',
   'arrow-up',
+  'bell',
   'calendar',
   'chart-bar',
   'check',

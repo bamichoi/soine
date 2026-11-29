@@ -18,6 +18,8 @@ import {
 } from '@/lib/calendar';
 import { getSeoulToday, toSeoulDateAndTime } from '@/lib/choidolsang-inquiries-api';
 import {
+  ASSIGNEE_UNSET_LABEL,
+  formatAssignees,
   listCalendarReservations,
   type ReservationCalendarItem,
   type ReservationStatus,
@@ -203,6 +205,9 @@ function ReservationRow({ item }: { item: ReservationCalendarItem }) {
           <span className="block truncate text-base font-bold">{item.eventLocation}</span>
           <span className="mt-0.5 block truncate text-sm text-[var(--muted)]">
             {item.conceptName} · {item.customerName}
+          </span>
+          <span className={`mt-0.5 block truncate text-xs font-semibold ${FAINT_CLASS_NAME}`}>
+            담당 {formatAssignees(item.assignees) ?? ASSIGNEE_UNSET_LABEL}
           </span>
         </span>
         <ReservationStatusBadge status={item.status} />

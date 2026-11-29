@@ -1,16 +1,33 @@
 'use client';
 
 import { CopyCodeButton } from '@/components/copy-code-button';
-import { type ListColumn, ListTable } from '@/components/list-table';
+import {
+  type ListColumn,
+  type ListHiddenFilter,
+  type ListSelectFilter,
+  type ListSummaryContext,
+  ListTable,
+} from '@/components/list-table';
 import { ReservationStatusBadge } from '@/components/reservation-status-badge';
+import { StatusBadge } from '@/components/status-badge';
 import { formatSeoulDateTime } from '@/lib/choidolsang-inquiries-api';
 import {
+  ASSIGNEE_FILTER_NONE,
+  ASSIGNEE_UNSET_LABEL,
+  formatAssignees,
   listReservations,
+  NEEDS_COMPLETION_LABEL,
+  RESERVATION_ASSIGNEE_LABELS,
+  RESERVATION_ASSIGNEES,
+  RESERVATION_NEEDS_COMPLETION,
+  RESERVATION_NEEDS_PARAM,
   RESERVATION_STATUS_LABELS,
   RESERVATION_STATUSES,
   type Reservation,
+  type ReservationListResponse,
 } from '@/lib/choidolsang-reservations-api';
 import { formatWon } from '@/lib/money';
+import { FAINT_CLASS_NAME, TEXT_BUTTON_CLASS_NAME } from '@/lib/ui';
 
 const COLUMNS: ListColumn<Reservation>[] = [
   { key: 'code', label: '예약 번호', render: () => null },
@@ -54,9 +71,25 @@ const COLUMNS: ListColumn<Reservation>[] = [
     sortField: 'totalAmount',
   },
   {
+    key: 'assignees',
+    label: '담당자',
+    // 담당자 도입 전 예약은 비어 있어 '미정'으로 보인다.
+    render: (r) => (
+      <span className={`whitespace-nowrap ${r.assignees.length > 0 ? '' : FAINT_CLASS_NAME}`}>
+        {formatAssignees(r.assignees) ?? ASSIGNEE_UNSET_LABEL}
+      </span>
+    ),
+  },
+  {
     key: 'status',
     label: '상태',
-    render: (r) => <ReservationStatusBadge status={r.status} />,
+    // 행사 일시가 지난 예약중 예약은 상태 옆에 '완료 필요'를 붙인다(색만으로 구분하지 않는다).
+    render: (r) => (
+      <span className="flex items-center gap-1.5">
+        <ReservationStatusBadge status={r.status} />
+        {r.needsCompletion ? <StatusBadge label={NEEDS_COMPLETION_LABEL} tone="idle" /> : null}
+      </span>
+    ),
     sortField: 'status',
   },
 ];
@@ -66,6 +99,70 @@ const STATUS_OPTIONS = RESERVATION_STATUSES.map((value) => ({
   value,
 }));
 
+// 담당자 필터: 그 사람이 들어 있는 예약(둘이 함께 맡은 예약 포함), 미정은 담당자가 빈 예약
+const SELECT_FILTERS: ListSelectFilter[] = [
+  {
+    allLabel: '담당자 전체',
+    label: '담당자',
+    options: [
+      ...RESERVATION_ASSIGNEES.map((value) => ({
+        label: RESERVATION_ASSIGNEE_LABELS[value],
+        value,
+      })),
+      { label: ASSIGNEE_UNSET_LABEL, value: ASSIGNEE_FILTER_NONE },
+    ],
+    param: 'assignee',
+  },
+];
+
+const HIDDEN_FILTERS: ListHiddenFilter[] = [
+  { param: RESERVATION_NEEDS_PARAM, values: [RESERVATION_NEEDS_COMPLETION] },
+];
+
+/** 업무 완료가 필요한 행: 왼쪽 warning 세로 막대 + 옅은 warning 바탕 */
+function getRowClassName(r: Reservation): string {
+  return r.needsCompletion
+    ? 'bg-[var(--warning-soft)]/50 [&>td:first-child]:shadow-[inset_3px_0_0_var(--warning)]'
+    : '';
+}
+
+/** 표 위 안내 줄: 'N건 업무 완료 필요' + 그것만 보기 / 전체 보기 */
+function NeedsCompletionSummary({
+  data,
+  filters,
+  setFilter,
+}: ListSummaryContext<ReservationListResponse>) {
+  const isFiltered = filters[RESERVATION_NEEDS_PARAM] === RESERVATION_NEEDS_COMPLETION;
+
+  if (!isFiltered && data.needsCompletionCount === 0) {
+    return null;
+  }
+
+  return (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-[14px] bg-[var(--warning-soft)] px-4 py-2.5 text-sm">
+      <p className="min-w-0">
+        <strong className="font-bold text-[var(--warning)]">
+          {data.needsCompletionCount.toLocaleString()}건 업무 완료 필요
+        </strong>
+        <span className="ml-2 text-[var(--muted)]">
+          {isFiltered
+            ? '업무 완료가 필요한 예약만 보고 있어요.'
+            : '행사 일시가 지났는데 아직 예약중인 예약이에요. 목록 맨 위에 있어요.'}
+        </span>
+      </p>
+      <button
+        className={TEXT_BUTTON_CLASS_NAME}
+        onClick={() =>
+          setFilter(RESERVATION_NEEDS_PARAM, isFiltered ? null : RESERVATION_NEEDS_COMPLETION)
+        }
+        type="button"
+      >
+        {isFiltered ? '전체 보기' : '이것만 보기'}
+      </button>
+    </div>
+  );
+}
+
 // 예약 목록. 예약은 문의에서 만들므로 여기에는 추가 버튼이 없다.
 export function ChoidolsangReservationTable() {
   return (
@@ -73,8 +170,10 @@ export function ChoidolsangReservationTable() {
       columns={COLUMNS}
       defaultSort={{ field: 'eventAt', order: 'desc' }}
       emptyText="아직 예약이 없습니다. 문의 상세에서 예약 진행을 눌러 예약을 만들어 주세요."
+      hiddenFilters={HIDDEN_FILTERS}
       load={listReservations}
-      minWidth="56rem"
+      minWidth="64rem"
+      rowClassName={getRowClassName}
       rowLink={(r, listQuery) => ({
         extra: <CopyCodeButton code={r.code} label="예약 번호" />,
         href: `/choidolsang/reservations/${r.code}${listQuery}`,
@@ -89,7 +188,9 @@ export function ChoidolsangReservationTable() {
         { label: '돌상 컨셉', value: 'concept' },
         { label: '행사 장소', value: 'eventLocation' },
       ]}
+      selectFilters={SELECT_FILTERS}
       statusOptions={STATUS_OPTIONS}
+      summary={NeedsCompletionSummary}
       title="예약"
       unit="건"
     />
