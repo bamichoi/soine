@@ -9,7 +9,7 @@ pnpm 워크스페이스 모노레포. 초이돌상(choidolsang) 서비스와 굿
 | 도메인                  | 앱                      | 용도                                             |
 | ----------------------- | ----------------------- | ------------------------------------------------ |
 | `choidolsang.com`       | `apps/choidolsang-web`  | 초이돌상 고객용 서비스                           |
-| `admin.choidolsang.com` | `apps/backoffice`       | 로그인 화면에서 서비스 탭을 골라 `/choidolsang` 또는 `/goodplace` 백오피스로 로그인 |
+| `admin.choidolsang.com` | `apps/backoffice`       | 관리자 계정 하나로 로그인(탭에서 고른 서비스로 이동), 권한 있는 `/choidolsang`·`/goodplace` 백오피스를 헤더에서 전환 |
 | `api.choidolsang.com`   | `apps/backend`          | 공통 REST API                                    |
 
 ## 구조
@@ -29,8 +29,11 @@ docs/adr/              # 아키텍처 의사결정 기록
 - 초이돌상과 굿플레이스는 DB에서 PostgreSQL 스키마(`choidolsang`, `goodplace`)로 논리적으로 분리한다.
   - 각 서비스의 테이블은 자기 스키마에 둔다 (Prisma `@@schema`).
   - 두 스키마의 테이블끼리 관계(외래키)를 맺지 않는다.
-  - 관리자 계정과 세션도 서비스마다 따로 있다. 한 계정으로 두 서비스에 로그인하지 않는다.
+  - 관리자 계정·서비스 권한·세션은 공통 `admin` 스키마에 하나로 둔다. 계정마다 쓸 수 있는 서비스
+    (`admin.admin_service_access`)가 있고, 한 번 로그인하면 권한 있는 서비스를 오갈 수 있다 (ADR-0014).
+  - 서비스 스키마(`choidolsang`, `goodplace`)의 테이블은 `admin` 스키마와 외래키를 맺지 않는다.
 - 백오피스의 서비스 분기(`/choidolsang`, `/goodplace`) 접근 권한은 반드시 백엔드에서 강제한다.
+  `admin/<service>/` 아래 컨트롤러는 모두 `AdminSessionGuard`와 경로에 맞는 `@RequireAdminService`를 단다.
   프론트의 경로 가드는 UX용일 뿐 보안 경계가 아니다.
 - 코드 포맷/린트: Biome (single quotes, 2-space indent, 100자, trailing commas)
 - shared 패키지: 2곳 이상 중복 확인 후에만 승격. 비즈니스 로직 금지.

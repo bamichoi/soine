@@ -1,9 +1,14 @@
 'use client';
 
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '@/components/icon';
 import { THEME_OPTIONS, type ThemeChoice, useTheme } from '@/lib/theme';
 import { FOCUS_CLASS_NAME } from '@/lib/ui';
+import {
+  POPUP_MENU_BUTTON_CLASS_NAME,
+  POPUP_MENU_ITEM_CLASS_NAME,
+  POPUP_MENU_PANEL_CLASS_NAME,
+  usePopupMenu,
+} from '@/lib/use-popup-menu';
 
 // 화면 모드 버튼과 메뉴 (docs/design/backoffice-theme.md 3절, 시안 docs/design/backoffice-dark.html (d)).
 // 데스크톱 헤더·로그인 화면은 아이콘 버튼 + 메뉴, 모바일 서랍은 3칸 세그먼트(ThemeSegment).
@@ -20,12 +25,6 @@ const THEME_ICONS = {
   system: 'monitor',
 } as const;
 
-// 회색 바탕(헤더·로그인) 위 버튼이라 호버·열림 바탕은 surface.
-const BUTTON_CLASS_NAME = `grid shrink-0 cursor-pointer place-items-center rounded-[10px] text-[var(--muted)] transition hover:bg-[var(--surface)] hover:text-[var(--foreground)] active:bg-[var(--line)]/70 aria-expanded:bg-[var(--surface)] aria-expanded:text-[var(--foreground)] ${FOCUS_CLASS_NAME}`;
-
-const ITEM_CLASS_NAME =
-  'flex h-9 w-full cursor-pointer items-center gap-2 rounded-[10px] px-2.5 text-sm font-semibold outline-none hover:bg-[var(--background)] hover:text-[var(--foreground)] focus-visible:bg-[var(--background)] focus-visible:text-[var(--foreground)]';
-
 type ThemeMenuProps = {
   /** 헤더는 32px(sm), 로그인 화면은 36px(md) */
   size?: 'sm' | 'md';
@@ -33,115 +32,38 @@ type ThemeMenuProps = {
 
 export function ThemeMenu({ size = 'sm' }: ThemeMenuProps) {
   const [theme, setTheme] = useTheme();
-  const [isOpen, setIsOpen] = useState(false);
-  const menuId = useId();
-  const containerRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
-
-  function focusItem(index: number) {
-    const count = THEME_OPTIONS.length;
-    itemRefs.current[(index + count) % count]?.focus();
-  }
-
+  const menu = usePopupMenu(THEME_OPTIONS.length);
   // 열 때 고른 항목에 포커스를 둔다(버튼 Enter·Space·↓).
-  function open() {
-    setIsOpen(true);
-    requestAnimationFrame(() =>
-      focusItem(THEME_OPTIONS.findIndex((option) => option.value === theme)),
-    );
-  }
-
-  // 열려 있는 동안 바깥을 누르면 닫는다.
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    function handlePointerDown(event: PointerEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-
-    document.addEventListener('pointerdown', handlePointerDown);
-
-    return () => document.removeEventListener('pointerdown', handlePointerDown);
-  }, [isOpen]);
-
-  function close(returnFocus: boolean) {
-    setIsOpen(false);
-
-    if (returnFocus) {
-      buttonRef.current?.focus();
-    }
-  }
-
-  function handleButtonKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-    if (event.key === 'ArrowDown' && !isOpen) {
-      event.preventDefault();
-      open();
-    }
-  }
-
-  function handleMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const index = itemRefs.current.indexOf(document.activeElement as HTMLButtonElement);
-
-    switch (event.key) {
-      case 'ArrowDown':
-        event.preventDefault();
-        focusItem(index + 1);
-        break;
-      case 'ArrowUp':
-        event.preventDefault();
-        focusItem(index - 1);
-        break;
-      case 'Home':
-        event.preventDefault();
-        focusItem(0);
-        break;
-      case 'End':
-        event.preventDefault();
-        focusItem(THEME_OPTIONS.length - 1);
-        break;
-      case 'Escape':
-        event.preventDefault();
-        close(true);
-        break;
-      case 'Tab':
-        close(false);
-        break;
-    }
-  }
+  const checkedIndex = THEME_OPTIONS.findIndex((option) => option.value === theme);
 
   function choose(choice: ThemeChoice) {
     setTheme(choice);
-    close(true);
+    menu.close(true);
   }
 
   return (
-    <div className="relative" ref={containerRef}>
+    <div className="relative" ref={menu.containerRef}>
       <button
-        aria-controls={isOpen ? menuId : undefined}
-        aria-expanded={isOpen}
+        aria-controls={menu.isOpen ? menu.menuId : undefined}
+        aria-expanded={menu.isOpen}
         aria-haspopup="menu"
         aria-label="화면 모드"
-        className={`${BUTTON_CLASS_NAME} ${size === 'md' ? 'size-9' : 'size-8'}`}
-        onClick={() => (isOpen ? close(false) : open())}
-        onKeyDown={handleButtonKeyDown}
-        ref={buttonRef}
+        className={`${POPUP_MENU_BUTTON_CLASS_NAME} ${size === 'md' ? 'size-9' : 'size-8'}`}
+        onClick={() => (menu.isOpen ? menu.close(false) : menu.open(checkedIndex))}
+        onKeyDown={(event) => menu.handleButtonKeyDown(event, checkedIndex)}
+        ref={menu.buttonRef}
         title={`화면 모드: ${THEME_LABELS[theme]}`}
         type="button"
       >
         <Icon className="size-[18px]" name={THEME_ICONS[theme]} />
       </button>
 
-      {isOpen ? (
+      {menu.isOpen ? (
         <div
           aria-label="화면 모드"
-          className="absolute top-full right-0 z-30 mt-1.5 w-37 rounded-xl bg-[var(--surface)] p-1 shadow-(--shadow-pop)"
-          id={menuId}
-          onKeyDown={handleMenuKeyDown}
+          className={`${POPUP_MENU_PANEL_CLASS_NAME} right-0 w-37`}
+          id={menu.menuId}
+          onKeyDown={menu.handleMenuKeyDown}
           role="menu"
         >
           {THEME_OPTIONS.map((option, index) => {
@@ -150,12 +72,10 @@ export function ThemeMenu({ size = 'sm' }: ThemeMenuProps) {
             return (
               <button
                 aria-checked={isChecked}
-                className={`${ITEM_CLASS_NAME} ${isChecked ? 'text-[var(--foreground)]' : 'text-[var(--muted)]'}`}
+                className={`${POPUP_MENU_ITEM_CLASS_NAME} ${isChecked ? 'text-[var(--foreground)]' : 'text-[var(--muted)]'}`}
                 key={option.value}
                 onClick={() => choose(option.value)}
-                ref={(element) => {
-                  itemRefs.current[index] = element;
-                }}
+                ref={menu.setItemRef(index)}
                 role="menuitemradio"
                 tabIndex={-1}
                 type="button"

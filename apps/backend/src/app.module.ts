@@ -8,11 +8,11 @@ import {
 import { ConfigModule } from '@nestjs/config';
 import { APP_PIPE } from '@nestjs/core';
 import session from 'express-session';
+import { AdminAccountsModule } from './admin-accounts/admin-accounts.module';
 import { AdminAuthModule } from './admin-auth/admin-auth.module';
-import { ADMIN_SERVICES } from './admin-session/admin-service';
 import {
+  ADMIN_SESSION_COOKIE_NAME,
   ADMIN_SESSION_MAX_AGE_MS,
-  getAdminSessionCookieName,
   getAdminSessionSecret,
 } from './admin-session/admin-session';
 import { AdminSessionModule } from './admin-session/admin-session.module';
@@ -33,6 +33,7 @@ import { PrismaModule } from './prisma/prisma.module';
     PrismaModule,
     AdminSessionModule,
     AdminAuthModule,
+    AdminAccountsModule,
     ChoidolsangConceptsModule,
     ChoidolsangInquiriesModule,
     GoodplaceModule,
@@ -58,29 +59,28 @@ export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     const isProduction = process.env.NODE_ENV === 'production';
 
-    // 서비스마다 쿠키 이름과 세션 테이블(<service>.admin_sessions)을 분리한다.
-    for (const service of ADMIN_SERVICES) {
-      consumer
-        .apply(
-          session({
-            cookie: {
-              httpOnly: true,
-              maxAge: ADMIN_SESSION_MAX_AGE_MS,
-              // 백오피스는 /api/admin/* 를 rewrite로 넘기므로 브라우저 기준 경로 전체에 쿠키를 둔다.
-              path: '/',
-              sameSite: 'lax',
-              secure: isProduction,
-            },
-            name: getAdminSessionCookieName(service),
-            proxy: isProduction,
-            resave: false,
-            rolling: false,
-            saveUninitialized: false,
-            secret: getAdminSessionSecret(),
-            store: this.adminSessionStore.getStore(service),
-          }),
-        )
-        .forRoutes({ method: RequestMethod.ALL, path: `admin/${service}/{*splat}` });
-    }
+    // 관리자 세션은 하나다(쿠키 soine.admin.sid, 테이블 admin.admin_sessions). ADR-0014.
+    // 세션이 경로에 묶이지 않으므로 서비스 경계는 컨트롤러의 RequireAdminService + AdminSessionGuard가 강제한다.
+    consumer
+      .apply(
+        session({
+          cookie: {
+            httpOnly: true,
+            maxAge: ADMIN_SESSION_MAX_AGE_MS,
+            // 백오피스는 /api/admin/* 를 rewrite로 넘기므로 브라우저 기준 경로 전체에 쿠키를 둔다.
+            path: '/',
+            sameSite: 'lax',
+            secure: isProduction,
+          },
+          name: ADMIN_SESSION_COOKIE_NAME,
+          proxy: isProduction,
+          resave: false,
+          rolling: false,
+          saveUninitialized: false,
+          secret: getAdminSessionSecret(),
+          store: this.adminSessionStore.getStore(),
+        }),
+      )
+      .forRoutes({ method: RequestMethod.ALL, path: 'admin/{*splat}' });
   }
 }

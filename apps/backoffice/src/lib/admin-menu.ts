@@ -8,6 +8,7 @@ export type AdminMenuItem = {
 };
 
 // 서비스별 백오피스 메뉴. 순서대로 사이드바에 표시한다.
+// '계정'은 두 서비스 모두 맨 아래에 두고 같은 화면(전체 관리자 계정)을 보여 준다 (ADR-0015).
 export const ADMIN_MENUS: Record<AdminService, AdminMenuItem[]> = {
   choidolsang: [
     { href: '/choidolsang/schedule', icon: 'calendar', label: '일정' },
@@ -16,6 +17,7 @@ export const ADMIN_MENUS: Record<AdminService, AdminMenuItem[]> = {
     { href: '/choidolsang/concepts', icon: 'sparkles', label: '돌상 컨셉' },
     { href: '/choidolsang/marketing', icon: 'megaphone', label: '마케팅' },
     { href: '/choidolsang/sales', icon: 'chart-bar', label: '매출' },
+    { href: '/choidolsang/accounts', icon: 'user-cog', label: '계정' },
   ],
   goodplace: [
     { href: '/goodplace/schedule', icon: 'calendar', label: '일정' },
@@ -25,5 +27,6 @@ export const ADMIN_MENUS: Record<AdminService, AdminMenuItem[]> = {
     { href: '/goodplace/customers', icon: 'users', label: '고객' },
     { href: '/goodplace/ads', icon: 'megaphone', label: '광고' },
     { href: '/goodplace/income', icon: 'wallet', label: '수입' },
+    { href: '/goodplace/accounts', icon: 'user-cog', label: '계정' },
   ],
 };

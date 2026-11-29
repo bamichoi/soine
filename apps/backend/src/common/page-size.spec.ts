@@ -1,4 +1,5 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import { ListAccountsQueryDto } from '../admin-accounts/dto/admin-account.dto';
 import { ListConceptsQueryDto } from '../choidolsang/concepts/dto/concept.dto';
 import { ListInquiriesQueryDto } from '../choidolsang/inquiries/dto/list-inquiries-query.dto';
 import { ListReservationsQueryDto } from '../choidolsang/reservations/dto/create-reservation.dto';
@@ -12,6 +13,7 @@ import { toPagination } from './page-size';
 const pipe = new ValidationPipe({ forbidNonWhitelisted: true, transform: true, whitelist: true });
 
 const LIST_QUERY_DTOS = [
+  ListAccountsQueryDto,
   ListConceptsQueryDto,
   ListInquiriesQueryDto,
   ListReservationsQueryDto,

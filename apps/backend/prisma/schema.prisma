@@ -7,39 +7,66 @@ generator client {
 // 서비스는 PostgreSQL 스키마로 논리적으로 분리한다 (ADR-0003).
 // 초이돌상 테이블은 choidolsang 스키마, 굿플레이스 테이블은 goodplace 스키마에 둔다.
 // 두 스키마의 테이블은 서로 관계를 맺지 않는다.
+// 관리자 계정·서비스 권한·세션은 공통 admin 스키마에 둔다 (ADR-0014).
+// admin 스키마와 서비스 스키마 사이에도 관계(외래키)를 맺지 않는다.
 datasource db {
   provider = "postgresql"
-  schemas  = ["choidolsang", "goodplace"]
+  schemas  = ["admin", "choidolsang", "goodplace"]
 }
 
-// ─────────────────────────────── choidolsang ───────────────────────────────
+// ────────────────────────────────── admin ──────────────────────────────────
 
-/// 초이돌상 백오피스 관리자 계정.
-model ChoidolsangAdmin {
-  id                  String    @id @default(uuid()) @db.Uuid
-  email               String    @unique @db.VarChar(254)
-  name                String    @db.VarChar(100)
-  passwordHash        String    @db.VarChar(255)
-  isActive            Boolean   @default(true)
-  failedLoginAttempts Int       @default(0)
-  lockedUntil         DateTime? @db.Timestamptz(3)
-  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt           DateTime  @updatedAt @db.Timestamptz(3)
+/// 관리자가 쓸 수 있는 서비스. 값은 백엔드 ADMIN_SERVICES, 백오피스 경로와 같다.
+enum AdminServiceName {
+  choidolsang
+  goodplace
+
+  @@map("admin_service")
+  @@schema("admin")
+}
+
+/// 백오피스 관리자 계정. 서비스마다 따로 두지 않고 하나로 둔다 (ADR-0014).
+model Admin {
+  id                  String               @id @default(uuid()) @db.Uuid
+  email               String               @unique @db.VarChar(254)
+  name                String               @db.VarChar(100)
+  passwordHash        String               @db.VarChar(255)
+  /// 로그인 잠금(무차별 대입 방지). 정지와 다르게 일정 시간 뒤 풀린다.
+  failedLoginAttempts Int                  @default(0)
+  lockedUntil         DateTime?            @db.Timestamptz(3)
+  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
+  /// 쓸 수 있는 서비스. 하나 이상 있어야 한다(계정 생성에서 막는다).
+  services            AdminServiceAccess[]
 
   @@map("admins")
-  @@schema("choidolsang")
+  @@schema("admin")
 }
 
-/// connect-pg-simple이 쓰는 초이돌상 관리자 세션 테이블.
-model ChoidolsangAdminSession {
+/// 관리자 계정이 쓸 수 있는 서비스 한 개. 계정을 지우면 함께 지워진다.
+model AdminServiceAccess {
+  adminId   String           @db.Uuid
+  admin     Admin            @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  service   AdminServiceName
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@id([adminId, service])
+  @@map("admin_service_access")
+  @@schema("admin")
+}
+
+/// connect-pg-simple이 쓰는 관리자 세션 테이블. 쿠키 soine.admin.sid 하나로 모든 서비스에 쓴다.
+model AdminSession {
   sid    String   @id @db.VarChar(255)
   sess   Json     @db.Json
   expire DateTime @db.Timestamp(6)
 
   @@index([expire], map: "admin_sessions_expire_idx")
   @@map("admin_sessions")
-  @@schema("choidolsang")
+  @@schema("admin")
 }
+
+// ─────────────────────────────── choidolsang ───────────────────────────────
 
 /// 초이돌상 문의 처리 상태.
 enum ChoidolsangInquiryStatus {
@@ -101,33 +128,6 @@ model ChoidolsangInquiryRecord {
 }
 
 // ────────────────────────────────── goodplace ──────────────────────────────────
-
-/// 굿플레이스 백오피스 관리자 계정.
-model GoodplaceAdmin {
-  id                  String    @id @default(uuid()) @db.Uuid
-  email               String    @unique @db.VarChar(254)
-  name                String    @db.VarChar(100)
-  passwordHash        String    @db.VarChar(255)
-  isActive            Boolean   @default(true)
-  failedLoginAttempts Int       @default(0)
-  lockedUntil         DateTime? @db.Timestamptz(3)
-  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt           DateTime  @updatedAt @db.Timestamptz(3)
-
-  @@map("admins")
-  @@schema("goodplace")
-}
-
-/// connect-pg-simple이 쓰는 굿플레이스 관리자 세션 테이블.
-model GoodplaceAdminSession {
-  sid    String   @id @db.VarChar(255)
-  sess   Json     @db.Json
-  expire DateTime @db.Timestamp(6)
-
-  @@index([expire], map: "admin_sessions_expire_idx")
-  @@map("admin_sessions")
-  @@schema("goodplace")
-}
 
 /// 초이돌상 돌상 컨셉. 고객에게 파는 돌상 세트 상품이다.
 model ChoidolsangConcept {

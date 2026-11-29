@@ -13,7 +13,8 @@ type LoginPageProps = {
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const { service } = await searchParams;
-  const initialService = isAdminService(service) ? service : 'choidolsang';
+  // ?service= 가 있으면 그 탭을 고른 채로 열고, 이미 로그인했으면 그 서비스로 보낸다(권한이 없으면 권한 있는 첫 서비스).
+  const requestedService = isAdminService(service) ? service : null;
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12">
@@ -27,7 +28,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             비즈니스를 선택하고 관리자 계정으로 로그인해 주세요.
           </p>
         </header>
-        <AdminLoginForm initialService={initialService} />
+        <AdminLoginForm requestedService={requestedService} />
       </section>
     </main>
   );
