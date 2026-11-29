@@ -10,6 +10,8 @@ import { GoodplaceListingsController } from './listings/listings.controller';
 import { GoodplaceListingsService } from './listings/listings.service';
 import { GoodplaceMeetingsController } from './meetings/meetings.controller';
 import { GoodplaceMeetingsService } from './meetings/meetings.service';
+import { GoodplaceNotificationsController } from './notifications/notifications.controller';
+import { GoodplaceNotificationsService } from './notifications/notifications.service';
 import { GoodplaceScheduleController } from './schedule/schedule.controller';
 import { GoodplaceScheduleService } from './schedule/schedule.service';
 
@@ -21,6 +23,7 @@ import { GoodplaceScheduleService } from './schedule/schedule.service';
     GoodplaceIncomeController,
     GoodplaceListingsController,
     GoodplaceMeetingsController,
+    GoodplaceNotificationsController,
     GoodplaceScheduleController,
   ],
   imports: [AdminAuthModule],
@@ -30,6 +33,7 @@ import { GoodplaceScheduleService } from './schedule/schedule.service';
     GoodplaceIncomeService,
     GoodplaceListingsService,
     GoodplaceMeetingsService,
+    GoodplaceNotificationsService,
     GoodplaceScheduleService,
   ],
 })

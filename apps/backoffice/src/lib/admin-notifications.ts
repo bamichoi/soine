@@ -1,6 +1,6 @@
 import { type AdminService, requestAdminApi } from '@/lib/admin-auth-api';
 
-// 백오피스 헤더 알림 (ADR-0013). 알림은 서비스마다 따로 있고, 관리자 공용이다.
+// 백오피스 헤더 알림 (ADR-0013, 굿플레이스는 ADR-0016). 알림은 서비스마다 따로 있고, 관리자 공용이다.
 // 서비스가 알림을 쓰려면 ADMIN_NOTIFICATION_SERVICES에 넣고 백엔드에 같은 모양의 API를 둔다:
 //   GET  /admin/<service>/notifications            → { items, unreadCount }
 //   POST /admin/<service>/notifications/read-all
@@ -27,19 +27,21 @@ export type AdminNotificationList = {
   unreadCount: number;
 };
 
-/** 헤더에 알림 종을 보이는 서비스. 굿플레이스는 알림이 생기면 여기에 넣는다. */
+/** 헤더에 알림 종을 보이는 서비스 */
 export const ADMIN_NOTIFICATION_SERVICES: Record<AdminService, boolean> = {
   choidolsang: true,
-  goodplace: false,
+  goodplace: true,
 };
 
-/** 번호 앞 말. 종류별로 다르다 (예: 예약 R7K3FQ9A) */
+/** 번호 앞 말. 종류별로 다르다 (예: 예약 R7K3FQ9A, 케이스 K7K3FQ9A) */
 export const NOTIFICATION_REF_LABELS: Record<string, string> = {
+  // biome-ignore lint/style/useNamingConvention: 백엔드 enum 값(snake_case)을 키로 쓴다.
+  contract_overdue: '케이스',
   // biome-ignore lint/style/useNamingConvention: 백엔드 enum 값(snake_case)을 키로 쓴다.
   reservation_overdue: '예약',
 };
 
-/** 화면에서 처리(업무 완료·취소 등)한 뒤 알림을 바로 다시 불러오게 하는 브라우저 이벤트 */
+/** 화면에서 처리(업무 완료·계약완료·취소 등)한 뒤 알림을 바로 다시 불러오게 하는 브라우저 이벤트 */
 export const NOTIFICATIONS_REFRESH_EVENT = 'admin-notifications:refresh';
 
 export function refreshNotifications(): void {

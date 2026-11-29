@@ -119,7 +119,19 @@ export type ContractSummary = {
   /** 잔금일 (YYYY-MM-DD) */
   balanceDueOn: string;
   status: GoodplaceContractStatus;
+  /** 잔금일이 지났는데 아직 계약예정이라 계약완료·계약취소 처리가 필요하다 */
+  needsAction: boolean;
 };
+
+export type ContractListResponse = Paginated<ContractSummary> & {
+  /** 계약 처리가 필요한 계약 수 (검색·필터와 관계없이 전체) */
+  needsActionCount: number;
+};
+
+/** 목록 할 일 필터: ?needs=action 이면 계약 처리가 필요한 계약만 */
+export const CONTRACT_NEEDS_PARAM = 'needs';
+export const CONTRACT_NEEDS_ACTION = 'action';
+export const NEEDS_ACTION_LABEL = '처리 필요';
 
 export type ContractDetail = Omit<ContractSummary, 'listing'> & {
   meeting: { code: string; title: string };
@@ -212,7 +224,7 @@ export const resumeMeeting = (code: string, reason: string) =>
 const CONTRACTS = 'goodplace/contracts';
 
 export const listContracts = (query: ListQuery) =>
-  getJson<Paginated<ContractSummary>>(withListParams(CONTRACTS, query));
+  getJson<ContractListResponse>(withListParams(CONTRACTS, query));
 export const getContract = (id: string) => getJson<ContractDetail>(`${CONTRACTS}/${id}`);
 /** 계약 진행: 미팅에서 매물 하나로 계약을 만든다. 미팅 매물에 없던 매물이면 함께 더한다. */
 export const createContract = (

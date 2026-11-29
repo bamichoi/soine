@@ -13,10 +13,12 @@ import {
   InfoTextGroup,
 } from '@/components/detail-parts';
 import { GoodplaceStatusBadge } from '@/components/goodplace-status-badge';
+import { Icon } from '@/components/icon';
 import { LogPanel } from '@/components/log-panel';
 import { PhoneNumber } from '@/components/phone-number';
 import { ReasonDialog } from '@/components/reason-dialog';
 import { AdminApiError } from '@/lib/admin-auth-api';
+import { refreshNotifications } from '@/lib/admin-notifications';
 import { formatInquiryDate } from '@/lib/choidolsang-inquiries-api';
 import {
   type ContractDetail,
@@ -68,7 +70,12 @@ function ContractActions({
             계약 취소
           </button>
           <button
-            className={PRIMARY_BUTTON_CLASS_NAME}
+            // 잔금일이 지났으면 warning 테두리로 한 번 더 눈에 띄게 한다(위 경고 띠와 짝).
+            className={`${PRIMARY_BUTTON_CLASS_NAME} ${
+              contract.needsAction
+                ? 'ring-2 ring-[var(--warning)] ring-offset-2 ring-offset-[var(--background)]'
+                : ''
+            }`}
             onClick={() => setDialog('complete')}
             type="button"
           >
@@ -82,6 +89,7 @@ function ContractActions({
             onClose={() => setDialog(null)}
             onConfirm={async (reason) => {
               onChange(await cancelContract(contract.id, reason));
+              refreshNotifications();
               setDialog(null);
             }}
             title="계약 취소"
@@ -99,6 +107,7 @@ function ContractActions({
             onClose={() => setDialog(null)}
             onConfirm={async () => {
               onChange(await completeContract(contract.id));
+              refreshNotifications();
               setDialog(null);
             }}
             pendingLabel="처리 중..."
@@ -107,6 +116,23 @@ function ContractActions({
         </>
       ) : null}
     </>
+  );
+}
+
+/** 잔금일이 지났는데 아직 계약예정인 계약의 경고 띠 */
+function NeedsActionBanner({ contract }: { contract: ContractDetail }) {
+  if (!contract.needsAction) {
+    return null;
+  }
+
+  return (
+    <div className="mb-3 flex items-center gap-2.5 rounded-[14px] bg-[var(--warning-soft)] px-4 py-3 text-sm text-[var(--warning)] shadow-[inset_3px_0_0_var(--warning)]">
+      <Icon className="size-[18px] shrink-0" name="bell" />
+      <p className="min-w-0">
+        <strong className="font-bold">잔금일이 지났습니다</strong>
+        <span className="text-[var(--foreground)]/80"> · 계약완료나 계약취소를 눌러 주세요.</span>
+      </p>
+    </div>
   );
 }
 
@@ -134,6 +160,8 @@ function ContractBody({
         }
         title={listing.name}
       />
+
+      <NeedsActionBanner contract={contract} />
 
       <InfoSheet label="계약 정보">
         {contract.status === 'cancelled' && contract.cancelReason ? (

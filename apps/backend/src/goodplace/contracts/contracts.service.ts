@@ -22,11 +22,13 @@ import { type MeetingRecord, RECORD_INCLUDE, toMeetingRecord } from '../meetings
 import {
   BALANCE_DUE_BEFORE_CONTRACT_MESSAGE,
   type ContractFieldsDto,
+  type ContractNeeds,
   type ContractSearchField,
   type ContractSortField,
   type CreateContractDto,
   type ListContractsQueryDto,
 } from './dto/contract.dto';
+import { buildOverdueContractWhere, isOverdueContract } from './overdue';
 
 export type ContractSummary = {
   id: string;
@@ -41,6 +43,8 @@ export type ContractSummary = {
   /** 잔금일 (YYYY-MM-DD) */
   balanceDueOn: string;
   status: GoodplaceContractStatus;
+  /** 잔금일이 지났는데 아직 계약예정이라 계약완료·계약취소 처리가 필요하다 (ADR-0016) */
+  needsAction: boolean;
 };
 
 export type ContractDetail = Omit<ContractSummary, 'listing'> & {
@@ -69,7 +73,11 @@ export type ContractDetail = Omit<ContractSummary, 'listing'> & {
 export type ContractListResponse = {
   items: ContractSummary[];
   pagination: Pagination;
+  /** 계약 처리가 필요한 계약 수. 검색·필터와 관계없이 전체에서 센다(목록 위 안내 줄). */
+  needsActionCount: number;
 };
+
+type ContractWhere = Prisma.GoodplaceContractWhereInput;
 
 const SUMMARY_INCLUDE = {
   listing: true,
@@ -92,7 +100,7 @@ const DETAIL_INCLUDE = {
 type ContractWithSummary = Prisma.GoodplaceContractGetPayload<{ include: typeof SUMMARY_INCLUDE }>;
 type ContractWithDetail = Prisma.GoodplaceContractGetPayload<{ include: typeof DETAIL_INCLUDE }>;
 
-function toSummary(contract: ContractWithSummary): ContractSummary {
+function toSummary(contract: ContractWithSummary, now = new Date()): ContractSummary {
   const { listing, meeting } = contract;
 
   return {
@@ -108,15 +116,16 @@ function toSummary(contract: ContractWithSummary): ContractSummary {
     },
     id: contract.id,
     listing: { code: listing.code, name: listing.name },
+    needsAction: isOverdueContract(contract, now),
     status: contract.status,
   };
 }
 
-function toDetail(contract: ContractWithDetail): ContractDetail {
+function toDetail(contract: ContractWithDetail, now = new Date()): ContractDetail {
   const { listing, meeting } = contract;
 
   return {
-    ...toSummary(contract),
+    ...toSummary(contract, now),
     cancelReason: contract.cancelReason,
     cancelledAt: contract.cancelledAt?.toISOString() ?? null,
     completedAt: contract.completedAt?.toISOString() ?? null,
@@ -164,6 +173,14 @@ export function buildContractSearch(
     },
     field,
   );
+}
+
+/** 할 일 필터. action이면 계약 처리가 필요한 계약만 */
+export function buildContractNeedsWhere(
+  needs: ContractNeeds | undefined,
+  now: Date,
+): ContractWhere {
+  return needs === 'action' ? buildOverdueContractWhere(now) : {};
 }
 
 const CONTRACT_ORDER_BY: Record<
@@ -222,28 +239,97 @@ function toFieldData(
 export class GoodplaceContractsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * 계약 목록. 정렬을 고르지 않으면 계약 처리가 필요한 계약(잔금일 오름차순)을 맨 위에 두고,
+   * 그 아래에 나머지를 계약일이 늦은 순으로 둔다. 정렬을 고르면 그 정렬만 따른다(ADR-0016).
+   */
   async list({
     field = 'all',
+    needs,
     order = 'desc',
     page = 1,
     size = DEFAULT_PAGE_SIZE,
     q = '',
-    sort = 'contractedOn',
+    sort,
     status,
   }: ListContractsQueryDto = {}): Promise<ContractListResponse> {
-    const where = { ...buildContractSearch(q, field), ...(status ? { status } : {}) };
-    const [total, contracts] = await this.prisma.$transaction([
+    const now = new Date();
+    const overdue = buildOverdueContractWhere(now);
+    const where: ContractWhere = {
+      // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+      AND: [
+        buildContractSearch(q, field),
+        status ? { status } : {},
+        buildContractNeedsWhere(needs, now),
+      ],
+    };
+    // 같은 값끼리는 계약일이 늦은 것, 최근 계약 순.
+    const orderBy: Prisma.GoodplaceContractOrderByWithRelationInput[] = [
+      CONTRACT_ORDER_BY[sort ?? 'contractedOn'](order),
+      { contractedOn: 'desc' },
+      { createdAt: 'desc' },
+    ];
+    const skip = (page - 1) * size;
+
+    if (sort) {
+      const [total, contracts, needsActionCount] = await this.prisma.$transaction([
+        this.prisma.goodplaceContract.count({ where }),
+        this.prisma.goodplaceContract.findMany({
+          include: SUMMARY_INCLUDE,
+          orderBy,
+          skip,
+          take: size,
+          where,
+        }),
+        this.prisma.goodplaceContract.count({ where: overdue }),
+      ]);
+
+      return {
+        items: contracts.map((contract) => toSummary(contract, now)),
+        needsActionCount,
+        pagination: toPagination(page, size, total),
+      };
+    }
+
+    // 기본 정렬: [계약 처리 필요 | 나머지] 두 구간을 이어 붙여 페이지를 자른다.
+    // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+    const pinnedWhere: ContractWhere = { AND: [where, overdue] };
+    // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+    const restWhere: ContractWhere = { AND: [where, { NOT: overdue }] };
+    const [total, pinnedTotal, needsActionCount] = await this.prisma.$transaction([
       this.prisma.goodplaceContract.count({ where }),
-      this.prisma.goodplaceContract.findMany({
-        include: SUMMARY_INCLUDE,
-        orderBy: [CONTRACT_ORDER_BY[sort](order), { contractedOn: 'desc' }, { createdAt: 'desc' }],
-        skip: (page - 1) * size,
-        take: size,
-        where,
-      }),
+      this.prisma.goodplaceContract.count({ where: pinnedWhere }),
+      this.prisma.goodplaceContract.count({ where: overdue }),
+    ]);
+    const pinnedTake = Math.max(0, Math.min(size, pinnedTotal - skip));
+    const restTake = size - pinnedTake;
+    const [pinned, rest] = await Promise.all([
+      pinnedTake > 0
+        ? this.prisma.goodplaceContract.findMany({
+            include: SUMMARY_INCLUDE,
+            // 잔금일이 오래 지난 것부터
+            orderBy: [{ balanceDueOn: 'asc' }, { createdAt: 'asc' }],
+            skip,
+            take: pinnedTake,
+            where: pinnedWhere,
+          })
+        : Promise.resolve([]),
+      restTake > 0
+        ? this.prisma.goodplaceContract.findMany({
+            include: SUMMARY_INCLUDE,
+            orderBy,
+            skip: Math.max(0, skip - pinnedTotal),
+            take: restTake,
+            where: restWhere,
+          })
+        : Promise.resolve([]),
     ]);
 
-    return { items: contracts.map(toSummary), pagination: toPagination(page, size, total) };
+    return {
+      items: [...pinned, ...rest].map((contract) => toSummary(contract, now)),
+      needsActionCount,
+      pagination: toPagination(page, size, total),
+    };
   }
 
   async findById(id: string): Promise<ContractDetail> {
