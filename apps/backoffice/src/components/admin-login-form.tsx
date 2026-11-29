@@ -1,14 +1,16 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '@/components/icon';
 import {
   ADMIN_SERVICE_LABELS,
   ADMIN_SERVICES,
   AdminApiError,
   type AdminService,
+  getCurrentAdmin,
   loginAdmin,
+  pickAdminService,
 } from '@/lib/admin-auth-api';
 
 const EMAIL_MAX_LENGTH = 254;
@@ -17,14 +19,15 @@ const PASSWORD_MAX_LENGTH = 128;
 const INPUT_CLASS_NAME =
   'h-11 w-full rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-base outline-none transition focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand-soft)] disabled:opacity-60';
 
-function getLoginErrorMessage(error: unknown): string {
+function getLoginErrorMessage(error: unknown, service: AdminService): string {
   if (error instanceof AdminApiError) {
     if (error.status === 401) {
       return '이메일 또는 비밀번호가 올바르지 않습니다.';
     }
 
+    // 비밀번호는 맞았지만 고른 서비스 권한이 없다. 백엔드는 이때 세션을 만들지 않는다(ADR-0014).
     if (error.status === 403) {
-      return '사용이 중지된 계정입니다.';
+      return `이 계정은 ${ADMIN_SERVICE_LABELS[service]} 권한이 없습니다.`;
     }
 
     if (error.status === 429) {
@@ -36,20 +39,55 @@ function getLoginErrorMessage(error: unknown): string {
 }
 
 type AdminLoginFormProps = {
-  initialService: AdminService;
+  /** 주소의 ?service= 값. 없으면 null */
+  requestedService: AdminService | null;
 };
 
-export function AdminLoginForm({ initialService }: AdminLoginFormProps) {
+export function AdminLoginForm({ requestedService }: AdminLoginFormProps) {
   const router = useRouter();
   const idPrefix = useId();
   const panelId = `${idPrefix}-panel`;
   const tabRefs = useRef<Partial<Record<AdminService, HTMLButtonElement | null>>>({});
-  const [service, setService] = useState<AdminService>(initialService);
+  const [service, setService] = useState<AdminService>(requestedService ?? ADMIN_SERVICES[0]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // 이미 로그인했는지 확인하는 동안에는 로그인 폼을 보이지 않는다.
+  const [isCheckingSession, setIsCheckingSession] = useState(true);
+
+  // 이미 로그인한 상태면 로그인 화면을 보이지 않고 서비스로 보낸다.
+  // ?service= 권한이 있으면 그곳, 없으면(또는 값이 없으면) 권한 있는 첫 서비스.
+  useEffect(() => {
+    let isActive = true;
+
+    getCurrentAdmin()
+      .then((admin) => {
+        const target = pickAdminService(admin.services, requestedService);
+
+        if (!isActive) {
+          return;
+        }
+
+        if (target) {
+          router.replace(`/${target}`);
+          return;
+        }
+
+        setIsCheckingSession(false);
+      })
+      .catch(() => {
+        // 401(로그인 안 됨)이나 일시 오류면 로그인 폼을 보인다.
+        if (isActive) {
+          setIsCheckingSession(false);
+        }
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [router, requestedService]);
 
   function selectService(nextService: AdminService) {
     setService(nextService);
@@ -80,9 +118,18 @@ export function AdminLoginForm({ initialService }: AdminLoginFormProps) {
       await loginAdmin(service, email.trim(), password);
       router.replace(`/${service}`);
     } catch (error) {
-      setErrorMessage(getLoginErrorMessage(error));
+      setErrorMessage(getLoginErrorMessage(error, service));
       setIsSubmitting(false);
+
+      // 권한 없음이면 이동하지 않는다. 이메일은 그대로 두고 비밀번호만 비운다.
+      if (error instanceof AdminApiError && error.status === 403) {
+        setPassword('');
+      }
     }
+  }
+
+  if (isCheckingSession) {
+    return <p className="text-sm text-[var(--muted)]">로그인 정보를 확인하고 있습니다.</p>;
   }
 
   return (
@@ -99,7 +146,7 @@ export function AdminLoginForm({ initialService }: AdminLoginFormProps) {
             <button
               aria-controls={panelId}
               aria-selected={isSelected}
-              className={`h-9 rounded-md text-sm font-medium transition disabled:opacity-60 ${
+              className={`h-9 cursor-pointer rounded-md text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60 ${
                 isSelected
                   ? 'bg-[var(--surface)] text-[var(--brand)] shadow-(--shadow-xs)'
                   : 'text-[var(--muted)] hover:text-[var(--foreground)]'
@@ -163,7 +210,7 @@ export function AdminLoginForm({ initialService }: AdminLoginFormProps) {
             <button
               aria-label={isPasswordVisible ? '비밀번호 숨기기' : '비밀번호 보기'}
               aria-pressed={isPasswordVisible}
-              className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-md text-[var(--muted)] hover:text-[var(--foreground)] focus-visible:text-[var(--brand)] focus-visible:outline-none"
+              className="absolute inset-y-0 right-0 flex w-11 cursor-pointer items-center justify-center rounded-r-md text-[var(--muted)] hover:text-[var(--foreground)] focus-visible:text-[var(--brand)] focus-visible:outline-none"
               onClick={() => setIsPasswordVisible((visible) => !visible)}
               title={isPasswordVisible ? '비밀번호 숨기기' : '비밀번호 보기'}
               type="button"
@@ -183,7 +230,7 @@ export function AdminLoginForm({ initialService }: AdminLoginFormProps) {
         ) : null}
 
         <button
-          className="mt-1 h-11 rounded-md bg-[var(--brand)] font-semibold text-[var(--on-accent)] transition hover:bg-[var(--brand-hover)] disabled:cursor-not-allowed disabled:opacity-60"
+          className="mt-1 h-11 cursor-pointer rounded-md bg-[var(--brand)] font-semibold text-[var(--on-accent)] transition hover:bg-[var(--brand-hover)] disabled:cursor-not-allowed disabled:opacity-60"
           disabled={isSubmitting}
           type="submit"
         >

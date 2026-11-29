@@ -3,16 +3,21 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { AdminNameMenu } from '@/components/admin-name-menu';
 import { Icon } from '@/components/icon';
+import { MyPasswordDialog } from '@/components/my-password-dialog';
 import { NotificationBell } from '@/components/notification-bell';
+import { ServiceSwitchMenu } from '@/components/service-switch-menu';
 import { ThemeMenu, ThemeSegment } from '@/components/theme-menu';
 import { ADMIN_SERVICE_LABELS, type AdminService } from '@/lib/admin-auth-api';
 import type { AdminMenuItem } from '@/lib/admin-menu';
 import { ADMIN_NOTIFICATION_SERVICES } from '@/lib/admin-notifications';
-import { FOCUS_CLASS_NAME, SMALL_BUTTON_CLASS_NAME } from '@/lib/ui';
+import { FOCUS_CLASS_NAME, SMALL_BUTTON_CLASS_NAME, TEXT_BUTTON_CLASS_NAME } from '@/lib/ui';
 
 type AdminShellProps = {
   service: AdminService;
+  /** 계정이 쓸 수 있는 서비스. 두 개 이상이면 헤더에 서비스 전환 버튼이 보인다. */
+  services: AdminService[];
   adminName: string;
   menuItems: AdminMenuItem[];
   isLoggingOut: boolean;
@@ -56,6 +61,7 @@ const ui = {
 // 좁은 화면에서는 헤더 오른쪽 햄버거 버튼으로 메뉴를 오른쪽에서 꺼내고, 로그아웃도 메뉴 안에 둔다.
 export function AdminShell({
   service,
+  services,
   adminName,
   menuItems,
   isLoggingOut,
@@ -67,6 +73,7 @@ export function AdminShell({
   const openButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isPasswordOpen, setIsPasswordOpen] = useState(false);
 
   // 메뉴가 열려 있는 동안: Esc로 닫기, 본문 스크롤 잠금, 닫기 버튼으로 포커스 이동.
   useEffect(() => {
@@ -97,13 +104,17 @@ export function AdminShell({
   return (
     <div className="min-h-screen">
       <header className={ui.header}>
-        {/* 서비스 이름이 로고 자리. 현재 위치(서비스 > 메뉴)는 고른 메뉴와 본문 제목이 대신 알려 준다. */}
-        <Link
-          className={`cursor-pointer rounded-lg text-lg font-extrabold tracking-[-0.02em] text-[var(--brand)] transition hover:text-[var(--brand-hover)] md:text-[19px] ${FOCUS_CLASS_NAME}`}
-          href={`/${service}`}
-        >
-          {ADMIN_SERVICE_LABELS[service]}
-        </Link>
+        {/* 서비스 이름이 로고 자리. 현재 위치(서비스 > 메뉴)는 고른 메뉴와 본문 제목이 대신 알려 준다.
+            옆의 서비스 전환 버튼은 권한이 두 개 이상일 때만 보인다(모든 화면 폭). */}
+        <div className="flex min-w-0 items-center gap-0.5">
+          <Link
+            className={`cursor-pointer rounded-lg text-lg font-extrabold tracking-[-0.02em] text-[var(--brand)] transition hover:text-[var(--brand-hover)] md:text-[19px] ${FOCUS_CLASS_NAME}`}
+            href={`/${service}`}
+          >
+            {ADMIN_SERVICE_LABELS[service]}
+          </Link>
+          <ServiceSwitchMenu service={service} services={services} />
+        </div>
 
         <div className="flex shrink-0 items-center gap-1 md:gap-3">
           {/* 알림 종은 모든 화면 폭에서 헤더에 둔다(모바일도 서랍에 넣지 않는다). 서비스 설정으로 켜고 끈다. */}
@@ -112,9 +123,7 @@ export function AdminShell({
           {/* 넓은 화면: 화면 모드, 관리자 이름, 로그아웃을 헤더에 둔다. */}
           <div className="hidden items-center gap-3 md:flex">
             <ThemeMenu />
-            <span className="max-w-48 truncate text-[13px] font-semibold text-[var(--muted)]">
-              {adminName}
-            </span>
+            <AdminNameMenu adminName={adminName} onChangePassword={() => setIsPasswordOpen(true)} />
             <button
               className={SMALL_BUTTON_CLASS_NAME}
               disabled={isLoggingOut}
@@ -195,7 +204,19 @@ export function AdminShell({
           {/* 좁은 화면 전용: 메뉴 맨 아래에 관리자 이름과 로그아웃, 그 아래 화면 모드. */}
           <div className="m-3 grid gap-2.5 rounded-[18px] bg-[var(--surface)] py-3 pr-3 pl-4 md:hidden">
             <div className="flex items-center justify-between gap-2">
-              <span className="min-w-0 truncate text-sm font-semibold">{adminName}</span>
+              <div className="flex min-w-0 flex-col items-start gap-0.5">
+                <span className="max-w-full truncate text-sm font-semibold">{adminName}</span>
+                <button
+                  className={TEXT_BUTTON_CLASS_NAME}
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    setIsPasswordOpen(true);
+                  }}
+                  type="button"
+                >
+                  내 비밀번호 바꾸기
+                </button>
+              </div>
               <button
                 className={SMALL_BUTTON_CLASS_NAME}
                 disabled={isLoggingOut}
@@ -212,6 +233,8 @@ export function AdminShell({
 
         <main className="min-w-0 flex-1">{children}</main>
       </div>
+
+      <MyPasswordDialog isOpen={isPasswordOpen} onClose={() => setIsPasswordOpen(false)} />
     </div>
   );
 }
