@@ -105,6 +105,10 @@ export const CONTRACT_SORT_FIELDS = [
 ] as const;
 export type ContractSortField = (typeof CONTRACT_SORT_FIELDS)[number];
 
+/** 할 일 필터 값. action이면 계약 처리가 필요한 계약(잔금일이 지난 계약예정)만 */
+export const CONTRACT_NEEDS = ['action'] as const;
+export type ContractNeeds = (typeof CONTRACT_NEEDS)[number];
+
 export class ListContractsQueryDto extends ListQueryDto {
   @IsOptional()
   @IsIn(CONTRACT_STATUSES)
@@ -114,6 +118,12 @@ export class ListContractsQueryDto extends ListQueryDto {
   @IsIn(CONTRACT_SEARCH_FIELDS)
   field?: ContractSearchField;
 
+  /** action이면 계약 처리가 필요한 계약만. 검색·상태 필터와 함께 걸린다. */
+  @IsOptional()
+  @IsIn(CONTRACT_NEEDS)
+  needs?: ContractNeeds;
+
+  /** 정렬 열. 없으면 계약 처리가 필요한 계약을 맨 위에 두고 그 아래는 계약일이 늦은 순 */
   @IsOptional()
   @IsIn(CONTRACT_SORT_FIELDS)
   sort?: ContractSortField;

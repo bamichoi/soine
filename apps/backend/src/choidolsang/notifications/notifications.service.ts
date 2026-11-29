@@ -1,49 +1,22 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  type NotificationListResponse as AdminNotificationListResponse,
+  EXISTING_NOTIFICATION_SELECT,
+  getResolvedCutoff,
+  NOTIFICATION_LIST_LIMIT,
+  type NotificationDraft,
+  planNotificationSync,
+  toNotificationItem,
+} from '../../common/admin-notifications';
 import type { ChoidolsangNotificationKind } from '../../generated/prisma/client';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { PrismaService } from '../../prisma/prisma.service';
 import { buildOverdueWhere } from '../reservations/overdue';
 
-/** 알림 목록에 보여 주는 최대 개수 */
-export const NOTIFICATION_LIST_LIMIT = 50;
-
-/** 처리된 알림을 지우기 전까지 두는 기간(일). resolvedAt 기준 */
-export const RESOLVED_NOTIFICATION_RETENTION_DAYS = 30;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 const OVERDUE_KIND: ChoidolsangNotificationKind = 'reservation_overdue';
 const OVERDUE_KEY_PREFIX = 'reservation-overdue:';
 
-export type NotificationItem = {
-  id: string;
-  kind: ChoidolsangNotificationKind;
-  title: string;
-  body: string;
-  /** 설명 앞에 보여 줄 관련 번호 (예: 예약 번호) */
-  refCode: string | null;
-  linkPath: string;
-  /** 알림 시각. 지난 예약 알림은 행사 일시 */
-  createdAt: string;
-  readAt: string | null;
-};
-
-export type NotificationListResponse = {
-  /** 처리되지 않은 알림, 최근 것부터 최대 50개 */
-  items: NotificationItem[];
-  /** 처리되지 않았고 읽지 않은 알림 수 */
-  unreadCount: number;
-};
-
-/** 원본에서 만든 알림 내용. sourceKey로 하나만 둔다. */
-type NotificationDraft = {
-  sourceKey: string;
-  title: string;
-  body: string;
-  refCode: string | null;
-  linkPath: string;
-  createdAt: Date;
-};
+export type NotificationListResponse = AdminNotificationListResponse<ChoidolsangNotificationKind>;
 
 const seoulDateTimeFormatter = new Intl.DateTimeFormat('ko-KR', {
   day: '2-digit',
@@ -81,20 +54,6 @@ export function toOverdueDraft(reservation: {
   };
 }
 
-function isSameContent(
-  current: Omit<NotificationDraft, 'sourceKey'> & { resolvedAt: Date | null },
-  draft: NotificationDraft,
-): boolean {
-  return (
-    current.resolvedAt === null &&
-    current.title === draft.title &&
-    current.body === draft.body &&
-    current.refCode === draft.refCode &&
-    current.linkPath === draft.linkPath &&
-    current.createdAt.getTime() === draft.createdAt.getTime()
-  );
-}
-
 /**
  * 초이돌상 백오피스 알림. 관리자 공용이며 읽음도 공용이다.
  * 지난 예약 알림은 별도 작업 없이 목록을 불러올 때 맞춘다: 지난 예약마다 알림을 만들고(sourceKey),
@@ -118,19 +77,7 @@ export class ChoidolsangNotificationsService {
       this.prisma.choidolsangNotification.count({ where: { ...where, readAt: null } }),
     ]);
 
-    return {
-      items: notifications.map((notification) => ({
-        body: notification.body,
-        createdAt: notification.createdAt.toISOString(),
-        id: notification.id,
-        kind: notification.kind,
-        linkPath: notification.linkPath,
-        readAt: notification.readAt?.toISOString() ?? null,
-        refCode: notification.refCode,
-        title: notification.title,
-      })),
-      unreadCount,
-    };
+    return { items: notifications.map(toNotificationItem), unreadCount };
   }
 
   /** 처리되지 않은 알림을 모두 읽음으로 */
@@ -169,10 +116,8 @@ export class ChoidolsangNotificationsService {
    * 다음 목록 조회 때 다시 만들어져 지운 의미가 없고, 읽음 상태만 잃는다.
    */
   async deleteOldResolved(now: Date): Promise<void> {
-    const cutoff = new Date(now.getTime() - RESOLVED_NOTIFICATION_RETENTION_DAYS * DAY_MS);
-
     await this.prisma.choidolsangNotification.deleteMany({
-      where: { resolvedAt: { lt: cutoff } },
+      where: { resolvedAt: { lt: getResolvedCutoff(now) } },
     });
   }
 
@@ -199,41 +144,21 @@ export class ChoidolsangNotificationsService {
     }
 
     const existing = await this.prisma.choidolsangNotification.findMany({
-      select: {
-        body: true,
-        createdAt: true,
-        linkPath: true,
-        refCode: true,
-        resolvedAt: true,
-        sourceKey: true,
-        title: true,
-      },
+      select: EXISTING_NOTIFICATION_SELECT,
       where: { sourceKey: { in: sourceKeys } },
     });
-    const existingByKey = new Map(existing.map((row) => [row.sourceKey, row]));
-    const missing = drafts.filter((draft) => !existingByKey.has(draft.sourceKey));
+    const plan = planNotificationSync(drafts, existing);
 
-    if (missing.length > 0) {
+    if (plan.create.length > 0) {
       await this.prisma.choidolsangNotification.createMany({
-        data: missing.map((draft) => ({ ...draft, kind: OVERDUE_KIND })),
+        data: plan.create.map((draft) => ({ ...draft, kind: OVERDUE_KIND })),
         skipDuplicates: true,
       });
     }
 
     // 예약자 이름·행사 일시가 바뀌었거나, 처리됐다가 다시 지난 예약이 된 알림만 고친다.
-    for (const draft of drafts) {
-      const current = existingByKey.get(draft.sourceKey);
-
-      if (!current || isSameContent(current, draft)) {
-        continue;
-      }
-
-      const { sourceKey, ...content } = draft;
-      await this.prisma.choidolsangNotification.update({
-        // 다시 열린 알림은 새 알림처럼 읽지 않음으로 둔다.
-        data: { ...content, ...(current.resolvedAt ? { readAt: null } : {}), resolvedAt: null },
-        where: { sourceKey },
-      });
+    for (const { data, sourceKey } of plan.update) {
+      await this.prisma.choidolsangNotification.update({ data, where: { sourceKey } });
     }
   }
 }

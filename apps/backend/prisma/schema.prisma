@@ -510,3 +510,38 @@ model GoodplaceContract {
   @@map("contracts")
   @@schema("goodplace")
 }
+
+/// 굿플레이스 알림 종류 (ADR-0016)
+enum GoodplaceNotificationKind {
+  contract_overdue // 잔금일이 지났는데 계약완료·계약취소가 안 된 계약
+
+  @@map("notification_kind")
+  @@schema("goodplace")
+}
+
+/// 굿플레이스 백오피스 헤더 알림. 초이돌상 알림(ADR-0013)과 같은 모양이며 관리자 공용이다 (ADR-0016).
+/// 원본(예: 계약)과 외래키를 맺지 않고 sourceKey로 하나만 둔다. 원본이 처리되면 resolvedAt을 채운다.
+model GoodplaceNotification {
+  id         String                    @id @default(uuid()) @db.Uuid
+  kind       GoodplaceNotificationKind
+  /// 굵은 제목 한 줄
+  title      String                    @db.VarChar(200)
+  /// 설명 한 줄
+  body       String                    @db.VarChar(500)
+  /// 설명 앞에 고정폭 글꼴로 보이는 관련 번호 (예: 케이스 번호). 없으면 null
+  refCode    String?                   @db.VarChar(16)
+  /// 누르면 갈 백오피스 경로 (예: /goodplace/contracts/{계약 ID})
+  linkPath   String                    @db.VarChar(300)
+  /// 알림 원본 키. 같은 원본으로 알림을 두 번 만들지 않는다 (예: contract-overdue:{계약 ID})
+  sourceKey  String                    @unique @db.VarChar(200)
+  /// 알림 시각. 잔금일이 지난 계약 알림은 잔금일 다음 날 0시(한국 시각)
+  createdAt  DateTime                  @default(now()) @db.Timestamptz(3)
+  /// 읽은 시각 (관리자 공용)
+  readAt     DateTime?                 @db.Timestamptz(3)
+  /// 원본이 처리된 시각. 값이 있으면 목록에서 빠진다.
+  resolvedAt DateTime?                 @db.Timestamptz(3)
+
+  @@index([resolvedAt, createdAt(sort: Desc)], map: "notifications_resolved_at_created_at_idx")
+  @@map("notifications")
+  @@schema("goodplace")
+}

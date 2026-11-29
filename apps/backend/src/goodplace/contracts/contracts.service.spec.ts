@@ -305,3 +305,154 @@ describe('GoodplaceContractsService complete and cancel', () => {
     await expect(service.complete('contract-1')).rejects.toBeInstanceOf(ConflictException);
   });
 });
+
+describe('GoodplaceContractsService.list', () => {
+  // 2026-11-29 12:00 (한국 시각)
+  const NOW = new Date('2026-11-29T03:00:00.000Z');
+  const OVERDUE = {
+    balanceDueOn: { lt: new Date('2026-11-29T00:00:00.000Z') },
+    status: 'contracting',
+  };
+
+  function contractRow(id: string, balanceDueOn: string, status = 'contracting') {
+    return {
+      balance: 2700,
+      balanceDueOn: new Date(`${balanceDueOn}T00:00:00.000Z`),
+      commission: 300,
+      contractedOn: new Date('2026-11-01T00:00:00.000Z'),
+      id,
+      listing: { code: 'L1234567', name: `매물-${id}` },
+      meeting: { code: CODE, customer: { code: 'C1234567', name: '임차인', phone: '01011112222' } },
+      status,
+    };
+  }
+
+  // 기본 정렬은 개수 세기(트랜잭션) → 맨 위 구간·나머지 구간 조회 순서로 부른다.
+  function createListMock(counts: { total: number; pinned: number; overdue: number }) {
+    const contract = {
+      count: jest.fn(),
+      findMany: jest.fn((args: { where: unknown }) =>
+        Promise.resolve(
+          JSON.stringify(args.where).includes('"NOT"')
+            ? [contractRow('later', '2026-12-20')]
+            : [contractRow('overdue', '2026-11-20')],
+        ),
+      ),
+    };
+    const prisma = {
+      $transaction: jest.fn(
+        (_operations: unknown[]): Promise<unknown[]> =>
+          Promise.resolve(
+            contract.findMany.mock.calls.length === 0
+              ? [counts.total, counts.pinned, counts.overdue]
+              : [counts.total, [], counts.overdue],
+          ),
+      ),
+      goodplaceContract: contract,
+    };
+
+    return {
+      contract,
+      prisma,
+      service: new GoodplaceContractsService(prisma as never),
+    };
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('puts overdue contracts first, oldest balance due date first, then the rest', async () => {
+    const mock = createListMock({ overdue: 1, pinned: 1, total: 2 });
+
+    const result = await mock.service.list({});
+
+    expect(mock.contract.findMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        orderBy: [{ balanceDueOn: 'asc' }, { createdAt: 'asc' }],
+        skip: 0,
+        take: 1,
+        // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+        where: { AND: [expect.anything(), OVERDUE] },
+      }),
+    );
+    expect(mock.contract.findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        orderBy: [{ contractedOn: 'desc' }, { contractedOn: 'desc' }, { createdAt: 'desc' }],
+        skip: 0,
+        take: 19,
+        // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+        where: { AND: [expect.anything(), { NOT: OVERDUE }] },
+      }),
+    );
+    expect(result.items.map((item) => [item.id, item.needsAction])).toEqual([
+      ['overdue', true],
+      ['later', false],
+    ]);
+    expect(result.needsActionCount).toBe(1);
+  });
+
+  it('pages across the overdue block and the rest', async () => {
+    const mock = createListMock({ overdue: 25, pinned: 25, total: 60 });
+
+    await mock.service.list({ page: 2, size: 20 });
+
+    expect(mock.contract.findMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ skip: 20, take: 5 }),
+    );
+    expect(mock.contract.findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ skip: 0, take: 15 }),
+    );
+  });
+
+  it('follows a chosen sort without pinning but still marks overdue contracts', async () => {
+    const mock = createListMock({ overdue: 1, pinned: 0, total: 1 });
+    mock.prisma.$transaction.mockResolvedValue([1, [contractRow('overdue', '2026-11-20')], 1]);
+
+    const result = await mock.service.list({ order: 'asc', sort: 'listing' });
+
+    expect(mock.contract.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ listing: { name: 'asc' } }, { contractedOn: 'desc' }, { createdAt: 'desc' }],
+      }),
+    );
+    expect(result.items[0]?.needsAction).toBe(true);
+    expect(result.needsActionCount).toBe(1);
+  });
+
+  it('filters only contracts that need action, together with the status filter', async () => {
+    const mock = createListMock({ overdue: 0, pinned: 0, total: 0 });
+
+    await mock.service.list({ needs: 'action', status: 'contracting' });
+
+    expect(mock.contract.count).toHaveBeenCalledWith({
+      // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+      where: { AND: [{}, { status: 'contracting' }, OVERDUE] },
+    });
+  });
+
+  it('does not mark contracts due today, completed or cancelled', async () => {
+    const mock = createListMock({ overdue: 0, pinned: 0, total: 3 });
+    mock.prisma.$transaction.mockResolvedValue([
+      3,
+      [
+        contractRow('today', '2026-11-29'),
+        contractRow('completed', '2026-11-20', 'completed'),
+        contractRow('cancelled', '2026-11-20', 'cancelled'),
+      ],
+      0,
+    ]);
+
+    const result = await mock.service.list({ sort: 'balanceDueOn' });
+
+    expect(result.items.map((item) => item.needsAction)).toEqual([false, false, false]);
+  });
+});
