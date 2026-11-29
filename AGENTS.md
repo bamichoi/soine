@@ -89,7 +89,9 @@ docs/adr/              # 아키텍처 의사결정 기록
 
 ## 머지 전 검증
 
-CI는 아직 없다. PR 전에 로컬에서 아래를 모두 통과시킨다.
+PR 전에 로컬에서 아래를 모두 통과시킨다. `dev`·`main` 대상 PR과 두 브랜치 push에는
+GitHub Actions CI(`.github/workflows/ci.yml`)가 같은 검증과 빈 DB 마이그레이션 적용·스키마 차이 확인을 돌린다.
+CI가 실패한 PR은 머지하지 않는다.
 
 `pnpm lint → pnpm format:check → pnpm typecheck → pnpm test → pnpm build`
 
