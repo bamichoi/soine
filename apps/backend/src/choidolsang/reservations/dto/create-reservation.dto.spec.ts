@@ -1,9 +1,14 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { CreateReservationDto } from './create-reservation.dto';
+import {
+  CancelReservationDto,
+  CreateReservationDto,
+  ListReservationsQueryDto,
+} from './create-reservation.dto';
 
 const VALID = {
+  assignees: ['choi_gilwoo'],
   babyGender: 'girl',
   babyName: '서윤',
   conceptId: '11111111-1111-4111-8111-111111111111',
@@ -18,8 +23,11 @@ const VALID = {
   totalAmount: 300000,
 };
 
-async function validateInput(input: Record<string, unknown>) {
-  const dto = plainToInstance(CreateReservationDto, input);
+async function validateInput(
+  input: Record<string, unknown>,
+  type: new () => object = CreateReservationDto,
+) {
+  const dto = plainToInstance(type, input);
   const errors = await validate(dto, { forbidNonWhitelisted: true, whitelist: true });
   return errors.map((error) => error.property);
 }
@@ -62,5 +70,51 @@ describe('CreateReservationDto', () => {
     const properties = await validateInput({ ...VALID, babyGender: 'unknown', guestCount: 0 });
 
     expect(properties).toEqual(expect.arrayContaining(['babyGender', 'guestCount']));
+  });
+
+  it('requires one or two known assignees without duplicates', async () => {
+    const { assignees, ...rest } = VALID;
+
+    await expect(validateInput(rest)).resolves.toContain('assignees');
+    await expect(validateInput({ ...VALID, assignees: [] })).resolves.toContain('assignees');
+    await expect(validateInput({ ...VALID, assignees: ['someone'] })).resolves.toContain(
+      'assignees',
+    );
+    await expect(validateInput({ ...VALID, assignees: ['jo_yura', 'jo_yura'] })).resolves.toContain(
+      'assignees',
+    );
+    await expect(
+      validateInput({ ...VALID, assignees: ['jo_yura', 'choi_gilwoo'] }),
+    ).resolves.toEqual([]);
+  });
+});
+
+describe('CancelReservationDto', () => {
+  it('accepts no body or a whole-won refund', async () => {
+    await expect(validateInput({}, CancelReservationDto)).resolves.toEqual([]);
+    await expect(validateInput({ refundAmount: 0 }, CancelReservationDto)).resolves.toEqual([]);
+    await expect(validateInput({ refundAmount: 50000 }, CancelReservationDto)).resolves.toEqual([]);
+  });
+
+  it('refuses a negative, fractional or text refund', async () => {
+    for (const refundAmount of [-1, 100.5, '50000']) {
+      await expect(validateInput({ refundAmount }, CancelReservationDto)).resolves.toContain(
+        'refundAmount',
+      );
+    }
+  });
+});
+
+describe('ListReservationsQueryDto', () => {
+  it('accepts an assignee filter or none, and refuses an unknown one', async () => {
+    await expect(validateInput({ assignee: 'jo_yura' }, ListReservationsQueryDto)).resolves.toEqual(
+      [],
+    );
+    await expect(validateInput({ assignee: 'none' }, ListReservationsQueryDto)).resolves.toEqual(
+      [],
+    );
+    await expect(
+      validateInput({ assignee: 'someone' }, ListReservationsQueryDto),
+    ).resolves.toContain('assignee');
   });
 });

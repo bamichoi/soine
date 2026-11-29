@@ -4,9 +4,11 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '@/components/icon';
+import { NotificationBell } from '@/components/notification-bell';
 import { ThemeMenu, ThemeSegment } from '@/components/theme-menu';
 import { ADMIN_SERVICE_LABELS, type AdminService } from '@/lib/admin-auth-api';
 import type { AdminMenuItem } from '@/lib/admin-menu';
+import { ADMIN_NOTIFICATION_SERVICES } from '@/lib/admin-notifications';
 import { FOCUS_CLASS_NAME, SMALL_BUTTON_CLASS_NAME } from '@/lib/ui';
 
 type AdminShellProps = {
@@ -103,7 +105,10 @@ export function AdminShell({
           {ADMIN_SERVICE_LABELS[service]}
         </Link>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1 md:gap-3">
+          {/* 알림 종은 모든 화면 폭에서 헤더에 둔다(모바일도 서랍에 넣지 않는다). 서비스 설정으로 켜고 끈다. */}
+          {ADMIN_NOTIFICATION_SERVICES[service] ? <NotificationBell service={service} /> : null}
+
           {/* 넓은 화면: 화면 모드, 관리자 이름, 로그아웃을 헤더에 둔다. */}
           <div className="hidden items-center gap-3 md:flex">
             <ThemeMenu />

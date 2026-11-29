@@ -17,6 +17,8 @@ export type ListQuery = {
   /** 검색 항목. 'all'이면 모든 항목에서 찾는다. */
   field: string;
   status: string | null;
+  /** 상태 말고 더 거는 필터 (예: { assignee: 'jo_yura' }). 주소·API에 같은 이름으로 쓴다. */
+  filters?: Record<string, string>;
   /** 정렬 열. null이면 목록 기본 정렬 */
   sort: string | null;
   order: 'asc' | 'desc' | null;
@@ -52,6 +54,14 @@ export function toListParams(query: ListQuery): string {
 
   if (query.status) {
     params.set('status', query.status);
+  }
+
+  for (const [name, value] of Object.entries(query.filters ?? {}).sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
+    if (value) {
+      params.set(name, value);
+    }
   }
 
   if (query.sort && query.order) {

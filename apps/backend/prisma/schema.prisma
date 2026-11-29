@@ -163,6 +163,15 @@ enum ChoidolsangReservationStatus {
   @@schema("choidolsang")
 }
 
+/// 예약 담당자. 고정 목록이며 사람이 늘면 값을 추가하는 마이그레이션을 만든다(ADR-0012).
+enum ChoidolsangReservationAssignee {
+  choi_gilwoo // 최길우
+  jo_yura // 조유라
+
+  @@map("reservation_assignee")
+  @@schema("choidolsang")
+}
+
 /// 아기 성별
 enum ChoidolsangBabyGender {
   boy // 남아
@@ -174,52 +183,93 @@ enum ChoidolsangBabyGender {
 
 /// 초이돌상 예약. 항상 문의 하나에서 만들어진다(문의 하나에 예약 하나).
 model ChoidolsangReservation {
-  id              String                       @id @default(uuid()) @db.Uuid
+  id              String                           @id @default(uuid()) @db.Uuid
   /// 화면·주소에 쓰는 예약 번호. 8자리 무작위 코드
-  code            String                       @unique @db.VarChar(16)
+  code            String                           @unique @db.VarChar(16)
   /// 예약을 만든 문의
-  inquiryId       String                       @unique @db.Uuid
-  inquiry         ChoidolsangInquiry           @relation(fields: [inquiryId], references: [id], onDelete: Restrict)
+  inquiryId       String                           @unique @db.Uuid
+  inquiry         ChoidolsangInquiry               @relation(fields: [inquiryId], references: [id], onDelete: Restrict)
   /// 예약자 성함
-  customerName    String                       @db.VarChar(100)
+  customerName    String                           @db.VarChar(100)
   /// 예약자 연락처. 숫자만 저장한다 (예: 01012345678)
-  customerPhone   String                       @db.VarChar(20)
+  customerPhone   String                           @db.VarChar(20)
   /// 행사 날짜·시간
-  eventAt         DateTime                     @db.Timestamptz(3)
+  eventAt         DateTime                         @db.Timestamptz(3)
   /// 행사 장소
-  eventLocation   String                       @db.VarChar(200)
+  eventLocation   String                           @db.VarChar(200)
   /// 아기 이름
-  babyName        String                       @db.VarChar(100)
+  babyName        String                           @db.VarChar(100)
   /// 아기 성별
   babyGender      ChoidolsangBabyGender
   /// 돌상 컨셉
-  conceptId       String                       @db.Uuid
-  concept         ChoidolsangConcept           @relation(fields: [conceptId], references: [id], onDelete: Restrict)
+  conceptId       String                           @db.Uuid
+  concept         ChoidolsangConcept               @relation(fields: [conceptId], references: [id], onDelete: Restrict)
   /// 참석 인원
   guestCount      Int
   /// 스냅 촬영 여부
-  hasSnap         Boolean                      @default(false)
+  hasSnap         Boolean                          @default(false)
   /// 추가 요청 사항
-  requests        String?                      @db.Text
+  requests        String?                          @db.Text
   /// 추가 요청 구성품 목록
-  extraComponents String[]                     @default([])
+  extraComponents String[]                         @default([])
   /// 최종 결제 금액 (원). 잔금 = 최종 결제 금액 - 예약금
   totalAmount     Int
   /// 예약금 (원)
-  depositAmount   Int                          @default(50000)
+  depositAmount   Int                              @default(50000)
   /// 예약 확정 날짜
-  confirmedOn     DateTime                     @db.Date
-  status          ChoidolsangReservationStatus @default(reserved)
+  confirmedOn     DateTime                         @db.Date
+  status          ChoidolsangReservationStatus     @default(reserved)
+  /// 담당자 (한 명 또는 둘). 예약 만들기·수정 때 최소 한 명 필수, 담당자 도입 전 예약은 비어 있다(미정).
+  assignees       ChoidolsangReservationAssignee[] @default([])
   /// 취소환불 처리 시각
-  cancelledAt     DateTime?                    @db.Timestamptz(3)
+  cancelledAt     DateTime?                        @db.Timestamptz(3)
+  /// 취소 때 돌려준 예약금 (원). 취소환불된 예약만 값이 있다. 0 ~ depositAmount
+  refundAmount    Int?
+  /// 취소 수익 (원) = depositAmount - refundAmount. 취소 시각(cancelledAt) 기준 매출에 들어간다(ADR-0007).
+  cancelRevenue   Int?
   /// 업무 완료 처리 시각. 매출 집계 기준이 된다.
-  completedAt     DateTime?                    @db.Timestamptz(3)
-  createdAt       DateTime                     @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime                     @updatedAt @db.Timestamptz(3)
+  completedAt     DateTime?                        @db.Timestamptz(3)
+  createdAt       DateTime                         @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime                         @updatedAt @db.Timestamptz(3)
 
   @@index([eventAt(sort: Desc)], map: "reservations_event_at_idx")
   @@index([conceptId], map: "reservations_concept_id_idx")
   @@map("reservations")
+  @@schema("choidolsang")
+}
+
+/// 초이돌상 알림 종류 (ADR-0013)
+enum ChoidolsangNotificationKind {
+  reservation_overdue // 행사 일시가 지났는데 업무 완료가 안 된 예약
+
+  @@map("notification_kind")
+  @@schema("choidolsang")
+}
+
+/// 초이돌상 백오피스 헤더 알림. 관리자 공용이며 읽음도 공용이다 (ADR-0013).
+/// 원본(예: 예약)과 외래키를 맺지 않고 sourceKey로 하나만 둔다. 원본이 처리되면 resolvedAt을 채운다.
+model ChoidolsangNotification {
+  id         String                      @id @default(uuid()) @db.Uuid
+  kind       ChoidolsangNotificationKind
+  /// 굵은 제목 한 줄
+  title      String                      @db.VarChar(200)
+  /// 설명 한 줄
+  body       String                      @db.VarChar(500)
+  /// 설명 앞에 고정폭 글꼴로 보이는 관련 번호 (예: 예약 번호). 없으면 null
+  refCode    String?                     @db.VarChar(16)
+  /// 누르면 갈 백오피스 경로 (예: /choidolsang/reservations/ABCD1234)
+  linkPath   String                      @db.VarChar(300)
+  /// 알림 원본 키. 같은 원본으로 알림을 두 번 만들지 않는다 (예: reservation-overdue:{예약 ID})
+  sourceKey  String                      @unique @db.VarChar(200)
+  /// 알림 시각. 지난 예약 알림은 행사 일시
+  createdAt  DateTime                    @default(now()) @db.Timestamptz(3)
+  /// 읽은 시각 (관리자 공용)
+  readAt     DateTime?                   @db.Timestamptz(3)
+  /// 원본이 처리된 시각. 값이 있으면 목록에서 빠진다.
+  resolvedAt DateTime?                   @db.Timestamptz(3)
+
+  @@index([resolvedAt, createdAt(sort: Desc)], map: "notifications_resolved_at_created_at_idx")
+  @@map("notifications")
   @@schema("choidolsang")
 }
 
@@ -229,16 +279,16 @@ model ChoidolsangReservation {
 
 /// 굿플레이스 고객(임차인). 연락처로 같은 사람인지 찾는다.
 model GoodplaceCustomer {
-  id        String         @id @default(uuid()) @db.Uuid
+  id        String             @id @default(uuid()) @db.Uuid
   /// 화면·주소에 쓰는 고객 번호. 8자리 무작위 코드
-  code      String         @unique @db.VarChar(16)
-  name      String         @db.VarChar(100)
+  code      String             @unique @db.VarChar(16)
+  name      String             @db.VarChar(100)
   /// 연락처. 숫자만 저장하며 고객마다 하나뿐이다.
-  phone     String         @unique @db.VarChar(20)
+  phone     String             @unique @db.VarChar(20)
   /// 고객 메모 (선택)
-  memo      String?        @db.Text
-  createdAt DateTime       @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime       @updatedAt @db.Timestamptz(3)
+  memo      String?            @db.Text
+  createdAt DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime           @updatedAt @db.Timestamptz(3)
   meetings  GoodplaceMeeting[]
 
   @@map("customers")
@@ -257,15 +307,15 @@ enum GoodplaceListingStatus {
 
 /// 굿플레이스 매물(임대). 계약완료된 매물이 다시 나오면 새로 등록한다.
 model GoodplaceListing {
-  id             String                @id @default(uuid()) @db.Uuid
+  id             String                    @id @default(uuid()) @db.Uuid
   /// 매물 번호. 8자리 무작위 코드
-  code           String                @unique @db.VarChar(16)
-  name           String                @db.VarChar(100)
-  address        String                @db.VarChar(300)
+  code           String                    @unique @db.VarChar(16)
+  name           String                    @db.VarChar(100)
+  address        String                    @db.VarChar(300)
   /// 면적(㎡). 화면에서 평으로 함께 보여 준다.
-  areaM2         Decimal               @db.Decimal(10, 2)
+  areaM2         Decimal                   @db.Decimal(10, 2)
   /// 층수 (예: 1층, 지하1층, 2~3층)
-  floor          String                @db.VarChar(50)
+  floor          String                    @db.VarChar(50)
   /// 임대료(월세, 만원)
   rent           Int
   /// 보증금(만원)
@@ -275,15 +325,15 @@ model GoodplaceListing {
   hasParking     Boolean?
   restroomCount  Int?
   /// 특징 (서술)
-  features       String?               @db.Text
+  features       String?                   @db.Text
   /// 매물 의뢰인
-  clientName     String                @db.VarChar(100)
+  clientName     String                    @db.VarChar(100)
   /// 의뢰인 연락처 (숫자만)
-  clientPhone    String                @db.VarChar(20)
+  clientPhone    String                    @db.VarChar(20)
   /// 걸린 계약·미팅에서 자동으로 정한다 (common/status-sync.ts)
   status         GoodplaceListingStatus    @default(available)
-  createdAt      DateTime              @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime              @updatedAt @db.Timestamptz(3)
+  createdAt      DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                  @updatedAt @db.Timestamptz(3)
   meetings       GoodplaceMeetingListing[]
   contracts      GoodplaceContract[]
   /// 이 매물을 관련 매물로 남긴 미팅 기록
@@ -316,22 +366,22 @@ enum GoodplaceInflowSource {
 
 /// 굿플레이스 미팅. 고객 한 명과 여러 매물을 두고 진행한다. 케이스 번호는 이 미팅의 계약이 함께 쓴다.
 model GoodplaceMeeting {
-  id                 String                @id @default(uuid()) @db.Uuid
+  id                 String                    @id @default(uuid()) @db.Uuid
   /// 케이스 번호. 8자리 무작위 코드
-  code               String                @unique @db.VarChar(16)
-  customerId         String                @db.Uuid
+  code               String                    @unique @db.VarChar(16)
+  customerId         String                    @db.Uuid
   customer           GoodplaceCustomer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
   /// 고객 화면의 미팅 목록에 보일 이름
-  title              String                @db.VarChar(100)
+  title              String                    @db.VarChar(100)
   /// 관심 상권
-  interestArea       String                @db.VarChar(200)
+  interestArea       String                    @db.VarChar(200)
   /// 희망 업종
-  desiredBusiness    String                @db.VarChar(200)
+  desiredBusiness    String                    @db.VarChar(200)
   /// 희망 평수 범위(평)
-  desiredPyeongMin   Decimal               @db.Decimal(8, 2)
-  desiredPyeongMax   Decimal               @db.Decimal(8, 2)
+  desiredPyeongMin   Decimal                   @db.Decimal(8, 2)
+  desiredPyeongMax   Decimal                   @db.Decimal(8, 2)
   /// 희망 층수 (예: 1층, 1~2층)
-  desiredFloor       String                @db.VarChar(50)
+  desiredFloor       String                    @db.VarChar(50)
   /// 희망 임대료(만원)
   desiredRent        Int
   /// 최대 가용 보증금(만원)
@@ -340,15 +390,15 @@ model GoodplaceMeeting {
   maxPremium         Int
   inflowSource       GoodplaceInflowSource
   /// 유입 경로가 기타일 때 직접 입력한 내용
-  inflowSourceDetail String?               @db.VarChar(100)
+  inflowSourceDetail String?                   @db.VarChar(100)
   /// 미팅 일시
-  meetAt             DateTime              @db.Timestamptz(3)
+  meetAt             DateTime                  @db.Timestamptz(3)
   /// 미팅 중단 시각. 값이 있으면 진행중단이다(계약이 진행 중이면 계약 상태가 앞선다).
-  stoppedAt          DateTime?             @db.Timestamptz(3)
+  stoppedAt          DateTime?                 @db.Timestamptz(3)
   /// 계약과 중단 여부로 자동으로 정한다 (common/status-sync.ts)
   status             GoodplaceMeetingStatus    @default(meeting)
-  createdAt          DateTime              @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime              @updatedAt @db.Timestamptz(3)
+  createdAt          DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                  @updatedAt @db.Timestamptz(3)
   records            GoodplaceMeetingRecord[]
   listings           GoodplaceMeetingListing[]
   contracts          GoodplaceContract[]
@@ -371,18 +421,18 @@ enum GoodplaceMeetingRecordKind {
 
 /// 미팅 내용 로그. 첫 기록이 첫 미팅이다. 중단·재개·계약취소 사유도 여기에 남는다. 지우지 않는다.
 model GoodplaceMeetingRecord {
-  id         String                 @id @default(uuid()) @db.Uuid
-  meetingId  String                 @db.Uuid
+  id         String                     @id @default(uuid()) @db.Uuid
+  meetingId  String                     @db.Uuid
   meeting    GoodplaceMeeting           @relation(fields: [meetingId], references: [id], onDelete: Restrict)
   kind       GoodplaceMeetingRecordKind @default(note)
-  recordedOn DateTime               @db.Date
-  content    String                 @db.Text
+  recordedOn DateTime                   @db.Date
+  content    String                     @db.Text
   /// 관련 매물(선택). 남길 때는 그 미팅의 미팅 매물이어야 한다. 나중에 미팅 매물에서 빠져도
   /// 기록은 이력이므로 연결을 그대로 둔다.
-  listingId  String?                @db.Uuid
+  listingId  String?                    @db.Uuid
   listing    GoodplaceListing?          @relation(fields: [listingId], references: [id], onDelete: Restrict)
-  createdAt  DateTime               @default(now()) @db.Timestamptz(3)
-  updatedAt  DateTime               @updatedAt @db.Timestamptz(3)
+  createdAt  DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime                   @updatedAt @db.Timestamptz(3)
 
   @@index([meetingId, recordedOn, createdAt], map: "meeting_records_meeting_id_idx")
   @@index([listingId], map: "meeting_records_listing_id_idx")
@@ -392,11 +442,11 @@ model GoodplaceMeetingRecord {
 
 /// 미팅 매물: 미팅에서 고객에게 권한 매물
 model GoodplaceMeetingListing {
-  meetingId String       @db.Uuid
+  meetingId String           @db.Uuid
   meeting   GoodplaceMeeting @relation(fields: [meetingId], references: [id], onDelete: Restrict)
-  listingId String       @db.Uuid
+  listingId String           @db.Uuid
   listing   GoodplaceListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
-  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
 
   @@id([meetingId, listingId])
   @@index([listingId], map: "meeting_listings_listing_id_idx")
@@ -417,41 +467,41 @@ enum GoodplaceContractStatus {
 /// 계약완료된 계약이 있으면 새 계약을 만들지 않는다(계약 생성 시 검사).
 /// 계약이 취소된 뒤에는 같은 미팅에서 새 계약을 만들 수 있다.
 model GoodplaceContract {
-  id            String              @id @default(uuid()) @db.Uuid
-  meetingId     String              @db.Uuid
+  id            String                  @id @default(uuid()) @db.Uuid
+  meetingId     String                  @db.Uuid
   meeting       GoodplaceMeeting        @relation(fields: [meetingId], references: [id], onDelete: Restrict)
   /// 대상 매물
-  listingId     String              @db.Uuid
+  listingId     String                  @db.Uuid
   listing       GoodplaceListing        @relation(fields: [listingId], references: [id], onDelete: Restrict)
-  contractedOn  DateTime            @db.Date
+  contractedOn  DateTime                @db.Date
   /// 임대인 (매물 의뢰인과 같으면 계약 시점 값을 복사)
-  landlordName  String              @db.VarChar(100)
-  landlordPhone String              @db.VarChar(20)
+  landlordName  String                  @db.VarChar(100)
+  landlordPhone String                  @db.VarChar(20)
   /// 실제 계약 금액(만원). 매물 등록 금액과 다를 수 있다.
   deposit       Int
   rent          Int
   premium       Int
   /// 임대차 기간
-  leaseStartOn  DateTime            @db.Date
-  leaseEndOn    DateTime            @db.Date
-  specialTerms  String?             @db.Text
+  leaseStartOn  DateTime                @db.Date
+  leaseEndOn    DateTime                @db.Date
+  specialTerms  String?                 @db.Text
   /// 계약금(만원)
   downPayment   Int
   /// 잔금(만원). 기본값은 보증금 − 계약금이지만 직접 고칠 수 있다.
   balance       Int
   /// 잔금일. 계약 일자와 같거나 뒤다.
-  balanceDueOn  DateTime            @db.Date
+  balanceDueOn  DateTime                @db.Date
   /// 수수료(만원). 수입 집계에 쓴다.
   commission    Int
   isMyListing   Boolean
   isMyClient    Boolean
   status        GoodplaceContractStatus @default(contracting)
   /// 계약취소 사유 (미팅 로그에도 남긴다)
-  cancelReason  String?             @db.Text
-  completedAt   DateTime?           @db.Timestamptz(3)
-  cancelledAt   DateTime?           @db.Timestamptz(3)
-  createdAt     DateTime            @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime            @updatedAt @db.Timestamptz(3)
+  cancelReason  String?                 @db.Text
+  completedAt   DateTime?               @db.Timestamptz(3)
+  cancelledAt   DateTime?               @db.Timestamptz(3)
+  createdAt     DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime                @updatedAt @db.Timestamptz(3)
 
   @@index([meetingId], map: "contracts_meeting_id_idx")
   @@index([listingId], map: "contracts_listing_id_idx")

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { GroupHead } from '@/components/page-parts';
 import { Pagination } from '@/components/pagination';
+import { StatusBadge } from '@/components/status-badge';
 import { formatSeoulDateTime } from '@/lib/choidolsang-inquiries-api';
 import {
   listSalesItems,
@@ -30,7 +31,7 @@ type SalesItemsTableProps = {
 
 const TH_CLASS_NAME = 'h-12 px-5 text-[13px] font-semibold whitespace-nowrap';
 
-// 이 기간 매출로 잡힌 예약(업무 완료 시각 최근 순). 행을 누르면 예약 상세로 간다.
+// 이 기간 매출로 잡힌 예약: 업무 완료와 취소 수익(매출로 잡힌 시각 최근 순). 행을 누르면 예약 상세로 간다.
 export function SalesItemsTable({
   period,
   page,
@@ -81,14 +82,17 @@ export function SalesItemsTable({
       />
       {/* 표는 카드 안에서만 가로로 밀린다. */}
       <div className="overflow-x-auto rounded-[18px] bg-[var(--surface)]">
-        <table className="w-full min-w-[44rem] table-fixed text-left text-sm">
+        <table className="w-full min-w-[52rem] table-fixed text-left text-sm">
           <thead className="border-b border-[var(--line)]/60 text-[var(--muted)]">
             <tr>
               <th className={`w-32 ${TH_CLASS_NAME}`} scope="col">
                 예약 번호
               </th>
+              <th className={`w-28 ${TH_CLASS_NAME}`} scope="col">
+                상태
+              </th>
               <th className={`w-44 ${TH_CLASS_NAME}`} scope="col">
-                업무 완료
+                매출 일시
               </th>
               <th className={`w-32 ${TH_CLASS_NAME}`} scope="col">
                 예약자
@@ -97,7 +101,7 @@ export function SalesItemsTable({
                 돌상 컨셉
               </th>
               <th className={`w-36 text-right ${TH_CLASS_NAME}`} scope="col">
-                최종 결제 금액
+                매출 금액
               </th>
             </tr>
           </thead>
@@ -106,7 +110,7 @@ export function SalesItemsTable({
               ? data.items.map((item) => (
                   <tr
                     className="relative cursor-pointer border-b border-[var(--line)]/40 last:border-b-0 hover:bg-[var(--background)]/60 has-[a:focus-visible]:bg-[var(--brand-soft)]"
-                    key={item.code}
+                    key={`${item.status}-${item.code}`}
                   >
                     <td className="px-5 py-3.5">
                       <Link
@@ -118,8 +122,15 @@ export function SalesItemsTable({
                         {item.code}
                       </Link>
                     </td>
+                    <td className="px-5 py-3.5">
+                      {item.status === 'completed' ? (
+                        <StatusBadge label="완료" tone="done" />
+                      ) : (
+                        <StatusBadge label="취소" tone="muted" />
+                      )}
+                    </td>
                     <td className="px-5 py-3.5 whitespace-nowrap tabular-nums">
-                      {formatSeoulDateTime(item.completedAt)}
+                      {formatSeoulDateTime(item.recordedAt)}
                     </td>
                     <td className="px-5 py-3.5">
                       <p className="truncate font-semibold" title={item.customerName}>
@@ -132,7 +143,7 @@ export function SalesItemsTable({
                       </p>
                     </td>
                     <td className="px-5 py-3.5 text-right font-bold whitespace-nowrap tabular-nums">
-                      {formatWon(item.totalAmount)}
+                      {formatWon(item.amount)}
                     </td>
                   </tr>
                 ))

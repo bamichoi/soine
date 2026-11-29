@@ -151,7 +151,7 @@ type HeroProps = {
   monthHref: (month: string) => string;
 };
 
-/** 첫 카드. 왼쪽 합계와 알약 셋, 오른쪽 12개 달 추이 막대. xl 미만은 막대를 아래로 */
+/** 첫 카드. 왼쪽 합계와 알약 넷, 오른쪽 12개 달 추이 막대. xl 미만은 막대를 아래로 */
 function SalesHero({ period, summary, monthHref }: HeroProps) {
   const label = `${shortPeriod(period)} 매출`;
 
@@ -169,9 +169,18 @@ function SalesHero({ period, summary, monthHref }: HeroProps) {
         <p className="mt-1 text-sm tabular-nums">
           <ChangeText summary={summary} />
         </p>
-        <div className="mt-[22px] grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Pill label="완료 건수" value={`${formatCount(summary.count)}건`} />
-          <Pill label="건당 평균" value={formatWon(summary.averageAmount)} />
+        <div className="mt-[22px] grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+          <Pill
+            label="완료 건수"
+            sub={formatWon(summary.completed.totalAmount)}
+            value={`${formatCount(summary.count)}건`}
+          />
+          <Pill label="건당 평균" sub="업무 완료 건만" value={formatWon(summary.averageAmount)} />
+          <Pill
+            label="취소 수익"
+            sub={`취소 ${formatCount(summary.cancelRevenue.count)}건 · 돌려주지 않은 예약금`}
+            value={formatWon(summary.cancelRevenue.totalAmount)}
+          />
           <Pill
             label="예정 매출"
             sub={`예약중 ${formatCount(summary.expected.count)}건 · 이 기간 행사`}
@@ -179,7 +188,7 @@ function SalesHero({ period, summary, monthHref }: HeroProps) {
           />
         </div>
         <p className={`mt-3 text-xs ${FAINT_CLASS_NAME}`}>
-          업무 완료를 누른 날 기준입니다. 취소환불된 예약은 아직 매출에 넣지 않습니다.
+          매출은 업무 완료 금액(완료를 누른 날)과 취소 수익(취소를 누른 날)을 더한 값입니다.
         </p>
       </div>
       <SalesTrendChart
@@ -194,7 +203,7 @@ function SalesHero({ period, summary, monthHref }: HeroProps) {
 
 // ---------------------------------------------------------------- 화면
 
-// 매출 화면. 업무 완료를 누른 날(한국 날짜) 기준으로 모은다. 취소환불은 아직 넣지 않는다.
+// 매출 화면. 업무 완료는 완료를 누른 날, 취소 수익은 취소를 누른 날(한국 날짜) 기준으로 모은다(ADR-0007).
 // 기간(?month=, ?year=), 내역 페이지(&page=)·개수(&size=)는 주소에 남긴다. 기본인 이번 달은 생략한다.
 export function ChoidolsangSalesDashboard() {
   const router = useRouter();

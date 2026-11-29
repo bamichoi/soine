@@ -20,6 +20,7 @@ import { AdminSessionModule } from './admin-session/admin-session.module';
 import { AdminSessionStoreService } from './admin-session/admin-session-store.service';
 import { ChoidolsangConceptsModule } from './choidolsang/concepts/concepts.module';
 import { ChoidolsangInquiriesModule } from './choidolsang/inquiries/inquiries.module';
+import { ChoidolsangNotificationsModule } from './choidolsang/notifications/notifications.module';
 import { ChoidolsangReservationsModule } from './choidolsang/reservations/reservations.module';
 import { ChoidolsangSalesModule } from './choidolsang/sales/sales.module';
 import { GoodplaceModule } from './goodplace/goodplace.module';
@@ -37,6 +38,7 @@ import { PrismaModule } from './prisma/prisma.module';
     GoodplaceModule,
     ChoidolsangReservationsModule,
     ChoidolsangSalesModule,
+    ChoidolsangNotificationsModule,
   ],
   controllers: [HealthController],
   providers: [

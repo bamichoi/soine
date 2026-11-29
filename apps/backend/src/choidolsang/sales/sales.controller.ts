@@ -18,7 +18,7 @@ export class ChoidolsangSalesController {
     return this.salesService.summary(query);
   }
 
-  /** 기간 매출 내역 (완료 시각 최근 순) */
+  /** 기간 매출 내역: 업무 완료와 취소 수익, 매출로 잡힌 시각 최근 순 */
   @Get('items')
   items(@Query() query: SalesItemsQueryDto): Promise<SalesItemsResponse> {
     return this.salesService.items(query);

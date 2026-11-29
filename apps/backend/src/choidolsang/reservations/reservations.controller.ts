@@ -13,6 +13,7 @@ import {
 import { AdminSessionGuard, RequireAdminService } from '../../admin-auth/admin-session.guard';
 // biome-ignore lint/style/useImportType: ValidationPipe needs the runtime DTO class.
 import {
+  CancelReservationDto,
   CreateReservationDto,
   ListReservationsQueryDto,
   ReservationCalendarQueryDto,
@@ -55,8 +56,8 @@ export class ChoidolsangReservationsController {
 
   @Post(':code/cancel')
   @HttpCode(HttpStatus.OK)
-  cancel(@Param('code') code: string): Promise<Reservation> {
-    return this.reservationsService.cancel(code);
+  cancel(@Param('code') code: string, @Body() body: CancelReservationDto): Promise<Reservation> {
+    return this.reservationsService.cancel(code, body);
   }
 
   @Post(':code/complete')
