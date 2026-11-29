@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
-// 인증 구현 후: 세션의 소속 서비스에 따라 /choidolsang, /kkiru 또는 서비스 선택 화면으로 보낸다.
+// 로그인 화면이 이미 로그인한 관리자를 권한 있는 첫 서비스로 보낸다(ADR-0014 결정 5).
 export default function RootPage() {
   redirect('/login');
 }

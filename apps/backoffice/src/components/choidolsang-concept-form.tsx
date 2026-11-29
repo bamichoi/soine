@@ -1,0 +1,178 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { type FormEvent, useId, useState } from 'react';
+import { DataLoader } from '@/components/data-loader';
+import { FormField } from '@/components/form-field';
+import { StringListInput } from '@/components/string-list-input';
+import { AdminApiError } from '@/lib/admin-auth-api';
+import {
+  CONCEPT_COMPONENT_MAX_LENGTH,
+  CONCEPT_COMPONENTS_MAX_COUNT,
+  CONCEPT_NAME_MAX_LENGTH,
+  CONCEPT_PRICE_MAX,
+  type Concept,
+  type ConceptInput,
+  createConcept,
+  getConcept,
+  updateConcept,
+} from '@/lib/choidolsang-concepts-api';
+import { toAmountText } from '@/lib/money';
+import { toStringListItems, toStringListValues } from '@/lib/string-list';
+import {
+  ERROR_BOX_CLASS_NAME,
+  HERO_CLASS_NAME,
+  INPUT_CLASS_NAME,
+  INPUT_UNIT_CLASS_NAME,
+  PRIMARY_BUTTON_CLASS_NAME,
+  SECONDARY_BUTTON_CLASS_NAME,
+} from '@/lib/ui';
+
+const LIST_PATH = '/choidolsang/concepts';
+
+function buildInput(name: string, components: string[], priceText: string): ConceptInput | string {
+  if (!name.trim()) {
+    return '컨셉 이름을 입력해 주세요.';
+  }
+
+  const price = Number(priceText.replace(/\D/g, ''));
+
+  if (!priceText || !Number.isInteger(price)) {
+    return '가격을 입력해 주세요.';
+  }
+
+  if (price > CONCEPT_PRICE_MAX) {
+    return `가격은 ${CONCEPT_PRICE_MAX.toLocaleString('ko-KR')}원 이하로 입력해 주세요.`;
+  }
+
+  return { components, name: name.trim(), price };
+}
+
+type ChoidolsangConceptFormProps = {
+  /** 있으면 수정 폼 */
+  concept?: Concept;
+};
+
+export function ChoidolsangConceptForm({ concept }: ChoidolsangConceptFormProps) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const listQuery = searchParams.toString();
+  const querySuffix = listQuery ? `?${listQuery}` : '';
+  const cancelHref = concept
+    ? `${LIST_PATH}/${concept.id}${querySuffix}`
+    : `${LIST_PATH}${querySuffix}`;
+  const idPrefix = useId();
+  const [name, setName] = useState(concept?.name ?? '');
+  const [components, setComponents] = useState(() => toStringListItems(concept?.components ?? []));
+  const [priceText, setPriceText] = useState(concept ? toAmountText(String(concept.price)) : '');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const id = (field: string) => `${idPrefix}-${field}`;
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const result = buildInput(name, toStringListValues(components), priceText);
+
+    if (typeof result === 'string') {
+      setErrorMessage(result);
+      return;
+    }
+
+    setErrorMessage('');
+    setIsSubmitting(true);
+
+    try {
+      const saved = concept ? await updateConcept(concept.id, result) : await createConcept(result);
+      router.push(`${LIST_PATH}/${saved.id}${querySuffix}`);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof AdminApiError && error.status === 404
+          ? '삭제되었거나 없는 돌상 컨셉입니다.'
+          : error instanceof AdminApiError && error.status === 400
+            ? '입력한 내용을 다시 확인해 주세요.'
+            : '돌상 컨셉을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+      );
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <form
+      aria-label={concept ? '돌상 컨셉 수정' : '돌상 컨셉 추가'}
+      className={HERO_CLASS_NAME}
+      onSubmit={handleSubmit}
+    >
+      <fieldset className="flex flex-col gap-5" disabled={isSubmitting}>
+        <legend className="sr-only">돌상 컨셉 정보</legend>
+
+        <FormField htmlFor={id('name')} label="이름" required>
+          <input
+            className={INPUT_CLASS_NAME}
+            id={id('name')}
+            maxLength={CONCEPT_NAME_MAX_LENGTH}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="예: 한복 클래식"
+            required
+            value={name}
+          />
+        </FormField>
+
+        <FormField
+          hint={`입력하고 추가를 누르거나 Enter를 치면 목록에 더해집니다. (${components.length} / ${CONCEPT_COMPONENTS_MAX_COUNT}개)`}
+          htmlFor={id('components')}
+          label="구성품"
+        >
+          <StringListInput
+            inputId={id('components')}
+            items={components}
+            listLabel="추가한 구성품"
+            maxCount={CONCEPT_COMPONENTS_MAX_COUNT}
+            maxLength={CONCEPT_COMPONENT_MAX_LENGTH}
+            onChange={setComponents}
+            placeholder="예: 상차림 테이블"
+          />
+        </FormField>
+
+        <FormField htmlFor={id('price')} label="가격" required>
+          <div className="relative sm:w-56">
+            <input
+              className={`${INPUT_CLASS_NAME} pr-10 text-right tabular-nums`}
+              id={id('price')}
+              inputMode="numeric"
+              onChange={(event) => setPriceText(toAmountText(event.target.value))}
+              placeholder="0"
+              required
+              value={priceText}
+            />
+            <span className={INPUT_UNIT_CLASS_NAME}>원</span>
+          </div>
+        </FormField>
+      </fieldset>
+
+      <footer className="mt-8 flex flex-col gap-3">
+        {errorMessage ? (
+          <p className={ERROR_BOX_CLASS_NAME} role="alert">
+            {errorMessage}
+          </p>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <Link className={SECONDARY_BUTTON_CLASS_NAME} href={cancelHref}>
+            취소
+          </Link>
+          <button className={PRIMARY_BUTTON_CLASS_NAME} disabled={isSubmitting} type="submit">
+            {isSubmitting ? '저장 중...' : '저장'}
+          </button>
+        </div>
+      </footer>
+    </form>
+  );
+}
+
+export function ChoidolsangConceptEditForm({ id }: { id: string }) {
+  return (
+    <DataLoader load={getConcept} loadKey={id} noun="돌상 컨셉">
+      {(concept) => <ChoidolsangConceptForm concept={concept} />}
+    </DataLoader>
+  );
+}
