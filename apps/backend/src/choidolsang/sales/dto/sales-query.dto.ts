@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { IsIn, IsInt, IsOptional, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { PAGE_SIZES, type PageSize } from '../../../common/page-size';
 
 /**
  * 매출 조회 기간. month(YYYY-MM)나 year(YYYY) 중 하나를 보낸다.
@@ -23,5 +24,12 @@ export class SalesItemsQueryDto extends SalesPeriodQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(100_000)
   page?: number;
+
+  /** 한 페이지 개수. 10·20·50·100 중 하나, 없으면 20 */
+  @IsOptional()
+  @Type(() => Number)
+  @IsIn(PAGE_SIZES)
+  size?: PageSize;
 }

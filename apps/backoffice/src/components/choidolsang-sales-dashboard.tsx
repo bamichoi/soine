@@ -2,39 +2,56 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { type ReactNode, useEffect, useState } from 'react';
+import { ErrorNotice, Notice, PageHead, PeriodNav } from '@/components/page-parts';
 import { SalesConceptTable } from '@/components/sales-concept-table';
 import { SalesItemsTable } from '@/components/sales-items-table';
 import { SalesTrendChart } from '@/components/sales-trend-chart';
 import { addMonths, formatYearMonthParam, parseYearMonth, type YearMonth } from '@/lib/calendar';
 import { getSeoulToday } from '@/lib/choidolsang-inquiries-api';
-import { getSalesSummary, type SalesPeriod, type SalesSummary } from '@/lib/choidolsang-sales-api';
+import {
+  getSalesSummary,
+  SALES_YEAR_MAX,
+  SALES_YEAR_MIN,
+  type SalesPeriod,
+  type SalesSummary,
+} from '@/lib/choidolsang-sales-api';
+import { formatCount } from '@/lib/goodplace-format';
+import { DEFAULT_PAGE_SIZE, parsePageSize } from '@/lib/list-query';
 import { formatWon } from '@/lib/money';
-
-const NAV_BUTTON_CLASS_NAME =
-  'flex h-9 min-w-9 items-center justify-center border border-[var(--line)] bg-[var(--surface)] px-3 text-sm hover:bg-[var(--background)] disabled:cursor-not-allowed disabled:opacity-50';
+import { FAINT_CLASS_NAME, FOCUS_CLASS_NAME, HERO_CLASS_NAME } from '@/lib/ui';
 
 type LoadState =
   | { kind: 'loading' }
   | { kind: 'error' }
-  | { kind: 'loaded'; summary: SalesSummary };
+  | { kind: 'loaded'; key: string; summary: SalesSummary };
 
 function parsePage(value: string | null): number {
   const page = Number.parseInt(value ?? '', 10);
   return Number.isInteger(page) && page > 0 ? page : 1;
 }
 
-// 주소의 ?month=2026-11 또는 ?year=2026을 읽는다. 없으면 이번 달.
+function isYearInRange(year: number): boolean {
+  return year >= SALES_YEAR_MIN && year <= SALES_YEAR_MAX;
+}
+
+// 주소의 ?month=2026-11 또는 ?year=2026을 읽는다. 없거나 범위 밖이면 이번 달.
 function readPeriod(params: URLSearchParams, thisMonth: YearMonth): SalesPeriod {
   const year = params.get('year');
 
-  if (year && /^\d{4}$/.test(year)) {
+  if (year && /^\d{4}$/.test(year) && isYearInRange(Number(year))) {
     return { key: year, kind: 'year' };
   }
 
+  const month = parseYearMonth(params.get('month'));
+
   return {
-    key: formatYearMonthParam(parseYearMonth(params.get('month')) ?? thisMonth),
+    key: formatYearMonthParam(month && isYearInRange(month.year) ? month : thisMonth),
     kind: 'month',
   };
+}
+
+function periodYear(period: SalesPeriod): number {
+  return Number(period.key.slice(0, 4));
 }
 
 function periodTitle(period: SalesPeriod): string {
@@ -46,70 +63,139 @@ function periodTitle(period: SalesPeriod): string {
   return `${year}년 ${month}월`;
 }
 
-function shiftPeriod(period: SalesPeriod, amount: number): SalesPeriod {
+/** 첫 카드에 쓰는 짧은 기간 이름: 월별 '11월', 연간 '2026년' */
+function shortPeriod(period: SalesPeriod): string {
+  return period.kind === 'year' ? `${period.key}년` : `${Number(period.key.slice(5, 7))}월`;
+}
+
+/** 앞뒤 기간. 2000~2100년 밖이면 null */
+function shiftPeriod(period: SalesPeriod, amount: number): SalesPeriod | null {
   if (period.kind === 'year') {
-    return { key: String(Number(period.key) + amount), kind: 'year' };
+    const year = periodYear(period) + amount;
+    return isYearInRange(year) ? { key: String(year), kind: 'year' } : null;
   }
 
-  return {
-    key: formatYearMonthParam(addMonths(parseYearMonth(period.key) as YearMonth, amount)),
-    kind: 'month',
-  };
+  const next = addMonths(parseYearMonth(period.key) as YearMonth, amount);
+  return isYearInRange(next.year) ? { key: formatYearMonthParam(next), kind: 'month' } : null;
 }
 
-function StatTile({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
+// ---------------------------------------------------------------- 제목 줄
+
+function KindSegment({
+  kind,
+  onChange,
+}: {
+  kind: SalesPeriod['kind'];
+  onChange: (kind: SalesPeriod['kind']) => void;
+}) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 border border-[var(--line)] bg-[var(--surface)] px-4 py-3">
-      <span className="text-xs text-[var(--muted)]">{label}</span>
-      <span className="truncate text-lg font-semibold tabular-nums">{value}</span>
-      {sub ? <span className="text-xs text-[var(--muted)]">{sub}</span> : null}
-    </div>
+    <fieldset
+      aria-label="보기 단위"
+      className="m-0 inline-flex rounded-[14px] border-0 bg-[var(--line)] p-1"
+    >
+      {(['month', 'year'] as const).map((value) => (
+        <button
+          aria-pressed={kind === value}
+          className={`cursor-pointer rounded-[10px] px-4 py-[7px] text-sm font-bold transition ${
+            kind === value
+              ? 'bg-[var(--surface)] text-[var(--foreground)] shadow-(--shadow-xs)'
+              : 'text-[var(--muted)] hover:bg-[var(--surface)]/50 hover:text-[var(--foreground)]'
+          } ${FOCUS_CLASS_NAME}`}
+          key={value}
+          onClick={() => onChange(value)}
+          type="button"
+        >
+          {value === 'month' ? '월별' : '연간'}
+        </button>
+      ))}
+    </fieldset>
   );
 }
+
+// ---------------------------------------------------------------- 첫 카드: 합계·알약·추이
 
 // 앞 기간 대비 증감. 색만으로 뜻을 전하지 않도록 ▲▼ 기호와 글을 함께 쓴다.
 function ChangeText({ summary }: { summary: SalesSummary }) {
   const previousLabel = summary.period.kind === 'month' ? '지난달' : '지난해';
 
   if (summary.changeRate === null) {
-    return <>{previousLabel} 매출 없음</>;
+    return <span className={FAINT_CLASS_NAME}>{previousLabel} 매출 없음</span>;
   }
 
   if (summary.changeRate === 0) {
-    return <>{previousLabel}과 같음</>;
+    return <span className="text-[var(--muted)]">{previousLabel}과 같음</span>;
   }
 
   const isUp = summary.changeRate > 0;
 
   return (
-    <span className={isUp ? 'text-[var(--success)]' : 'text-[var(--error)]'}>
+    <span className={`font-bold ${isUp ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}>
       {previousLabel}보다 {isUp ? '▲' : '▼'} {Math.abs(summary.changeRate)}%
     </span>
   );
 }
 
-function SummaryTiles({ summary }: { summary: SalesSummary }) {
+function Pill({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-      <StatTile
-        label="매출"
-        sub={<ChangeText summary={summary} />}
-        value={formatWon(summary.totalAmount)}
-      />
-      <StatTile label="완료 건수" value={`${summary.count.toLocaleString()}건`} />
-      <StatTile label="건당 평균" value={formatWon(summary.averageAmount)} />
-      <StatTile
-        label="예정 매출"
-        sub={`예약중 ${summary.expected.count}건 · 이 기간 행사`}
-        value={
-          <span className="text-[var(--muted)]">{formatWon(summary.expected.totalAmount)}</span>
-        }
-      />
+    <div className="min-w-0 rounded-2xl bg-[var(--background)] px-4 py-3.5">
+      <p className="text-[13px] font-semibold text-[var(--muted)]">{label}</p>
+      <p className="mt-1 text-xl font-extrabold break-all tabular-nums">{value}</p>
+      {sub ? <p className={`mt-0.5 text-xs tabular-nums ${FAINT_CLASS_NAME}`}>{sub}</p> : null}
     </div>
   );
 }
 
+type HeroProps = {
+  period: SalesPeriod;
+  summary: SalesSummary;
+  monthHref: (month: string) => string;
+};
+
+/** 첫 카드. 왼쪽 합계와 알약 셋, 오른쪽 12개 달 추이 막대. xl 미만은 막대를 아래로 */
+function SalesHero({ period, summary, monthHref }: HeroProps) {
+  const label = `${shortPeriod(period)} 매출`;
+
+  return (
+    <section
+      aria-label={`${label} 요약`}
+      className={`grid gap-6 xl:grid-cols-[1fr_420px] xl:gap-8 ${HERO_CLASS_NAME}`}
+    >
+      <div className="min-w-0">
+        <p className="text-[15px] font-semibold text-[var(--muted)]">{label}</p>
+        <p className="mt-1.5 text-[36px] leading-[1.15] font-extrabold tracking-[-0.03em] break-all tabular-nums md:text-[44px]">
+          {formatCount(summary.totalAmount)}
+          <small className="ml-0.5 text-[22px] font-bold md:text-[26px]">원</small>
+        </p>
+        <p className="mt-1 text-sm tabular-nums">
+          <ChangeText summary={summary} />
+        </p>
+        <div className="mt-[22px] grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Pill label="완료 건수" value={`${formatCount(summary.count)}건`} />
+          <Pill label="건당 평균" value={formatWon(summary.averageAmount)} />
+          <Pill
+            label="예정 매출"
+            sub={`예약중 ${formatCount(summary.expected.count)}건 · 이 기간 행사`}
+            value={formatWon(summary.expected.totalAmount)}
+          />
+        </div>
+        <p className={`mt-3 text-xs ${FAINT_CLASS_NAME}`}>
+          업무 완료를 누른 날 기준입니다. 취소환불된 예약은 아직 매출에 넣지 않습니다.
+        </p>
+      </div>
+      <SalesTrendChart
+        monthHref={monthHref}
+        selectedMonth={period.kind === 'month' ? period.key : null}
+        title={period.kind === 'month' ? '최근 12개월' : `${period.key}년 흐름`}
+        trend={summary.trend}
+      />
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- 화면
+
 // 매출 화면. 업무 완료를 누른 날(한국 날짜) 기준으로 모은다. 취소환불은 아직 넣지 않는다.
+// 기간(?month=, ?year=), 내역 페이지(&page=)·개수(&size=)는 주소에 남긴다. 기본인 이번 달은 생략한다.
 export function ChoidolsangSalesDashboard() {
   const router = useRouter();
   const pathname = usePathname();
@@ -117,10 +203,7 @@ export function ChoidolsangSalesDashboard() {
   const thisMonth = parseYearMonth(getSeoulToday().slice(0, 7)) as YearMonth;
   const period = readPeriod(new URLSearchParams(searchParams.toString()), thisMonth);
   const page = parsePage(searchParams.get('page'));
-  const isCurrent =
-    period.kind === 'month'
-      ? period.key === formatYearMonthParam(thisMonth)
-      : period.key === String(thisMonth.year);
+  const size = parsePageSize(searchParams.get('size'));
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [reloadKey, setReloadKey] = useState(0);
   const periodKey = `${period.kind}:${period.key}`;
@@ -135,7 +218,7 @@ export function ChoidolsangSalesDashboard() {
     getSalesSummary({ key, kind })
       .then((summary) => {
         if (isActive) {
-          setState({ kind: 'loaded', summary });
+          setState({ key: periodKey, kind: 'loaded', summary });
         }
       })
       .catch(() => {
@@ -149,7 +232,7 @@ export function ChoidolsangSalesDashboard() {
     };
   }, [periodKey, reloadKey]);
 
-  function goTo(next: SalesPeriod, nextPage = 1) {
+  function hrefFor(next: SalesPeriod, nextPage = 1, nextSize = size): string {
     const params = new URLSearchParams();
     const isThisMonth = next.kind === 'month' && next.key === formatYearMonthParam(thisMonth);
 
@@ -161,113 +244,78 @@ export function ChoidolsangSalesDashboard() {
       params.set('page', String(nextPage));
     }
 
+    if (nextSize !== DEFAULT_PAGE_SIZE) {
+      params.set('size', String(nextSize));
+    }
+
     const query = params.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    return query ? `${pathname}?${query}` : pathname;
   }
 
+  function goTo(next: SalesPeriod, nextPage = 1, nextSize = size) {
+    router.replace(hrefFor(next, nextPage, nextSize), { scroll: false });
+  }
+
+  // 월별 → 연간: 그 달의 해. 연간 → 월별: 올해면 이번 달, 다른 해면 1월.
+  function handleKindChange(kind: SalesPeriod['kind']) {
+    if (kind === period.kind) {
+      return;
+    }
+
+    const year = periodYear(period);
+
+    if (kind === 'year') {
+      goTo({ key: String(year), kind: 'year' });
+    } else {
+      const month = year === thisMonth.year ? thisMonth.month : 1;
+      goTo({ key: formatYearMonthParam({ month, year }), kind: 'month' });
+    }
+  }
+
+  function moveTo(amount: number) {
+    const next = shiftPeriod(period, amount);
+    return next ? () => goTo(next) : null;
+  }
+
+  const unit = period.kind === 'year' ? '해' : '달';
+  // 기간이 바뀐 직후 새로 불러오기 전에는 이전 기간의 응답이 남아 있으므로 쓰지 않는다.
+  const summary = state.kind === 'loaded' && state.key === periodKey ? state.summary : null;
+
   return (
-    <section aria-label="매출" className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 aria-live="polite" className="text-lg font-semibold tabular-nums">
-            {periodTitle(period)} 매출
-          </h2>
-          <div className="flex flex-wrap gap-1.5">
-            <div className="flex">
-              {(['month', 'year'] as const).map((kind) => (
-                <button
-                  aria-pressed={period.kind === kind}
-                  className={`h-9 border px-3 text-sm ${
-                    period.kind === kind
-                      ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
-                      : 'border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--background)]'
-                  }`}
-                  key={kind}
-                  onClick={() =>
-                    goTo(
-                      kind === 'month'
-                        ? { key: formatYearMonthParam(thisMonth), kind: 'month' }
-                        : { key: period.key.slice(0, 4), kind: 'year' },
-                    )
-                  }
-                  type="button"
-                >
-                  {kind === 'month' ? '월별' : '연간'}
-                </button>
-              ))}
-            </div>
-            <button
-              className={NAV_BUTTON_CLASS_NAME}
-              onClick={() => goTo(shiftPeriod(period, -1))}
-              type="button"
-            >
-              이전
-            </button>
-            <button
-              className={NAV_BUTTON_CLASS_NAME}
-              disabled={isCurrent}
-              onClick={() =>
-                goTo(
-                  period.kind === 'month'
-                    ? { key: formatYearMonthParam(thisMonth), kind: 'month' }
-                    : { key: String(thisMonth.year), kind: 'year' },
-                )
-              }
-              type="button"
-            >
-              {period.kind === 'month' ? '이번 달' : '올해'}
-            </button>
-            <button
-              className={NAV_BUTTON_CLASS_NAME}
-              onClick={() => goTo(shiftPeriod(period, 1))}
-              type="button"
-            >
-              다음
-            </button>
-          </div>
-        </div>
-        <p className="text-xs text-[var(--muted)]">
-          업무 완료를 누른 날 기준입니다. 취소환불된 예약은 아직 매출에 넣지 않습니다.
-        </p>
-      </div>
+    <section aria-label="매출">
+      <PageHead title="매출">
+        <KindSegment kind={period.kind} onChange={handleKindChange} />
+        <PeriodNav
+          label={periodTitle(period)}
+          next={{ label: `다음 ${unit}`, onClick: moveTo(1) }}
+          previous={{ label: `이전 ${unit}`, onClick: moveTo(-1) }}
+        />
+      </PageHead>
 
-      {state.kind === 'loading' ? (
-        <p className="py-10 text-sm text-[var(--muted)]">매출을 불러오고 있습니다.</p>
-      ) : null}
       {state.kind === 'error' ? (
-        <div
-          className="flex items-center justify-between gap-3 bg-[var(--error-soft)] px-3 py-2 text-sm text-[var(--error)]"
-          role="alert"
-        >
-          매출을 불러오지 못했습니다.
-          <button
-            className="underline underline-offset-2"
-            onClick={() => setReloadKey((key) => key + 1)}
-            type="button"
-          >
-            다시 시도
-          </button>
-        </div>
-      ) : null}
-
-      {state.kind === 'loaded' ? (
+        <ErrorNotice
+          onRetry={() => setReloadKey((key) => key + 1)}
+          text="매출을 불러오지 못했습니다."
+        />
+      ) : summary ? (
         <>
-          <SummaryTiles summary={state.summary} />
-          <div className="border border-[var(--line)] bg-[var(--surface)] px-4 pt-4 pb-3">
-            <SalesTrendChart
-              onSelectMonth={(month) => goTo({ key: month, kind: 'month' })}
-              selectedMonth={period.kind === 'month' ? period.key : null}
-              trend={state.summary.trend}
-            />
-          </div>
-          <SalesConceptTable rows={state.summary.byConcept} />
+          <SalesHero
+            monthHref={(month) => hrefFor({ key: month, kind: 'month' })}
+            period={period}
+            summary={summary}
+          />
+          <SalesConceptTable rows={summary.byConcept} />
         </>
-      ) : null}
+      ) : (
+        <Notice text="매출을 불러오고 있습니다." />
+      )}
 
       <SalesItemsTable
         onPageChange={(nextPage) => goTo(period, nextPage)}
+        onPageSizeChange={(nextSize) => goTo(period, 1, nextSize)}
         page={page}
         period={period}
+        size={size}
       />
     </section>
   );

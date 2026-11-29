@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { DEFAULT_PAGE_SIZE, type Pagination, toPagination } from '../../common/page-size';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { PrismaService } from '../../prisma/prisma.service';
 import type { SalesItemsQueryDto, SalesPeriodQueryDto } from './dto/sales-query.dto';
@@ -11,8 +12,6 @@ import {
   trendMonths,
   yearPeriod,
 } from './sales-period';
-
-export const SALES_PAGE_SIZE = 20;
 
 export type SalesSummary = {
   period: { kind: 'month' | 'year'; key: string };
@@ -52,7 +51,7 @@ export type SalesItem = {
 
 export type SalesItemsResponse = {
   items: SalesItem[];
-  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+  pagination: Pagination;
 };
 
 /** 매출은 업무 완료된 예약만, 완료를 누른 시각 기준으로 센다. 취소환불은 아직 넣지 않는다. */
@@ -132,6 +131,7 @@ export class ChoidolsangSalesService {
   async items(query: SalesItemsQueryDto): Promise<SalesItemsResponse> {
     const period = toPeriod(query);
     const page = query.page ?? 1;
+    const pageSize = query.size ?? DEFAULT_PAGE_SIZE;
     const where = completedIn(period);
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.choidolsangReservation.count({ where }),
@@ -145,8 +145,8 @@ export class ChoidolsangSalesService {
           eventAt: true,
           totalAmount: true,
         },
-        skip: (page - 1) * SALES_PAGE_SIZE,
-        take: SALES_PAGE_SIZE,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
         where,
       }),
     ]);
@@ -160,12 +160,7 @@ export class ChoidolsangSalesService {
         eventAt: row.eventAt.toISOString(),
         totalAmount: row.totalAmount,
       })),
-      pagination: {
-        page,
-        pageSize: SALES_PAGE_SIZE,
-        total,
-        totalPages: Math.max(1, Math.ceil(total / SALES_PAGE_SIZE)),
-      },
+      pagination: toPagination(page, pageSize, total),
     };
   }
 

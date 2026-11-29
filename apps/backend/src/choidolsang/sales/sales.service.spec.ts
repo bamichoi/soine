@@ -136,4 +136,15 @@ describe('ChoidolsangSalesService items', () => {
     });
     expect(result.pagination).toEqual({ page: 1, pageSize: 20, total: 1, totalPages: 1 });
   });
+
+  it('uses the requested page size', async () => {
+    const { reservation, service } = createService([45, []]);
+
+    const result = await service.items({ month: '2026-11', page: 2, size: 10 });
+
+    expect(reservation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skip: 10, take: 10 }),
+    );
+    expect(result.pagination).toEqual({ page: 2, pageSize: 10, total: 45, totalPages: 5 });
+  });
 });
