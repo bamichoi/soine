@@ -5,6 +5,7 @@
 #
 # 순서:
 #   1. SSM /soine/prod/* 값을 읽어 env 파일(600, root)을 쓴다.
+#      단델리온 연동 비밀(/soine/prod/dandelion/webhook-hmac/*)은 backend.env에 DANDELION_HMAC_*로 함께 쓴다(ADR-0020 3-3).
 #   2. ECR 로그인 → 이 태그의 이미지 3개를 pull한다.
 #   3. 마이그레이션(prisma migrate deploy)을 일회성 컨테이너로 돌린다.
 #   4. 최초 관리자(admin:bootstrap)를 일회성 컨테이너로 돌린다. 관리자가 있으면 건너뛴다.
@@ -62,6 +63,72 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# >>> dandelion-hmac (scripts/deploy-dandelion-hmac.test.mjs가 이 구간만 떼어 시험한다)
+# 단델리온 연동 HMAC 비밀(ADR-0020 3-3). 사람이 확정해야 함: 비밀 전달 방식.
+# SSM /soine/prod/dandelion/webhook-hmac/<키 id>(와 <키 id>-previous, SecureString)를 읽어
+# backend.env 임시 파일에 DANDELION_HMAC_<키 id 대문자, - → _>(와 _PREVIOUS)로 이어 쓴다.
+#   - 이름이 dnd-(choidolsang|goodplace)-NN(-previous)가 아니거나 값이 hex 64자(소문자)가 아니면 멈춘다.
+#   - -previous만 있거나 현재 값과 이전 값이 같으면 멈춘다(백엔드도 시작하지 않는다).
+#   - 파라미터가 하나도 없으면 배포는 계속한다. 연동만 꺼진다(연동 API 503).
+#   - 값은 출력하지 않는다. 오류에는 키 id만 넣는다.
+#   $1: 이어 쓸 임시 파일
+append_dandelion_hmac() {
+  local tmp="$1"
+  local prefix="${SSM_PREFIX}/dandelion/webhook-hmac/"
+  local parameters name value key_id base_id env_name index other
+  local -a current_ids=() current_values=() previous_ids=() previous_values=()
+
+  parameters="$(aws ssm get-parameters-by-path \
+    --region "$AWS_REGION" \
+    --path "$prefix" \
+    --with-decryption \
+    --query 'Parameters[].[Name,Value]' \
+    --output text)"
+
+  while IFS=$'\t' read -r name value; do
+    [[ -n "$name" && "$name" != None ]] || continue
+    key_id="${name##*/}"
+    [[ "$name" == "${prefix}${key_id}" ]] || die "unexpected SSM parameter path under dandelion/webhook-hmac"
+    [[ "$key_id" =~ ^dnd-(choidolsang|goodplace)-[0-9]{2}(-previous)?$ ]] ||
+      die "invalid dandelion key id under dandelion/webhook-hmac"
+    [[ "$value" =~ ^[0-9a-f]{64}$ ]] ||
+      die "dandelion/webhook-hmac/${key_id} must be 64 lowercase hex characters"
+    env_name="DANDELION_HMAC_$(printf '%s' "$key_id" | tr 'a-z-' 'A-Z_')"
+    printf "%s='%s'\n" "$env_name" "$value" >>"$tmp"
+
+    if [[ "$key_id" == *-previous ]]; then
+      previous_ids+=("${key_id%-previous}")
+      previous_values+=("$value")
+    else
+      current_ids+=("$key_id")
+      current_values+=("$value")
+    fi
+  done <<<"$parameters"
+
+  # 빈 배열은 set -u에서 펼치지 않는다(${arr[@]+...}).
+  for index in ${previous_ids[@]+"${!previous_ids[@]}"}; do
+    base_id="${previous_ids[$index]}"
+    value=''
+
+    for other in ${current_ids[@]+"${!current_ids[@]}"}; do
+      if [[ "${current_ids[$other]}" == "$base_id" ]]; then
+        value="${current_values[$other]}"
+      fi
+    done
+
+    [[ -n "$value" ]] || die "dandelion/webhook-hmac/${base_id}-previous is set without ${base_id}"
+    [[ "$value" != "${previous_values[$index]}" ]] ||
+      die "dandelion/webhook-hmac/${base_id}-previous must differ from ${base_id}"
+  done
+
+  if [[ ${#current_ids[@]} -eq 0 ]]; then
+    log "dandelion integration keys: none (integration disabled)"
+  else
+    log "dandelion integration keys: ${current_ids[*]} (${#previous_ids[@]} previous)"
+  fi
+}
+# <<< dandelion-hmac
+
 # SSM 경로 하나를 env 파일 하나로 쓴다. 값은 출력하지 않는다.
 #   $1: SSM 하위 경로(backend, caddy, bootstrap)  $2: 파일 이름  $3...: 꼭 있어야 하는 키
 write_env_file() {
@@ -88,6 +155,8 @@ write_env_file() {
     key="${name##*/}"
     [[ "$name" == "${SSM_PREFIX}/${section}/${key}" ]] || die "unexpected SSM parameter path under ${section}"
     [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || die "invalid key name under ${section}"
+    # 연동 비밀은 dandelion/webhook-hmac 경로에서만 받는다(같은 이름이 두 번 들어가지 않게).
+    [[ "$key" != DANDELION_HMAC_* ]] || die "${section}/${key}: put dandelion secrets under dandelion/webhook-hmac"
     # compose env_file에서 작은따옴표 값은 글자 그대로 읽는다($ 치환 없음). 작은따옴표 자체는 못 쓴다.
     [[ "$value" != *"'"* ]] || die "${section}/${key} must not contain a single quote"
     printf "%s='%s'\n" "$key" "$value" >>"$tmp"
@@ -97,6 +166,11 @@ write_env_file() {
   for key in "$@"; do
     [[ " ${found[*]-} " == *" ${key} "* ]] || die "missing SSM parameter ${SSM_PREFIX}/${section}/${key}"
   done
+
+  # backend.env에는 단델리온 연동 비밀을 같은 임시 파일에 이어 쓴 뒤 한 번에 옮긴다(반쯤 쓰인 파일이 남지 않게).
+  if [[ "$section" == backend ]]; then
+    append_dandelion_hmac "$tmp"
+  fi
 
   chmod 600 "$tmp"
   chown root:root "$tmp"

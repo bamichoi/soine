@@ -2,6 +2,7 @@ import type { Type } from '@nestjs/common';
 import { GUARDS_METADATA, MODULE_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { isAdminService } from '../admin-session/admin-service';
 import { AppModule } from '../app.module';
+import { DANDELION_V1_ROUTE } from '../integrations/dandelion/dandelion-constants';
 import { AdminAuthController } from './admin-auth.controller';
 import { ANY_ADMIN_SERVICE } from './admin-auth.service';
 import { ADMIN_SERVICE_KEY, AdminSessionGuard } from './admin-session.guard';
@@ -11,6 +12,12 @@ import { ADMIN_SERVICE_KEY, AdminSessionGuard } from './admin-session.guard';
 
 // 로그인 없이 열리는 컨트롤러(경로). 여기에 넣을 때는 사람이 확인한다.
 const PUBLIC_CONTROLLER_PATHS = new Set(['health', 'admin/auth']);
+
+// 단델리온 연동 컨트롤러는 세션이 아니라 서명 가드(DandelionSignatureGuard)를 단다.
+// dandelion-guards.spec.ts가 따로 확인한다(ADR-0020 3-8).
+function isDandelionController(path: string): boolean {
+  return path === DANDELION_V1_ROUTE || path.startsWith(`${DANDELION_V1_ROUTE}/`);
+}
 
 // 서비스 공통 컨트롤러(경로): 로그인했고 어느 서비스든 권한이 있으면 통과한다(ADR-0015).
 // RequireAnyAdminService + AdminSessionGuard를 달아야 한다. 여기에 넣을 때는 사람이 확인한다.
@@ -53,7 +60,9 @@ function getHandlers(controller: Type): ((...args: unknown[]) => unknown)[] {
     .filter((value): value is (...args: unknown[]) => unknown => typeof value === 'function');
 }
 
-const controllers = [...new Set(collectControllers(AppModule))];
+const controllers = [...new Set(collectControllers(AppModule))].filter(
+  (controller) => !isDandelionController(getControllerPath(controller)),
+);
 const serviceControllers = controllers.filter((controller) => {
   const path = getControllerPath(controller);
   return !PUBLIC_CONTROLLER_PATHS.has(path) && !ANY_SERVICE_CONTROLLER_PATHS.has(path);

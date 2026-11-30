@@ -1,0 +1,508 @@
+import type { ChoidolsangConceptsService } from '../../../choidolsang/concepts/concepts.service';
+import type { ChoidolsangInquiriesService } from '../../../choidolsang/inquiries/inquiries.service';
+import type { ChoidolsangReservationsService } from '../../../choidolsang/reservations/reservations.service';
+import type { Transaction } from '../../../common/transaction';
+import { DandelionError } from '../dandelion-errors';
+import { DandelionChoidolsangActions } from './dandelion-choidolsang.actions';
+
+const INQUIRY_ID = '11111111-1111-4111-8111-111111111111';
+const RESERVATION_ID = '22222222-2222-4222-8222-222222222222';
+const CONCEPT_ID = '33333333-3333-4333-8333-333333333333';
+const UPDATED_AT = new Date('2026-11-30T01:02:03.123Z');
+
+const INQUIRY_ROW = {
+  code: '7K3FQ9AM',
+  deletedAt: null,
+  id: INQUIRY_ID,
+  status: 'pending',
+  updatedAt: UPDATED_AT,
+};
+
+const DETAIL = {
+  code: '7K3FQ9AM',
+  id: INQUIRY_ID,
+  inquiredOn: '2026-11-20',
+  records: [{ id: 'record-1' }],
+  status: 'pending',
+  updatedAt: '2026-11-30T01:02:04.000Z',
+};
+
+const RESERVATION = {
+  cancelledAt: null,
+  cancelRevenue: null,
+  code: '7K3FQ9AM',
+  completedAt: null,
+  id: RESERVATION_ID,
+  refundAmount: null,
+  status: 'reserved',
+  updatedAt: '2026-11-30T01:02:05.000Z',
+};
+
+const FIELDS = {
+  assignees: ['jo_yura' as const],
+  babyGender: 'girl' as const,
+  babyName: '서윤',
+  conceptId: CONCEPT_ID,
+  confirmedOn: '2026-11-30',
+  customerName: '김고객',
+  customerPhone: '01012345678',
+  depositAmount: 50000,
+  eventAt: '2026-12-20T11:00:00+09:00',
+  eventLocation: '서울',
+  extraComponents: [],
+  guestCount: 10,
+  hasSnap: true,
+  requests: null,
+  totalAmount: 300000,
+};
+
+function createTx() {
+  return {
+    $executeRaw: jest.fn(() => Promise.resolve(1)),
+    choidolsangConcept: {
+      findUnique: jest.fn(
+        (): Promise<unknown> =>
+          Promise.resolve({ deletedAt: null, id: CONCEPT_ID, updatedAt: UPDATED_AT }),
+      ),
+      findUniqueOrThrow: jest.fn(() =>
+        Promise.resolve({ deletedAt: new Date('2026-11-30T02:00:00.000Z') }),
+      ),
+    },
+    choidolsangInquiry: {
+      findUnique: jest.fn((): Promise<unknown> => Promise.resolve(INQUIRY_ROW)),
+      findUniqueOrThrow: jest.fn(() =>
+        Promise.resolve({ status: 'confirmed', updatedAt: UPDATED_AT }),
+      ),
+    },
+    choidolsangInquiryRecord: {
+      findMany: jest.fn(() => Promise.resolve([{ id: 'record-1' }])),
+    },
+    choidolsangReservation: {
+      findUnique: jest.fn((): Promise<unknown> => Promise.resolve(null)),
+      findUniqueOrThrow: jest.fn(() =>
+        Promise.resolve({
+          code: '7K3FQ9AM',
+          id: RESERVATION_ID,
+          inquiryId: INQUIRY_ID,
+          status: 'reserved',
+          updatedAt: UPDATED_AT,
+        }),
+      ),
+    },
+  };
+}
+
+function setup() {
+  const tx = createTx();
+  const inquiries = {
+    addRecord: jest.fn(() =>
+      Promise.resolve({ ...DETAIL, records: [{ id: 'record-1' }, { id: 'record-2' }] }),
+    ),
+    create: jest.fn(() => Promise.resolve(DETAIL)),
+    reject: jest.fn(() => Promise.resolve({ ...DETAIL, status: 'rejected' })),
+    reopen: jest.fn(() => Promise.resolve(DETAIL)),
+    update: jest.fn(() => Promise.resolve(DETAIL)),
+    updateRecord: jest.fn(() => Promise.resolve(DETAIL)),
+  };
+  const reservations = {
+    cancel: jest.fn(() =>
+      Promise.resolve({
+        ...RESERVATION,
+        cancelledAt: '2026-11-30T03:00:00.000Z',
+        cancelRevenue: 30000,
+        refundAmount: 20000,
+        status: 'cancelled',
+      }),
+    ),
+    complete: jest.fn(() =>
+      Promise.resolve({
+        ...RESERVATION,
+        completedAt: '2026-11-30T03:00:00.000Z',
+        status: 'completed',
+      }),
+    ),
+    create: jest.fn(() => Promise.resolve(RESERVATION)),
+    update: jest.fn(() => Promise.resolve(RESERVATION)),
+  };
+  const concepts = {
+    create: jest.fn(() =>
+      Promise.resolve({ id: CONCEPT_ID, updatedAt: '2026-11-30T00:00:00.000Z' }),
+    ),
+    remove: jest.fn(() => Promise.resolve()),
+    update: jest.fn(() =>
+      Promise.resolve({ id: CONCEPT_ID, updatedAt: '2026-11-30T00:00:01.000Z' }),
+    ),
+  };
+  const actions = new DandelionChoidolsangActions(
+    inquiries as unknown as ChoidolsangInquiriesService,
+    reservations as unknown as ChoidolsangReservationsService,
+    concepts as unknown as ChoidolsangConceptsService,
+  );
+
+  return { actions, concepts, inquiries, reservations, tx, txClient: tx as unknown as Transaction };
+}
+
+async function errorOf(run: () => Promise<unknown>): Promise<DandelionError> {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof DandelionError) {
+      return error;
+    }
+
+    throw error;
+  }
+
+  throw new Error('expected a DandelionError');
+}
+
+describe('DandelionChoidolsangActions inquiries', () => {
+  it('C1 creates a pending inquiry through the service with the transaction', async () => {
+    const { actions, inquiries, txClient } = setup();
+    const result = await actions.createInquiry(txClient, {
+      content: '문의',
+      inquiredOn: '2026-11-30',
+    });
+
+    expect(inquiries.create).toHaveBeenCalledWith(
+      expect.objectContaining({ content: '문의', status: 'pending' }),
+      txClient,
+    );
+    expect(result).toEqual({
+      data: {
+        code: '7K3FQ9AM',
+        inquiryId: INQUIRY_ID,
+        recordId: 'record-1',
+        status: 'pending',
+        updatedAt: DETAIL.updatedAt,
+      },
+      targetId: INQUIRY_ID,
+    });
+  });
+
+  it('C2 locks the inquiry and rejects a stale expectedUpdatedAt with currentUpdatedAt', async () => {
+    const { actions, inquiries, tx, txClient } = setup();
+    const error = await errorOf(() =>
+      actions.updateInquiry(txClient, INQUIRY_ID, {
+        desiredConceptId: null,
+        desiredReservationAt: null,
+        expectedUpdatedAt: '2026-11-30T01:02:03.124Z',
+        location: null,
+      }),
+    );
+
+    expect(tx.$executeRaw).toHaveBeenCalled();
+    expect(error.code).toBe('STATE_CHANGED');
+    expect(error.details).toEqual({ currentUpdatedAt: UPDATED_AT.toISOString() });
+    expect(inquiries.update).not.toHaveBeenCalled();
+  });
+
+  it('C2 accepts the same instant written with another offset', async () => {
+    const { actions, inquiries, txClient } = setup();
+    await actions.updateInquiry(txClient, INQUIRY_ID, {
+      desiredConceptId: null,
+      desiredReservationAt: null,
+      expectedUpdatedAt: '2026-11-30T10:02:03.123+09:00',
+      location: '부산',
+    });
+
+    expect(inquiries.update).toHaveBeenCalledWith(
+      '7K3FQ9AM',
+      {
+        desiredConceptId: null,
+        desiredReservationAt: null,
+        location: '부산',
+        rejectionReason: undefined,
+      },
+      txClient,
+    );
+  });
+
+  it('answers 404 for a missing or hidden inquiry', async () => {
+    const { actions, tx, txClient } = setup();
+    tx.choidolsangInquiry.findUnique.mockResolvedValueOnce({
+      ...INQUIRY_ROW,
+      deletedAt: new Date(),
+    });
+
+    const error = await errorOf(() =>
+      actions.changeInquiryStatus(txClient, INQUIRY_ID, {
+        expectedStatus: 'pending',
+        reason: '사유',
+        status: 'rejected',
+      }),
+    );
+
+    expect(error.details).toEqual({ resource: 'inquiry' });
+  });
+
+  it('C3 answers 409 with currentStatus when expectedStatus differs', async () => {
+    const { actions, txClient } = setup();
+    const error = await errorOf(() =>
+      actions.changeInquiryStatus(txClient, INQUIRY_ID, {
+        expectedStatus: 'rejected',
+        status: 'pending',
+      }),
+    );
+
+    expect(error.code).toBe('STATE_CHANGED');
+    expect(error.details).toEqual({ currentStatus: 'pending' });
+  });
+
+  it('C3 answers 422 INVALID_TRANSITION for a transition the state does not allow', async () => {
+    const { actions, inquiries, txClient } = setup();
+    const error = await errorOf(() =>
+      actions.changeInquiryStatus(txClient, INQUIRY_ID, {
+        expectedStatus: 'pending',
+        status: 'pending',
+      }),
+    );
+
+    expect(error.code).toBe('INVALID_TRANSITION');
+    expect(inquiries.reopen).not.toHaveBeenCalled();
+  });
+
+  it('C3 rejects with the reason and reports the reservation id', async () => {
+    const { actions, inquiries, txClient } = setup();
+    const result = await actions.changeInquiryStatus(txClient, INQUIRY_ID, {
+      expectedStatus: 'pending',
+      reason: '일정 불가',
+      status: 'rejected',
+    });
+
+    expect(inquiries.reject).toHaveBeenCalledWith('7K3FQ9AM', '일정 불가', txClient);
+    expect(result.data).toMatchObject({ reservationId: null, status: 'rejected' });
+  });
+
+  it('C4 reports the id of the record it added', async () => {
+    const { actions, inquiries, txClient } = setup();
+    const result = await actions.addInquiryRecord(txClient, INQUIRY_ID, {
+      content: '추가',
+      recordedOn: '2026-11-21',
+    });
+
+    expect(inquiries.addRecord).toHaveBeenCalledWith(
+      '7K3FQ9AM',
+      { content: '추가', recordedOn: '2026-11-21' },
+      txClient,
+    );
+    expect(result.data).toMatchObject({ inquiredOn: '2026-11-20', recordId: 'record-2' });
+  });
+});
+
+describe('DandelionChoidolsangActions reservations', () => {
+  it('C6 answers 409 ALREADY_EXISTS when the inquiry already has a reservation', async () => {
+    const { actions, reservations, tx, txClient } = setup();
+    tx.choidolsangReservation.findUnique.mockResolvedValueOnce({ id: RESERVATION_ID });
+
+    const error = await errorOf(() =>
+      actions.createReservation(txClient, {
+        ...FIELDS,
+        expectedInquiryStatus: 'pending',
+        inquiryId: INQUIRY_ID,
+      }),
+    );
+
+    expect(error.code).toBe('ALREADY_EXISTS');
+    expect(reservations.create).not.toHaveBeenCalled();
+  });
+
+  it('C6 answers 409 STATE_CHANGED when the inquiry status differs', async () => {
+    const { actions, txClient } = setup();
+    const error = await errorOf(() =>
+      actions.createReservation(txClient, {
+        ...FIELDS,
+        expectedInquiryStatus: 'rejected',
+        inquiryId: INQUIRY_ID,
+      }),
+    );
+
+    expect(error.details).toEqual({ currentStatus: 'pending' });
+  });
+
+  it('C6 creates the reservation from the inquiry code, without integration-only fields', async () => {
+    const { actions, reservations, txClient } = setup();
+    const result = await actions.createReservation(txClient, {
+      ...FIELDS,
+      expectedInquiryStatus: 'pending',
+      inquiryId: INQUIRY_ID,
+    });
+
+    expect(reservations.create).toHaveBeenCalledWith(
+      { ...FIELDS, inquiryCode: '7K3FQ9AM' },
+      txClient,
+    );
+    expect(result).toEqual({
+      data: {
+        code: '7K3FQ9AM',
+        inquiryId: INQUIRY_ID,
+        inquiryStatus: 'confirmed',
+        reservationId: RESERVATION_ID,
+        status: 'reserved',
+        updatedAt: RESERVATION.updatedAt,
+      },
+      targetId: RESERVATION_ID,
+    });
+  });
+
+  it('locks the inquiry before the reservation (lock order)', async () => {
+    const { actions, tx, txClient } = setup();
+    tx.choidolsangReservation.findUnique.mockResolvedValueOnce({ inquiryId: INQUIRY_ID });
+    await actions.changeReservationStatus(txClient, RESERVATION_ID, {
+      expectedStatus: 'reserved',
+      status: 'completed',
+    });
+
+    const sql = tx.$executeRaw.mock.calls.map((call) => (call as unknown[])[0] as string[]);
+    expect(sql[0]!.join('')).toContain('"choidolsang"."inquiries"');
+    expect(sql[1]!.join('')).toContain('"choidolsang"."reservations"');
+  });
+
+  it('answers 404 for a missing reservation', async () => {
+    const { actions, txClient } = setup();
+    const error = await errorOf(() =>
+      actions.changeReservationStatus(txClient, RESERVATION_ID, {
+        expectedStatus: 'reserved',
+        status: 'completed',
+      }),
+    );
+
+    expect(error.details).toEqual({ resource: 'reservation' });
+  });
+
+  it('C7 answers 422 INVALID_TRANSITION when the reservation is no longer reserved', async () => {
+    const { actions, reservations, tx, txClient } = setup();
+    tx.choidolsangReservation.findUnique.mockResolvedValueOnce({ inquiryId: INQUIRY_ID });
+    tx.choidolsangReservation.findUniqueOrThrow.mockResolvedValueOnce({
+      code: '7K3FQ9AM',
+      id: RESERVATION_ID,
+      inquiryId: INQUIRY_ID,
+      status: 'completed',
+      updatedAt: UPDATED_AT,
+    });
+
+    const error = await errorOf(() =>
+      actions.updateReservation(txClient, RESERVATION_ID, {
+        ...FIELDS,
+        expectedUpdatedAt: UPDATED_AT.toISOString(),
+      }),
+    );
+
+    expect(error.code).toBe('INVALID_TRANSITION');
+    expect(reservations.update).not.toHaveBeenCalled();
+  });
+
+  it('C8 completes and reports completedAt and the inquiry status', async () => {
+    const { actions, reservations, tx, txClient } = setup();
+    tx.choidolsangReservation.findUnique.mockResolvedValueOnce({ inquiryId: INQUIRY_ID });
+    const result = await actions.changeReservationStatus(txClient, RESERVATION_ID, {
+      expectedStatus: 'reserved',
+      status: 'completed',
+    });
+
+    expect(reservations.complete).toHaveBeenCalledWith('7K3FQ9AM', txClient);
+    expect(result.data).toMatchObject({
+      completedAt: '2026-11-30T03:00:00.000Z',
+      inquiryStatus: 'confirmed',
+      status: 'completed',
+    });
+  });
+
+  it('C9 passes the requested refund amount as is (no rule value)', async () => {
+    const { actions, reservations, tx, txClient } = setup();
+    tx.choidolsangReservation.findUnique.mockResolvedValueOnce({ inquiryId: INQUIRY_ID });
+    tx.choidolsangInquiry.findUniqueOrThrow.mockResolvedValueOnce({
+      status: 'cancelled',
+      updatedAt: UPDATED_AT,
+    });
+    const result = await actions.changeReservationStatus(txClient, RESERVATION_ID, {
+      expectedStatus: 'reserved',
+      refundAmount: 20000,
+      status: 'cancelled',
+    });
+
+    expect(reservations.cancel).toHaveBeenCalledWith('7K3FQ9AM', { refundAmount: 20000 }, txClient);
+    expect(result.data).toMatchObject({
+      cancelRevenue: 30000,
+      inquiryStatus: 'cancelled',
+      refundAmount: 20000,
+      status: 'cancelled',
+    });
+  });
+
+  it('C8 and C9 answer 422 when expectedStatus matches a finished reservation', async () => {
+    const { actions, tx, txClient } = setup();
+    tx.choidolsangReservation.findUnique.mockResolvedValueOnce({ inquiryId: INQUIRY_ID });
+    tx.choidolsangReservation.findUniqueOrThrow.mockResolvedValueOnce({
+      code: '7K3FQ9AM',
+      id: RESERVATION_ID,
+      inquiryId: INQUIRY_ID,
+      status: 'cancelled',
+      updatedAt: UPDATED_AT,
+    });
+
+    const error = await errorOf(() =>
+      actions.changeReservationStatus(txClient, RESERVATION_ID, {
+        expectedStatus: 'cancelled',
+        refundAmount: 0,
+        status: 'cancelled',
+      }),
+    );
+
+    expect(error.code).toBe('INVALID_TRANSITION');
+  });
+});
+
+describe('DandelionChoidolsangActions concepts', () => {
+  it('C10 creates a concept', async () => {
+    const { actions, concepts, txClient } = setup();
+    const result = await actions.createConcept(txClient, { name: '한복', price: 1 });
+
+    expect(concepts.create).toHaveBeenCalledWith(
+      { components: undefined, name: '한복', price: 1 },
+      txClient,
+    );
+    expect(result.targetId).toBe(CONCEPT_ID);
+  });
+
+  it('C11 answers 404 for a hidden concept', async () => {
+    const { actions, tx, txClient } = setup();
+    tx.choidolsangConcept.findUnique.mockResolvedValueOnce({
+      deletedAt: new Date(),
+      id: CONCEPT_ID,
+      updatedAt: UPDATED_AT,
+    });
+
+    const error = await errorOf(() =>
+      actions.updateConcept(txClient, CONCEPT_ID, {
+        expectedUpdatedAt: UPDATED_AT.toISOString(),
+        name: 'x',
+        price: 1,
+      }),
+    );
+
+    expect(error.details).toEqual({ resource: 'concept' });
+  });
+
+  it('C12 soft-deletes and reports deletedAt', async () => {
+    const { actions, concepts, txClient } = setup();
+    const result = await actions.deleteConcept(txClient, CONCEPT_ID, {
+      expectedUpdatedAt: UPDATED_AT.toISOString(),
+    });
+
+    expect(concepts.remove).toHaveBeenCalledWith(CONCEPT_ID, txClient);
+    expect(result.data).toEqual({ conceptId: CONCEPT_ID, deletedAt: '2026-11-30T02:00:00.000Z' });
+  });
+
+  it('C12 rejects a stale expectedUpdatedAt', async () => {
+    const { actions, concepts, txClient } = setup();
+    const error = await errorOf(() =>
+      actions.deleteConcept(txClient, CONCEPT_ID, {
+        expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+      }),
+    );
+
+    expect(error.code).toBe('STATE_CHANGED');
+    expect(concepts.remove).not.toHaveBeenCalled();
+  });
+});
