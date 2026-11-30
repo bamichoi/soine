@@ -38,6 +38,8 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          # 공개 저장소라 로그에 AWS 계정 번호(ECR 주소 등)가 찍히지 않게 *** 로 가린다.
+          mask-aws-account-id: true
 
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
@@ -69,6 +71,8 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          # 공개 저장소라 로그에 AWS 계정 번호(ECR 주소 등)가 찍히지 않게 *** 로 가린다.
+          mask-aws-account-id: true
 
       # 빌드 job은 전체 커밋 해시로 올렸다. deploy.sh가 받는 태그도 같은 값이다.
       - name: Run deploy.sh on EC2 via SSM
