@@ -296,6 +296,7 @@ Elastic IP가 `3.35.10.20`(예시)이면:
 1. `main` 머지 시 자동 배포: GitHub Actions에서 CI 통과 → arm64 이미지 빌드 → ECR push → SSM Run Command로
    EC2의 배포 스크립트 실행. AWS 접근은 OIDC로 받은 역할을 쓰고 장기 액세스 키를 저장소에 두지 않는다.
    저장소가 공개이므로 배포 워크플로는 `main` push에서만 돌고 PR(포크)에서는 돌지 않게 한다(별도 ADR 또는 Issue).
+   → 2026-11-30 구현(#37): `.github/workflows/deploy.yml`, OIDC 역할 `soine-github-deploy`(신뢰 조건 `repo:bamichoi/soine:ref:refs/heads/main`).
 2. 도메인 구매와 이전(3절).
 3. CloudWatch 경보(EC2 상태 확인, RDS CPU·저장 공간), 컨테이너 로그를 CloudWatch Logs로 보내기.
 4. DB 사용자 분리: 앱은 DML만 가진 사용자, 마이그레이션은 DDL 권한 사용자.
