@@ -1,10 +1,4 @@
-import {
-  type MiddlewareConsumer,
-  Module,
-  type NestModule,
-  RequestMethod,
-  ValidationPipe,
-} from '@nestjs/common';
+import { type MiddlewareConsumer, Module, type NestModule, RequestMethod } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_PIPE } from '@nestjs/core';
 import session from 'express-session';
@@ -23,8 +17,10 @@ import { ChoidolsangInquiriesModule } from './choidolsang/inquiries/inquiries.mo
 import { ChoidolsangNotificationsModule } from './choidolsang/notifications/notifications.module';
 import { ChoidolsangReservationsModule } from './choidolsang/reservations/reservations.module';
 import { ChoidolsangSalesModule } from './choidolsang/sales/sales.module';
+import { AppValidationPipe } from './common/validation-pipe';
 import { GoodplaceModule } from './goodplace/goodplace.module';
 import { HealthController } from './health.controller';
+import { DandelionModule } from './integrations/dandelion/dandelion.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -40,12 +36,14 @@ import { PrismaModule } from './prisma/prisma.module';
     ChoidolsangReservationsModule,
     ChoidolsangSalesModule,
     ChoidolsangNotificationsModule,
+    // 단델리온 연동 API /integrations/dandelion/v1 (ADR-0020). 세션 미들웨어(admin/*)는 붙지 않는다.
+    DandelionModule,
   ],
   controllers: [HealthController],
   providers: [
     {
       provide: APP_PIPE,
-      useValue: new ValidationPipe({
+      useValue: new AppValidationPipe({
         forbidNonWhitelisted: true,
         transform: true,
         whitelist: true,

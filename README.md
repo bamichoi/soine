@@ -108,6 +108,40 @@ EC2 한 대에서 Docker Compose로 앱 3개와 Caddy(자동 HTTPS)를 띄우고
   `cd /opt/soine && sudo SOINE_IMAGE_REGISTRY=<ECR 주소> SOINE_IMAGE_TAG=$(cat current-tag) docker compose -f compose.prod.yml run --rm --no-deps seed-demo`
 - 도메인을 사면 SSM의 주소 값을 바꾸고 `choidolsang-web` 이미지를 다시 빌드한다(ADR-0017 3절).
 
+## 단델리온 연동 API
+
+단델리온(외부 AI 에이전트 플랫폼)이 초이돌상 데이터를 바꿀 때 쓰는 전용 API다
+(`docs/adr/ADR-0020-단델리온-연동-API.md`). 읽기는 단델리온이 운영 RDS의 CDC로 하고, 쓰기만 이 API로 한다.
+
+- 주소: `https://<API_HOST>/integrations/dandelion/v1/...`. 계약은 `packages/api-contract/dandelion.openapi.yaml`.
+- 1차는 초이돌상만 연다: `POST /ping`, 문의(추가·수정·거절/재개·기록 추가/수정), 예약(만들기·수정·업무 완료·취소환불),
+  돌상 컨셉(추가·수정·숨김 삭제). 굿플레이스 엔드포인트는 아직 없다(굿플레이스 키는 `ping`만 통과).
+- 인증은 HMAC 서명(헤더 `X-Dandelion-Key-Id`, `X-Dandelion-Timestamp`, `X-Dandelion-Signature`)이고,
+  모든 요청에 `Idempotency-Key`가 필요하다. 키 id 접두사로 서비스가 정해진다(`dnd-choidolsang-*`, `dnd-goodplace-*`).
+- 멱등 기록(7일)과 감사 로그(1년)는 `integration` 스키마에 남는다. 감사 로그 화면은 없고 DB에서 조회한다.
+
+**로컬에서 시험하기**: `apps/backend/.env`에 개발용 비밀(`openssl rand -hex 32`)을 넣고 서명 스크립트로 curl 명령을 만든다.
+비밀은 환경변수에서만 읽고 출력하지 않는다.
+
+```bash
+# apps/backend/.env: DANDELION_HMAC_DND_CHOIDOLSANG_01=<개발용 hex 64자>
+cd apps/backend
+set -a && . ./.env && set +a
+eval "$(node scripts/dandelion-sign.mjs --method POST --path /integrations/dandelion/v1/ping --curl http://127.0.0.1:4001)"
+eval "$(node scripts/dandelion-sign.mjs --method POST --path /integrations/dandelion/v1/inquiries \
+  --body '{"inquiredOn":"2026-11-30","content":"돌상 문의"}' --curl http://127.0.0.1:4001)"
+```
+
+**운영 비밀**: SSM SecureString `/soine/prod/dandelion/webhook-hmac/<키 id>`(hex 64자)에 두고, `deploy.sh`가 읽어
+`backend.env`에 `DANDELION_HMAC_<키 id 대문자>`로 쓴다. 형식이 틀리면 배포가 멈추고, 파라미터가 없으면 연동만 꺼진다(503).
+비밀값은 사람이 직접 다루고 채팅·문서·Git에 남기지 않는다.
+
+- 비밀 교체(ADR-0020 3-4): 현재 값을 `<키 id>-previous`에 복사 → 새 값으로 덮어쓰기 → 같은 태그로 재배포
+  (`sudo /opt/soine/deploy.sh $(cat /opt/soine/current-tag)`) → 두 값으로 `ping`해 `secretSlot` 0·1 확인 →
+  단델리온 비밀 교체 → 감사 로그에 `secretSlot = 1` 요청이 한동안 없으면 `-previous`를 지우고 다시 배포한다.
+- 키 끄기(유출 의심 등): `/soine/prod/backend/DANDELION_DISABLED_KEY_IDS`에 키 id를 쉼표로 넣고 재배포한다.
+  그 키는 서명이 맞아도 403이다. 유출이면 `-previous` 없이 새 값으로 바꾸거나 새 키 id(`-02`)를 만든다.
+
 ## 검증
 
 ```bash

@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { DEFAULT_PAGE_SIZE, type Pagination, toPagination } from '../../common/page-size';
+import { runInTransaction, type Transaction } from '../../common/transaction';
 import {
   type ChoidolsangBabyGender,
   type ChoidolsangConcept,
@@ -403,10 +404,11 @@ export class ChoidolsangReservationsService {
     }));
   }
 
-  async findByCode(rawCode: string): Promise<Reservation> {
+  /** tx를 넘기면 그 트랜잭션 안에서 읽는다(연동 API, ADR-0020 4-4). */
+  async findByCode(rawCode: string, tx?: Transaction): Promise<Reservation> {
     const code = normalizeInquiryCode(rawCode);
     const reservation = code
-      ? await this.prisma.choidolsangReservation.findUnique({
+      ? await (tx ?? this.prisma).choidolsangReservation.findUnique({
           include: RESERVATION_INCLUDE,
           where: { code },
         })
@@ -421,9 +423,9 @@ export class ChoidolsangReservationsService {
 
   /**
    * 문의에서 예약을 만들고 문의를 예약확정으로 바꾼다. 한 트랜잭션에서 문의 행을 잠그고 처리해
-   * 같은 문의로 예약이 두 번 만들어지지 않게 한다.
+   * 같은 문의로 예약이 두 번 만들어지지 않게 한다. tx를 넘기면 그 트랜잭션 안에서 처리한다.
    */
-  async create(input: CreateReservationDto): Promise<Reservation> {
+  async create(input: CreateReservationDto, tx?: Transaction): Promise<Reservation> {
     const inquiryCode = normalizeInquiryCode(input.inquiryCode);
     const depositAmount = input.depositAmount ?? DEFAULT_DEPOSIT_AMOUNT;
 
@@ -439,7 +441,8 @@ export class ChoidolsangReservationsService {
 
     try {
       return await this.findByCode(
-        await this.createFromInquiry(inquiryCode, input.conceptId, data),
+        await this.createFromInquiry(inquiryCode, input.conceptId, data, tx),
+        tx,
       );
     } catch (error) {
       // 같은 문의로 동시에 두 번 만들면 문의 ID·예약 번호(= 문의 번호) 유일 제약에 걸린다.
@@ -455,8 +458,9 @@ export class ChoidolsangReservationsService {
     inquiryCode: string,
     conceptId: string,
     data: ReturnType<typeof toReservationData>,
+    outerTx?: Transaction,
   ): Promise<string> {
-    return this.prisma.$transaction(async (tx) => {
+    return runInTransaction(this.prisma, outerTx, async (tx) => {
       const inquiry = await this.lockReservableInquiry(tx, inquiryCode);
       await this.assertSelectableConcept(tx, conceptId);
 
@@ -477,7 +481,11 @@ export class ChoidolsangReservationsService {
    * 예약중인 예약을 고친다. 완료·취소환불된 예약은 고칠 수 없다(409).
    * 돌상 컨셉은 새로 고를 때만 숨김 삭제되지 않은 것인지 확인한다(이미 고른 컨셉은 그대로 둘 수 있다).
    */
-  async update(rawCode: string, input: UpdateReservationDto): Promise<Reservation> {
+  async update(
+    rawCode: string,
+    input: UpdateReservationDto,
+    outerTx?: Transaction,
+  ): Promise<Reservation> {
     const code = normalizeInquiryCode(rawCode);
     const depositAmount = input.depositAmount ?? DEFAULT_DEPOSIT_AMOUNT;
 
@@ -489,7 +497,7 @@ export class ChoidolsangReservationsService {
       throw new BadRequestException('depositAmount must not exceed totalAmount');
     }
 
-    await this.prisma.$transaction(async (tx) => {
+    await runInTransaction(this.prisma, outerTx, async (tx) => {
       const current = await tx.choidolsangReservation.findUnique({
         select: { conceptId: true, status: true },
         where: { code },
@@ -518,7 +526,7 @@ export class ChoidolsangReservationsService {
       }
     });
 
-    return this.findByCode(code);
+    return this.findByCode(code, outerTx);
   }
 
   /**
@@ -526,7 +534,11 @@ export class ChoidolsangReservationsService {
    * 환불액을 보내지 않으면 환불 규칙값을 쓰고, 보내면 0 ~ 예약금인지 확인한다(아니면 400).
    * 취소 수익 = 예약금 - 환불액. 사람이 확정해야 함: 환불·취소 수익 계산.
    */
-  cancel(rawCode: string, input: CancelReservationDto = {}): Promise<Reservation> {
+  cancel(
+    rawCode: string,
+    input: CancelReservationDto = {},
+    tx?: Transaction,
+  ): Promise<Reservation> {
     return this.finish(
       rawCode,
       (reservation) => {
@@ -547,12 +559,13 @@ export class ChoidolsangReservationsService {
         };
       },
       'cancelled',
+      tx,
     );
   }
 
   /** 예약중인 예약을 업무 완료로 바꾼다. 완료 시각은 매출 집계 기준이 된다. */
-  complete(rawCode: string): Promise<Reservation> {
-    return this.finish(rawCode, () => ({ completedAt: new Date(), status: 'completed' }), null);
+  complete(rawCode: string, tx?: Transaction): Promise<Reservation> {
+    return this.finish(rawCode, () => ({ completedAt: new Date(), status: 'completed' }), null, tx);
   }
 
   // 예약중(reserved)일 때만 바꾼다. 동시에 눌러도 한 번만 반영되도록 조건부로 갱신한다.
@@ -563,6 +576,7 @@ export class ChoidolsangReservationsService {
       eventAt: Date;
     }) => Prisma.ChoidolsangReservationUpdateManyMutationInput,
     inquiryStatus: 'cancelled' | null,
+    outerTx?: Transaction,
   ): Promise<Reservation> {
     const code = normalizeInquiryCode(rawCode);
 
@@ -570,7 +584,7 @@ export class ChoidolsangReservationsService {
       throw reservationNotFound();
     }
 
-    await this.prisma.$transaction(async (tx) => {
+    await runInTransaction(this.prisma, outerTx, async (tx) => {
       const reservation = await tx.choidolsangReservation.findUnique({
         select: { depositAmount: true, eventAt: true, inquiryId: true, status: true },
         where: { code },
@@ -604,10 +618,10 @@ export class ChoidolsangReservationsService {
       }
     });
 
-    return this.findByCode(code);
+    return this.findByCode(code, outerTx);
   }
 
-  private async lockReservableInquiry(tx: Prisma.TransactionClient, code: string) {
+  private async lockReservableInquiry(tx: Transaction, code: string) {
     const inquiry = await tx.choidolsangInquiry.findFirst({
       select: { id: true, status: true },
       where: { code, deletedAt: null },
@@ -630,7 +644,7 @@ export class ChoidolsangReservationsService {
     return locked;
   }
 
-  private async assertSelectableConcept(tx: Prisma.TransactionClient, conceptId: string) {
+  private async assertSelectableConcept(tx: Transaction, conceptId: string) {
     const concept = await tx.choidolsangConcept.findFirst({
       select: { id: true },
       where: { deletedAt: null, id: conceptId },

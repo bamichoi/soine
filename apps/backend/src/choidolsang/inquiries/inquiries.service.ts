@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { DEFAULT_PAGE_SIZE, type Pagination, toPagination } from '../../common/page-size';
+import { type DbClient, runInTransaction, type Transaction } from '../../common/transaction';
 import {
   type ChoidolsangConcept,
   type ChoidolsangInquiry,
@@ -233,8 +234,6 @@ function isUniqueCodeViolation(error: unknown): boolean {
   );
 }
 
-type Transaction = Prisma.TransactionClient;
-
 @Injectable()
 export class ChoidolsangInquiriesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -271,9 +270,10 @@ export class ChoidolsangInquiriesService {
     };
   }
 
-  async findByCode(rawCode: string): Promise<InquiryDetail> {
+  /** tx를 넘기면 그 트랜잭션 안에서 읽는다(연동 API, ADR-0020 4-4). */
+  async findByCode(rawCode: string, tx?: Transaction): Promise<InquiryDetail> {
     const code = normalizeInquiryCode(rawCode);
-    const inquiry = code ? await this.findActive(code) : null;
+    const inquiry = code ? await this.findActive(code, tx) : null;
 
     if (!inquiry) {
       throw inquiryNotFound();
@@ -282,9 +282,14 @@ export class ChoidolsangInquiriesService {
     return toDetail(inquiry);
   }
 
-  /** 문의를 추가한다. 문의 내용은 로그의 첫 기록으로, 문의 날짜는 그 기록 날짜로 저장한다. */
-  async create(input: CreateInquiryDto): Promise<InquiryDetail> {
-    await this.assertSelectableConcept(input.desiredConceptId);
+  /**
+   * 문의를 추가한다. 문의 내용은 로그의 첫 기록으로, 문의 날짜는 그 기록 날짜로 저장한다.
+   * tx를 넘기면 그 트랜잭션 안에서 쓰고, 코드가 겹쳐도 다시 시도하지 않는다
+   * (트랜잭션 안에서 오류가 나면 그 트랜잭션을 더 쓸 수 없다. ADR-0020 4-4).
+   */
+  async create(input: CreateInquiryDto, tx?: Transaction): Promise<InquiryDetail> {
+    const db = tx ?? this.prisma;
+    await this.assertSelectableConcept(input.desiredConceptId, db);
     const inquiredOn = toDateOnly(input.inquiredOn);
     const data = {
       ...toOptionalFieldData(input),
@@ -297,14 +302,14 @@ export class ChoidolsangInquiriesService {
     // 코드가 우연히 겹치면(32^8분의 1) 새 코드로 다시 시도한다.
     for (let attempt = 1; ; attempt += 1) {
       try {
-        const inquiry = await this.prisma.choidolsangInquiry.create({
+        const inquiry = await db.choidolsangInquiry.create({
           data: { ...data, code: generateInquiryCode() },
           include: INQUIRY_INCLUDE,
         });
 
         return toDetail(inquiry);
       } catch (error) {
-        if (!isUniqueCodeViolation(error) || attempt >= CODE_GENERATION_ATTEMPTS) {
+        if (tx || !isUniqueCodeViolation(error) || attempt >= CODE_GENERATION_ATTEMPTS) {
           throw error;
         }
       }
@@ -315,12 +320,13 @@ export class ChoidolsangInquiriesService {
    * 문의의 선택 항목(희망 예약일시·장소·컨셉)을 고친다. 상태와 문의 내용 로그는 바꾸지 않는다.
    * 거절 사유는 거절된 문의일 때만 고치며, 보내지 않으면 그대로 둔다.
    */
-  async update(rawCode: string, input: UpdateInquiryDto): Promise<InquiryDetail> {
-    const { code, inquiry } = await this.requireActive(rawCode);
+  async update(rawCode: string, input: UpdateInquiryDto, tx?: Transaction): Promise<InquiryDetail> {
+    const db = tx ?? this.prisma;
+    const { code, inquiry } = await this.requireActive(rawCode, db);
 
     // 이미 고른 컨셉은 그사이 숨김 삭제됐어도 그대로 둘 수 있다.
     if (input.desiredConceptId !== inquiry.desiredConceptId) {
-      await this.assertSelectableConcept(input.desiredConceptId);
+      await this.assertSelectableConcept(input.desiredConceptId, db);
     }
 
     const data = {
@@ -331,7 +337,7 @@ export class ChoidolsangInquiriesService {
     };
 
     // 읽은 뒤 상태가 바뀌었다면(예: 그사이 거절) 덮어쓰지 않도록 읽은 상태를 조건으로 건다.
-    const { count } = await this.prisma.choidolsangInquiry.updateMany({
+    const { count } = await db.choidolsangInquiry.updateMany({
       data,
       where: { code, status: inquiry.status, ...NOT_DELETED },
     });
@@ -340,40 +346,63 @@ export class ChoidolsangInquiriesService {
       throw new ConflictException('Inquiry changed while editing');
     }
 
-    return this.findByCode(code);
+    return this.findByCode(code, tx);
   }
 
   /** 문의 내용 로그에 기록을 덧붙인다. */
-  addRecord(rawCode: string, input: InquiryRecordDto): Promise<InquiryDetail> {
-    return this.changeRecords(rawCode, async (tx, inquiryId) => {
-      await tx.choidolsangInquiryRecord.create({
-        data: { content: input.content, inquiryId, recordedOn: toDateOnly(input.recordedOn) },
-      });
-    });
+  addRecord(rawCode: string, input: InquiryRecordDto, tx?: Transaction): Promise<InquiryDetail> {
+    return this.changeRecords(
+      rawCode,
+      async (db, inquiryId) => {
+        await db.choidolsangInquiryRecord.create({
+          data: { content: input.content, inquiryId, recordedOn: toDateOnly(input.recordedOn) },
+        });
+      },
+      tx,
+    );
   }
 
   /** 기록 하나를 고친다. 다른 문의의 기록은 고칠 수 없다. */
-  updateRecord(rawCode: string, recordId: string, input: InquiryRecordDto): Promise<InquiryDetail> {
-    return this.changeRecords(rawCode, async (tx, inquiryId) => {
-      const { count } = await tx.choidolsangInquiryRecord.updateMany({
-        data: { content: input.content, recordedOn: toDateOnly(input.recordedOn) },
-        where: { id: recordId, inquiryId },
-      });
+  updateRecord(
+    rawCode: string,
+    recordId: string,
+    input: InquiryRecordDto,
+    tx?: Transaction,
+  ): Promise<InquiryDetail> {
+    return this.changeRecords(
+      rawCode,
+      async (db, inquiryId) => {
+        const { count } = await db.choidolsangInquiryRecord.updateMany({
+          data: { content: input.content, recordedOn: toDateOnly(input.recordedOn) },
+          where: { id: recordId, inquiryId },
+        });
 
-      if (count === 0) {
-        throw recordNotFound();
-      }
-    });
+        if (count === 0) {
+          throw recordNotFound();
+        }
+      },
+      tx,
+    );
   }
 
   /** 대기 중인 문의를 거절한다. 거절 사유는 필수. */
-  reject(rawCode: string, reason: string): Promise<InquiryDetail> {
-    return this.changeStatus(rawCode, 'pending', { rejectionReason: reason, status: 'rejected' });
+  reject(rawCode: string, reason: string, tx?: Transaction): Promise<InquiryDetail> {
+    return this.changeStatus(
+      rawCode,
+      'pending',
+      { rejectionReason: reason, status: 'rejected' },
+      tx ?? this.prisma,
+    );
   }
 
   /** 거절한 문의를 다시 대기로 돌린다. 거절 사유는 지운다. */
-  reopen(rawCode: string): Promise<InquiryDetail> {
-    return this.changeStatus(rawCode, 'rejected', { rejectionReason: null, status: 'pending' });
+  reopen(rawCode: string, tx?: Transaction): Promise<InquiryDetail> {
+    return this.changeStatus(
+      rawCode,
+      'rejected',
+      { rejectionReason: null, status: 'pending' },
+      tx ?? this.prisma,
+    );
   }
 
   // 현재 상태가 from일 때만 바꾼다. 동시에 두 사람이 눌러도 한 번만 반영되도록 조건부로 갱신한다.
@@ -381,6 +410,7 @@ export class ChoidolsangInquiriesService {
     rawCode: string,
     from: ChoidolsangInquiryStatus,
     data: { status: ChoidolsangInquiryStatus; rejectionReason: string | null },
+    db: DbClient,
   ): Promise<InquiryDetail> {
     const code = normalizeInquiryCode(rawCode);
 
@@ -388,11 +418,11 @@ export class ChoidolsangInquiriesService {
       throw inquiryNotFound();
     }
 
-    const { count } = await this.prisma.choidolsangInquiry.updateMany({
+    const { count } = await db.choidolsangInquiry.updateMany({
       data,
       where: { code, status: from, ...NOT_DELETED },
     });
-    const inquiry = await this.findActive(code);
+    const inquiry = await this.findActive(code, db);
 
     if (!inquiry) {
       throw inquiryNotFound();
@@ -412,10 +442,11 @@ export class ChoidolsangInquiriesService {
   private async changeRecords(
     rawCode: string,
     change: (tx: Transaction, inquiryId: string) => Promise<void>,
+    outerTx?: Transaction,
   ): Promise<InquiryDetail> {
-    const { code, inquiry } = await this.requireActive(rawCode);
+    const { code, inquiry } = await this.requireActive(rawCode, outerTx ?? this.prisma);
 
-    await this.prisma.$transaction(async (tx) => {
+    await runInTransaction(this.prisma, outerTx, async (tx) => {
       await tx.$executeRaw`SELECT 1 FROM "choidolsang"."inquiries" WHERE "id" = ${inquiry.id}::uuid FOR UPDATE`;
       await change(tx, inquiry.id);
 
@@ -432,16 +463,19 @@ export class ChoidolsangInquiriesService {
       }
     });
 
-    return this.findByCode(code);
+    return this.findByCode(code, outerTx);
   }
 
   /** 새로 고르는 희망 컨셉은 있고 숨김 삭제되지 않은 것이어야 한다. */
-  private async assertSelectableConcept(conceptId: string | null | undefined): Promise<void> {
+  private async assertSelectableConcept(
+    conceptId: string | null | undefined,
+    db: DbClient,
+  ): Promise<void> {
     if (!conceptId) {
       return;
     }
 
-    const concept = await this.prisma.choidolsangConcept.findFirst({
+    const concept = await db.choidolsangConcept.findFirst({
       select: { id: true },
       where: { deletedAt: null, id: conceptId },
     });
@@ -451,9 +485,9 @@ export class ChoidolsangInquiriesService {
     }
   }
 
-  private async requireActive(rawCode: string) {
+  private async requireActive(rawCode: string, db: DbClient) {
     const code = normalizeInquiryCode(rawCode);
-    const inquiry = code ? await this.findActive(code) : null;
+    const inquiry = code ? await this.findActive(code, db) : null;
 
     if (!(code && inquiry)) {
       throw inquiryNotFound();
@@ -462,8 +496,8 @@ export class ChoidolsangInquiriesService {
     return { code, inquiry };
   }
 
-  private findActive(code: string) {
-    return this.prisma.choidolsangInquiry.findFirst({
+  private findActive(code: string, db: DbClient = this.prisma) {
+    return db.choidolsangInquiry.findFirst({
       include: INQUIRY_INCLUDE,
       where: { code, ...NOT_DELETED },
     });

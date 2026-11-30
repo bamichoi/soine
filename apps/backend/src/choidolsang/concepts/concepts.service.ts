@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DEFAULT_PAGE_SIZE, type Pagination, toPagination } from '../../common/page-size';
+import type { Transaction } from '../../common/transaction';
 import type { ChoidolsangConcept, Prisma } from '../../generated/prisma/client';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { PrismaService } from '../../prisma/prisma.service';
@@ -121,8 +122,9 @@ export class ChoidolsangConceptsService {
     });
   }
 
-  async findById(id: string): Promise<Concept> {
-    const concept = await this.prisma.choidolsangConcept.findFirst({
+  /** tx를 넘기면 그 트랜잭션 안에서 읽고 쓴다(연동 API, ADR-0020 4-4). 아래 create·update·remove도 같다. */
+  async findById(id: string, tx?: Transaction): Promise<Concept> {
+    const concept = await (tx ?? this.prisma).choidolsangConcept.findFirst({
       where: { id, ...NOT_DELETED },
     });
 
@@ -133,12 +135,12 @@ export class ChoidolsangConceptsService {
     return toConcept(concept);
   }
 
-  async create(input: ConceptDto): Promise<Concept> {
-    return toConcept(await this.prisma.choidolsangConcept.create({ data: toData(input) }));
+  async create(input: ConceptDto, tx?: Transaction): Promise<Concept> {
+    return toConcept(await (tx ?? this.prisma).choidolsangConcept.create({ data: toData(input) }));
   }
 
-  async update(id: string, input: ConceptDto): Promise<Concept> {
-    const { count } = await this.prisma.choidolsangConcept.updateMany({
+  async update(id: string, input: ConceptDto, tx?: Transaction): Promise<Concept> {
+    const { count } = await (tx ?? this.prisma).choidolsangConcept.updateMany({
       data: toData(input),
       where: { id, ...NOT_DELETED },
     });
@@ -147,12 +149,12 @@ export class ChoidolsangConceptsService {
       throw conceptNotFound();
     }
 
-    return this.findById(id);
+    return this.findById(id, tx);
   }
 
   /** 숨김 삭제한다. 나중에 문의·예약이 컨셉을 참조할 수 있어 행은 남긴다. */
-  async remove(id: string): Promise<void> {
-    const { count } = await this.prisma.choidolsangConcept.updateMany({
+  async remove(id: string, tx?: Transaction): Promise<void> {
+    const { count } = await (tx ?? this.prisma).choidolsangConcept.updateMany({
       data: { deletedAt: new Date() },
       where: { id, ...NOT_DELETED },
     });

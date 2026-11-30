@@ -1,0 +1,48 @@
+import { Module } from '@nestjs/common';
+import { APP_FILTER } from '@nestjs/core';
+import { ChoidolsangConceptsModule } from '../../choidolsang/concepts/concepts.module';
+import { ChoidolsangInquiriesModule } from '../../choidolsang/inquiries/inquiries.module';
+import { ChoidolsangReservationsModule } from '../../choidolsang/reservations/reservations.module';
+import { DandelionChoidolsangActions } from './choidolsang/dandelion-choidolsang.actions';
+import { DandelionConceptsController } from './choidolsang/dandelion-concepts.controller';
+import { DandelionInquiriesController } from './choidolsang/dandelion-inquiries.controller';
+import { DandelionReservationsController } from './choidolsang/dandelion-reservations.controller';
+import { DandelionAuditLogService } from './dandelion-audit-log.service';
+import { DandelionExceptionFilter } from './dandelion-exception.filter';
+import { DandelionIdempotencyService } from './dandelion-idempotency.service';
+import { loadDandelionKeyConfig } from './dandelion-keys';
+import { DandelionRateLimiter } from './dandelion-rate-limiter';
+import {
+  DANDELION_CLOCK,
+  DANDELION_KEY_CONFIG,
+  DANDELION_RATE_LIMITER,
+  DandelionSignatureGuard,
+} from './dandelion-signature.guard';
+import { DandelionPingController } from './ping.controller';
+
+/**
+ * 단델리온 연동 API (ADR-0020). 접두사 /integrations/dandelion/v1.
+ * 1차는 초이돌상(P1, C1~C12)만 연다. 서명·멱등·키별 서비스 구분은 두 서비스 공통이다.
+ * 연동 키 설정은 시작할 때 읽어 검증한다. 형식이 틀리면 앱이 시작하지 않는다.
+ */
+@Module({
+  controllers: [
+    DandelionPingController,
+    DandelionInquiriesController,
+    DandelionReservationsController,
+    DandelionConceptsController,
+  ],
+  imports: [ChoidolsangInquiriesModule, ChoidolsangReservationsModule, ChoidolsangConceptsModule],
+  providers: [
+    { provide: DANDELION_KEY_CONFIG, useFactory: () => loadDandelionKeyConfig(process.env) },
+    { provide: DANDELION_RATE_LIMITER, useFactory: () => new DandelionRateLimiter() },
+    { provide: DANDELION_CLOCK, useValue: Date.now },
+    DandelionAuditLogService,
+    DandelionIdempotencyService,
+    DandelionChoidolsangActions,
+    DandelionSignatureGuard,
+    // 전역 필터지만 연동 접두사 아래 요청만 연동 오류 형식으로 바꾼다. 나머지는 Nest 기본 처리 그대로.
+    { provide: APP_FILTER, useClass: DandelionExceptionFilter },
+  ],
+})
+export class DandelionModule {}
