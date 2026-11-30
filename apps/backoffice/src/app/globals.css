@@ -175,14 +175,13 @@ body {
 }
 
 /* 도움말 패널이 열릴 때 (명세 3-3: 뜨는 패널은 오른쪽에서, 시트는 아래에서 200ms) */
-@keyframes guide-panel-in {
+/* 데스크톱 도움말(768 이상): 오른쪽에서 화면 높이 전체 패널이 미끄러져 들어오고, 뒤는 어둡게 깔린다. */
+@keyframes guide-sheet-in {
   from {
-    transform: translateX(24px);
-    opacity: 0;
+    transform: translateY(100%);
   }
 }
 
-/* 모바일 도움말(768 미만): 오른쪽에서 화면 높이 전체 패널이 미끄러져 들어오고, 뒤는 어둡게 깔린다. */
 @keyframes guide-drawer-in {
   from {
     transform: translateX(100%);
