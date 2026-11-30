@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { type KeyboardEvent, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import { GuideProse } from '@/components/guide-prose';
 import { Icon } from '@/components/icon';
 import { type GuideMatch, guideHref } from '@/content/guide/registry';
@@ -10,7 +10,7 @@ import { FOCUS_CLASS_NAME, ICON_BUTTON_CLASS_NAME } from '@/lib/ui';
 
 // 화면 도움말 (docs/design/backoffice-guide.md 2·3절, ADR-0018).
 // 제목 옆 버튼(GuideHelpButton)을 누르면 AdminShell의 패널(GuideHelpPanel)에 지금 메뉴의 설명 글이 열린다.
-// - 1280 이상: 본문 옆에 붙는 열 / 768–1279: 본문 위에 뜨는 패널(둘 다 비모달) / 768 미만: 아래 시트(모달 dialog)
+// - 768 이상: 오른쪽에서 미끄러져 나오는 화면 높이 전체 패널 / 768 미만: 아래 시트. 둘 다 모달 dialog이고 뒤는 어둡게 깔린다.
 // - 열림 상태는 셸의 상태로만 두고 주소에 남기지 않는다. 새로 고침하면 닫힌 채로 시작한다.
 // - 다른 메뉴로 옮기면 그 메뉴 글로 바뀌고, 설명이 없는 화면(설명서 페이지, 빈 화면 등)으로 가면 닫힌다.
 //   서비스를 바꾸면 셸이 새로 그려져 닫힌다.
@@ -70,7 +70,7 @@ type PanelContentProps = {
   isSheet: boolean;
 };
 
-/** 머리(제목·닫기) · 본문 · 아래 링크. 붙는 열·뜨는 패널·시트가 같이 쓴다. */
+/** 머리(제목·닫기) · 본문 · 아래 링크. 데스크톱 패널과 모바일 시트가 같이 쓴다. */
 function PanelContent({ help, match, isSheet }: PanelContentProps) {
   const titleId = `${help.panelId}-title`;
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -105,8 +105,8 @@ function PanelContent({ help, match, isSheet }: PanelContentProps) {
     shownSlugRef.current = article.slug;
   }, [article.slug, section.anchor]);
 
-  // 시트 안 링크는 시트를 닫고 옮긴다. 데스크톱 패널은 열어 둔다(설명서 페이지로 가면 저절로 닫힌다).
-  const onNavigate = isSheet ? () => help.close({ restoreFocus: false }) : undefined;
+  // 패널은 뒤를 막는 모달이라, 안의 링크를 누르면 패널을 닫고 옮긴다.
+  const onNavigate = () => help.close({ restoreFocus: false });
 
   return (
     <>
@@ -162,31 +162,30 @@ function PanelContent({ help, match, isSheet }: PanelContentProps) {
   );
 }
 
-/** 데스크톱: 비모달 패널. 포커스를 가두지 않고, 패널 안에 포커스가 있을 때만 Esc로 닫는다. */
-function DockedPanel({ help, match }: { help: GuideHelpValue; match: GuideMatch }) {
-  function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      help.close();
-    }
-  }
+type ModalPanelVariant = 'drawer' | 'sheet';
 
-  return (
-    <div className="fixed top-[72px] right-4 bottom-4 z-10 flex w-[min(380px,calc(100vw-2rem))] animate-[guide-panel-in_200ms_ease-out] motion-reduce:animate-none xl:sticky xl:top-16 xl:right-auto xl:bottom-auto xl:z-auto xl:h-[calc(100vh-4rem)] xl:w-[380px] xl:shrink-0 xl:animate-none xl:pt-2 xl:pr-8 xl:pb-6">
-      <aside
-        aria-labelledby={`${help.panelId}-title`}
-        className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[20px] bg-[var(--surface)] shadow-(--shadow-pop) xl:shadow-none"
-        id={help.panelId}
-        onKeyDown={handleKeyDown}
-      >
-        <PanelContent help={help} isSheet={false} match={match} />
-      </aside>
-    </div>
-  );
-}
+const MODAL_PANEL_CLASS_NAME: Record<ModalPanelVariant, string> = {
+  // 데스크톱: 오른쪽에서 미끄러져 나오는 화면 높이 전체 패널. 움직임·뒤 막은 globals.css의 .guide-drawer.
+  drawer:
+    'guide-drawer fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-[min(420px,calc(100vw-48px))] max-w-none flex-col overflow-hidden rounded-l-[20px] border-0 bg-[var(--surface)] p-0 text-[var(--foreground)] shadow-(--shadow-pop) outline-none open:flex',
+  // 모바일: 아래에서 올라오는 시트.
+  sheet:
+    'fixed inset-x-0 top-auto bottom-0 m-0 h-[88dvh] max-h-none w-full max-w-none animate-[guide-sheet-in_200ms_ease-out] flex-col overflow-hidden rounded-t-[20px] border-0 bg-[var(--surface)] p-0 text-[var(--foreground)] shadow-(--shadow-pop) outline-none backdrop:bg-[var(--backdrop)] open:flex motion-reduce:animate-none',
+};
 
-/** 모바일: 아래에서 올라오는 시트(네이티브 dialog 모달). 포커스 가두기·Esc는 dialog가 한다. */
-function SheetPanel({ help, match }: { help: GuideHelpValue; match: GuideMatch }) {
+/**
+ * 도움말 패널(네이티브 dialog 모달). 데스크톱은 오른쪽 전체 높이 패널, 모바일은 아래 시트.
+ * 뒤는 어둡게 깔리고, 포커스 가두기·Esc는 dialog가 한다.
+ */
+function ModalPanel({
+  help,
+  match,
+  variant,
+}: {
+  help: GuideHelpValue;
+  match: GuideMatch;
+  variant: ModalPanelVariant;
+}) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   // 열려 있는 동안 본문 스크롤을 잠근다(메뉴 서랍과 같은 방법).
@@ -195,7 +194,7 @@ function SheetPanel({ help, match }: { help: GuideHelpValue; match: GuideMatch }
 
     if (dialog && !dialog.open) {
       dialog.showModal();
-      // showModal은 첫 버튼(닫기)에 포커스를 주므로, 명세대로 시트 제목으로 옮긴다.
+      // showModal은 첫 버튼(닫기)에 포커스를 주므로, 명세대로 패널 제목으로 옮긴다.
       dialog.querySelector<HTMLElement>('h2[tabindex="-1"]')?.focus({ preventScroll: true });
     }
 
@@ -212,7 +211,7 @@ function SheetPanel({ help, match }: { help: GuideHelpValue; match: GuideMatch }
     // biome-ignore lint/a11y/useKeyWithClickEvents: Esc 닫기는 네이티브 dialog가 맡는다.
     <dialog
       aria-labelledby={`${help.panelId}-title`}
-      className="fixed inset-x-0 top-auto bottom-0 m-0 h-[88dvh] max-h-none w-full max-w-none animate-[guide-sheet-in_200ms_ease-out] flex-col overflow-hidden rounded-t-[20px] border-0 bg-[var(--surface)] p-0 text-[var(--foreground)] shadow-(--shadow-pop) outline-none backdrop:bg-[var(--backdrop)] open:flex motion-reduce:animate-none"
+      className={MODAL_PANEL_CLASS_NAME[variant]}
       id={help.panelId}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
@@ -222,12 +221,12 @@ function SheetPanel({ help, match }: { help: GuideHelpValue; match: GuideMatch }
       onClose={() => help.close()}
       ref={dialogRef}
     >
-      <PanelContent help={help} isSheet match={match} />
+      <PanelContent help={help} isSheet={variant === 'sheet'} match={match} />
     </dialog>
   );
 }
 
-/** AdminShell의 본문 옆 자리. 열려 있고 지금 화면에 설명이 있을 때만 그린다. */
+/** AdminShell의 도움말 자리. 열려 있고 지금 화면에 설명이 있을 때만 그린다. */
 export function GuideHelpPanel({ help }: { help: GuideHelpValue }) {
   const isDesktop = useIsDesktop();
 
@@ -235,9 +234,5 @@ export function GuideHelpPanel({ help }: { help: GuideHelpValue }) {
     return null;
   }
 
-  return isDesktop ? (
-    <DockedPanel help={help} match={help.match} />
-  ) : (
-    <SheetPanel help={help} match={help.match} />
-  );
+  return <ModalPanel help={help} match={help.match} variant={isDesktop ? 'drawer' : 'sheet'} />;
 }

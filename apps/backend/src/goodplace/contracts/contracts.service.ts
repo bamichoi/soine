@@ -196,6 +196,15 @@ const CONTRACT_ORDER_BY: Record<
   status: (order) => ({ status: order }),
 };
 
+/** 계약취소를 할 수 있는 상태. 계약취소는 최종 상태다(ADR-0019). */
+const CANCELLABLE_CONTRACT_STATUSES: readonly GoodplaceContractStatus[] = [
+  'contracting',
+  'completed',
+];
+
+/** 완료 뒤 취소일 때 미팅 로그 내용 앞에 붙이는 표시 (ADR-0019) */
+export const COMPLETED_CANCEL_LOG_PREFIX = '[계약완료 뒤 취소] ';
+
 function contractNotFound() {
   return new NotFoundException('Contract not found');
 }
@@ -456,10 +465,23 @@ export class GoodplaceContractsService {
     return this.findById(id);
   }
 
-  /** 계약취소: 사유를 계약과 미팅 로그에 남기고 미팅·매물 상태를 다시 맞춘다. 같은 미팅에서 새 계약을 만들 수 있다. */
+  /**
+   * 계약취소: 계약예정·계약완료인 계약을 취소한다. 사유를 계약과 미팅 로그에 남기고 미팅·매물 상태를 다시 맞춘다.
+   * 같은 미팅에서 새 계약을 만들 수 있다. 완료 뒤 취소면 completedAt은 그대로 두고, 미팅 로그 앞에
+   * `[계약완료 뒤 취소] `를 붙인다(계약의 cancelReason에는 사유만). 수수료는 수입에서 빠진다(ADR-0019).
+   */
   async cancel(id: string, reason: string): Promise<ContractDetail> {
     await this.prisma.$transaction(async (tx) => {
-      const contract = await this.requireContracting(tx, id);
+      const contract = await this.lockContract(tx, id);
+
+      if (!CANCELLABLE_CONTRACT_STATUSES.includes(contract.status)) {
+        throw new ConflictException(
+          `Contract status must be contracting or completed but is ${contract.status}`,
+        );
+      }
+
+      const content =
+        contract.status === 'completed' ? `${COMPLETED_CANCEL_LOG_PREFIX}${reason}` : reason;
 
       await tx.goodplaceContract.update({
         data: { cancelReason: reason, cancelledAt: new Date(), status: 'cancelled' },
@@ -467,7 +489,7 @@ export class GoodplaceContractsService {
       });
       await tx.goodplaceMeetingRecord.create({
         data: {
-          content: reason,
+          content,
           kind: 'contract_cancelled',
           meetingId: contract.meetingId,
           recordedOn: toSeoulDate(new Date()),
