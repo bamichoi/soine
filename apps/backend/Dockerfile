@@ -51,6 +51,8 @@ COPY --from=build /repo/apps/backend/prisma.config.ts ./prisma.config.ts
 COPY --from=build /repo/apps/backend/scripts ./scripts
 # RDS CA 묶음. 운영 DATABASE_URL이 sslmode=verify-full&sslrootcert=/app/certs/rds-global-bundle.pem 으로 쓴다.
 ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /app/certs/rds-global-bundle.pem
+# ADD가 만든 폴더는 root 전용 권한이라 node 사용자가 인증서를 못 읽는다. 폴더도 읽을 수 있게 연다.
+RUN chmod 755 /app/certs
 USER node
 EXPOSE 4001
 CMD ["node", "dist/main.js"]
