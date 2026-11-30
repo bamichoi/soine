@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { GuideHelpButton } from '@/components/guide-help';
 import { Icon } from '@/components/icon';
 import { formatCount } from '@/lib/goodplace-format';
 import {
@@ -27,7 +28,7 @@ type PageHeadProps = {
 const CONTROLS_CLASS_NAME =
   'flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start';
 
-/** 화면 제목 줄. 왼쪽 h2(+건수), 오른쪽 컨트롤 */
+/** 화면 제목 줄. 왼쪽 h2(+건수, 도움말 버튼), 오른쪽 컨트롤 */
 export function PageHead({
   title,
   count,
@@ -35,15 +36,20 @@ export function PageHead({
   children,
   controlsClassName = CONTROLS_CLASS_NAME,
 }: PageHeadProps) {
+  // 제목 바로 오른쪽(건수 뒤)에 화면 도움말 버튼. 설명이 없는 화면이면 버튼이 그려지지 않는다
+  // (docs/design/backoffice-guide.md 2절).
   const heading = (
-    <h2 className="text-[26px] leading-tight font-extrabold tracking-[-0.02em]">
-      {title}
-      {count ? (
-        <em className="ml-2 text-[17px] font-bold text-[var(--brand)] not-italic tabular-nums">
-          {count}
-        </em>
-      ) : null}
-    </h2>
+    <div className="flex min-w-0 items-center gap-1">
+      <h2 className="min-w-0 text-[26px] leading-tight font-extrabold tracking-[-0.02em]">
+        {title}
+        {count ? (
+          <em className="ml-2 text-[17px] font-bold text-[var(--brand)] not-italic tabular-nums">
+            {count}
+          </em>
+        ) : null}
+      </h2>
+      <GuideHelpButton />
+    </div>
   );
 
   return (
