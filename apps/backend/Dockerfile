@@ -51,8 +51,21 @@ COPY --from=build /repo/apps/backend/prisma.config.ts ./prisma.config.ts
 COPY --from=build /repo/apps/backend/scripts ./scripts
 # RDS CA 묶음. 운영 DATABASE_URL이 sslmode=verify-full&sslrootcert=/app/certs/rds-global-bundle.pem 으로 쓴다.
 ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /app/certs/rds-global-bundle.pem
-# ADD가 만든 폴더는 root 전용 권한이라 node 사용자가 인증서를 못 읽는다. 폴더도 읽을 수 있게 연다.
-RUN chmod 755 /app/certs
+# 마이그레이션 엔진은 인증서 파일의 첫 인증서만 읽으므로, RDS 인스턴스 CA(rds-ca-rsa2048-g1)의
+# 서울 리전 루트 하나만 따로 뽑아 둔다(prisma.config.ts의 MIGRATION_SSL_CERT). 못 찾으면 빌드를 멈춘다.
+# 인스턴스 CA나 리전을 바꾸면 RDS_MIGRATION_CA_CN도 바꾼다.
+ARG RDS_MIGRATION_CA_CN="Amazon RDS ap-northeast-2 Root CA RSA2048 G1"
+RUN cd /app/certs \
+  && awk '/BEGIN CERTIFICATE/{n++} {print > ("/tmp/rds-ca-" n ".pem")}' rds-global-bundle.pem \
+  && for f in /tmp/rds-ca-*.pem; do \
+       if openssl x509 -in "$f" -noout -subject -nameopt multiline | grep -qx " *commonName *= ${RDS_MIGRATION_CA_CN}"; then cp "$f" rds-migration-ca.pem; fi; \
+     done \
+  && rm -f /tmp/rds-ca-*.pem \
+  && test -s rds-migration-ca.pem \
+  && chmod 644 rds-migration-ca.pem \
+  # ADD가 만든 폴더는 root 전용 권한이라 node 사용자가 인증서를 못 읽는다. 폴더도 읽을 수 있게 연다.
+  && chmod 755 /app/certs
+ENV MIGRATION_SSL_CERT=/app/certs/rds-migration-ca.pem
 USER node
 EXPOSE 4001
 CMD ["node", "dist/main.js"]
