@@ -1,0 +1,826 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>백오피스 시안 - 화면 도움말과 사용 설명서</title>
+<style>
+  /* apps/backoffice/src/app/globals.css 토큰과 같은 값. 화면 보기: 주소 끝 #dark / #light, #desktop / #mobile 로 나눠 보기 */
+  :root {
+    color-scheme: light;
+    --background: #f4f6f9; --surface: #ffffff; --foreground: #1d2433; --muted: #667085; --line: #d9dee6;
+    --brand: #094ea3; --brand-hover: #0b5cc0; --brand-strong: #073b7b; --brand-soft: #e6eef8;
+    --error: #b42318; --error-soft: #fef3f2; --success: #067647; --success-soft: #ecfdf3;
+    --warning: #b54708; --warning-soft: #fffaeb; --on-accent: #ffffff;
+    --backdrop: rgb(0 0 0 / 0.4);
+    --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.06);
+    --shadow-sm: 0 2px 6px rgba(16, 24, 40, 0.1);
+    --shadow-lift: 0 4px 16px rgba(16, 24, 40, 0.06);
+    --shadow-pop: 0 12px 40px rgba(16, 24, 40, 0.16);
+    --canvas: #dde1e7;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --background: #1d2025; --surface: #22252b; --foreground: #e4e6ea; --muted: #8d929b; --line: #30343b;
+    --brand: #8eb2ea; --brand-hover: #a8c4f0; --brand-strong: #c3d7f6; --brand-soft: #28303c;
+    --error: #e0857c; --error-soft: #3a2a29; --success: #7fc79a; --success-soft: #22332a;
+    --warning: #e3b06a; --warning-soft: #3a3124; --on-accent: #1a1d21;
+    --backdrop: rgb(0 0 0 / 0.5);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --shadow-sm: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 2px 6px rgba(0, 0, 0, 0.4);
+    --shadow-lift: 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 16px 48px rgba(0, 0, 0, 0.6);
+    --canvas: #121418;
+  }
+  :root {
+    --faint: color-mix(in srgb, var(--muted) 70%, transparent);
+    --line-60: color-mix(in srgb, var(--line) 60%, transparent);
+    --line-40: color-mix(in srgb, var(--line) 40%, transparent);
+    --surface-60: color-mix(in srgb, var(--surface) 60%, transparent);
+    --bg-60: color-mix(in srgb, var(--background) 60%, transparent);
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 72px 0 64px; background: var(--canvas); color: var(--foreground);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+    font-size: 14px; line-height: 1.5; }
+  h1, h2, h3, h4, p { margin: 0; }
+  ul, ol { list-style: none; margin: 0; padding: 0; }
+  a { color: inherit; text-decoration: none; }
+  a, button, select, summary, [role="button"] { cursor: pointer; }
+  button, select, input { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 0; }
+  .num { font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  svg.s18 { width: 18px; height: 18px; } svg.s16 { width: 16px; height: 16px; } svg.s14 { width: 14px; height: 14px; } svg.s22 { width: 22px; height: 22px; }
+
+  .caption { width: 1440px; margin: 0 auto 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .caption b { color: var(--foreground); }
+
+  /* 시안 보기 전환(시안 전용, 앱에 없음) */
+  .viewer { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 100; display: flex; gap: 12px; align-items: center;
+    padding: 6px 6px 6px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-pop); font-size: 13px; font-weight: 600; color: var(--muted); }
+  .seg { display: inline-flex; padding: 4px; border-radius: 14px; background: var(--line); border: 0; margin: 0; }
+  .seg button { border-radius: 10px; padding: 6px 14px; font-size: 13px; font-weight: 700; color: var(--muted); transition: background-color .15s, color .15s; }
+  .seg button:hover { background: var(--surface-60); color: var(--foreground); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-xs); }
+  body.capture { padding-top: 32px; }
+  body.capture .viewer { display: none; }
+  body.only-desktop .mobile-part, body.only-mobile .desktop-part { display: none; }
+
+  /* ===================================================================== 앱 틀 (admin-shell.tsx) */
+  .shell { width: 1440px; height: 900px; margin: 0 auto 48px; background: var(--background); overflow: hidden; position: relative; display: flex; flex-direction: column; }
+  .top { height: 64px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 32px 0 24px; background: var(--background); }
+  .brand-wrap { display: flex; align-items: center; gap: 2px; }
+  .brand { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; color: var(--brand); border-radius: 8px; }
+  .brand:hover { color: var(--brand-hover); }
+  .hbtn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--muted); transition: background-color .15s, color .15s; }
+  .hbtn:hover, .hbtn[aria-expanded="true"] { background: var(--surface); color: var(--foreground); }
+  .who { display: flex; align-items: center; gap: 12px; }
+  .name-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 8px 0 10px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .name-btn:hover { background: var(--surface); color: var(--foreground); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; border: 1px solid transparent;
+    transition: color .15s, background-color .15s, border-color .15s, box-shadow .15s, transform .15s; }
+  .btn:active { transform: translateY(1px); }
+  .btn.sm { height: 32px; padding: 0 12px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+  .btn.md { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14px; font-weight: 700; }
+  .btn.sub { border-color: var(--line); background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-xs); }
+  .btn.sub:hover { border-color: color-mix(in srgb, var(--muted) 45%, transparent); background: var(--background); box-shadow: var(--shadow-sm); }
+  .btn.sub svg { color: var(--muted); }
+
+  .frame { flex: 1; min-height: 0; display: flex; }
+
+  /* 사이드 메뉴: 회색 바탕에 녹임. 아래쪽에 '사용 설명서' 입구 */
+  .side { width: 240px; flex: none; padding: 8px 12px 16px; display: flex; flex-direction: column; }
+  .side nav { flex: 1; display: flex; flex-direction: column; }
+  .side ul { display: flex; flex-direction: column; gap: 2px; }
+  .side .guide-entry { margin-top: auto; }
+  .nav-a { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; border-radius: 12px;
+    font-size: 15px; font-weight: 600; color: var(--muted); transition: color .15s, background-color .15s, box-shadow .15s; }
+  .nav-a svg { color: var(--faint); transition: color .15s; }
+  .nav-a:hover { background: var(--surface-60); color: var(--foreground); }
+  .nav-a:hover svg { color: var(--muted); }
+  .nav-a[aria-current="page"] { background: var(--surface); color: var(--foreground); font-weight: 700; box-shadow: var(--shadow-xs); }
+  .nav-a[aria-current="page"] svg { color: var(--brand); }
+
+  main { flex: 1; min-width: 0; padding: 8px 32px 32px; overflow: hidden; }
+
+  /* ===================================================================== 제목 줄 + 도움말 버튼 */
+  .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 8px 0 20px; }
+  .title-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .head h2 { font-size: 26px; line-height: 1.25; font-weight: 800; letter-spacing: -0.02em; }
+  .head h2 em { font-style: normal; margin-left: 8px; font-size: 17px; font-weight: 700; color: var(--brand); }
+  /* 도움말 버튼: 회색 바탕 위 아이콘 버튼 32px. 열림은 흰 바탕 + brand 아이콘 */
+  .help-btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--faint); transition: background-color .15s, color .15s; }
+  .help-btn:hover { background: var(--surface); color: var(--foreground); }
+  .help-btn:active { background: color-mix(in srgb, var(--line) 70%, transparent); }
+  .help-btn[aria-expanded="true"] { background: var(--surface); color: var(--brand); box-shadow: var(--shadow-xs); }
+
+  /* 목록 화면 부품 (지금 계약 목록과 같음) */
+  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .search { display: flex; align-items: center; gap: 4px; height: 44px; flex: 1; min-width: 0; max-width: 400px; padding: 4px; border-radius: 14px; background: var(--surface); }
+  .fake-select { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px 0 12px; border-radius: 10px; background: var(--background); font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .fake-select svg { color: var(--muted); }
+  .search > svg { margin-left: 8px; color: var(--faint); }
+  .search input { height: 36px; flex: 1; min-width: 0; border: 0; background: transparent; padding: 0 8px; font-size: 14px; outline: none; }
+  .search input::placeholder { color: var(--faint); }
+  .dark-btn { height: 36px; padding: 0 16px; border-radius: 10px; background: var(--foreground); color: var(--surface); font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .chip:hover { color: var(--foreground); box-shadow: inset 0 0 0 1px var(--line); }
+  .chip[aria-pressed="true"] { background: var(--foreground); color: var(--surface); }
+  .chip em { font-style: normal; margin-left: 4px; font-weight: 700; color: var(--faint); }
+  .chip[aria-pressed="true"] em { color: var(--line); }
+  .warn-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: 12px; padding: 10px 16px; border-radius: 14px; background: var(--warning-soft); font-size: 14px; }
+  .warn-bar strong { color: var(--warning); font-weight: 700; }
+  .warn-bar span { margin-left: 8px; color: var(--muted); }
+  .text-btn { font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; border-radius: 6px; text-underline-offset: 4px; }
+  .text-btn:hover { color: var(--foreground); text-decoration: underline; }
+
+  .badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: default; }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+  .t-active { background: var(--brand-soft); color: var(--brand); }
+  .t-done { background: var(--success-soft); color: var(--success); }
+  .t-negative { background: var(--error-soft); color: var(--error); }
+  .t-idle { background: var(--background); color: var(--muted); }
+  .table-card { overflow-x: auto; border-radius: 18px; background: var(--surface); }
+  table { width: 100%; min-width: 1088px; border-collapse: collapse; text-align: left; font-size: 14px; }
+  th { height: 48px; padding: 0 20px; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; border-bottom: 1px solid var(--line-60); }
+  th.r, td.r { text-align: right; }
+  tbody tr { border-bottom: 1px solid var(--line-40); }
+  tbody tr:last-child { border-bottom: 0; }
+  tbody tr:hover { background: var(--bg-60); }
+  tbody tr.needs { background: color-mix(in srgb, var(--warning-soft) 50%, transparent); }
+  tbody tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
+  td { padding: 14px 20px; white-space: nowrap; }
+  td.code { font-size: 13px; color: var(--muted); }
+  td.name { font-weight: 600; }
+  td.money { font-weight: 700; }
+  td.listing { color: var(--muted); }
+
+  /* ===================================================================== 도움말 패널 (데스크톱: 본문 옆에 붙는 열) */
+  .help-col { width: 380px; flex: none; padding: 8px 32px 24px 0; display: flex; }
+  .help { flex: 1; min-width: 0; display: flex; flex-direction: column; border-radius: 20px; background: var(--surface); overflow: hidden; }
+  .help-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 60px; flex: none; padding: 0 12px 0 22px; }
+  .help-head h2 { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; }
+  .icon-btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--muted); transition: background-color .15s, color .15s; }
+  .icon-btn:hover { background: var(--background); color: var(--foreground); }
+  .help-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 22px 20px; }
+  .help-foot { flex: none; border-top: 1px solid var(--line-60); padding: 14px 22px; }
+  .more-link { display: inline-flex; align-items: center; gap: 2px; font-size: 14px; font-weight: 700; color: var(--brand); border-radius: 6px; text-underline-offset: 4px; }
+  .more-link:hover { color: var(--brand-hover); text-decoration: underline; }
+  .more-link svg { transition: transform .15s; }
+  .more-link:hover svg { transform: translateX(2px); }
+
+  /* ===================================================================== 마크다운 본문 (패널 14px / 설명서 15px) */
+  .md { font-size: 14px; line-height: 24px; color: var(--foreground); }
+  .md.page { font-size: 15px; line-height: 28px; }
+  .md > * + * { margin-top: 12px; }
+  .md p { color: var(--foreground); }
+  .md .lead { color: var(--muted); }
+  .md h2 { font-size: 16px; line-height: 1.4; font-weight: 800; margin-top: 28px; scroll-margin-top: 80px; }
+  .md.page h2 { font-size: 19px; margin-top: 40px; }
+  .md h2:first-child { margin-top: 0; }
+  .md h3 { font-size: 14px; font-weight: 700; margin-top: 20px; }
+  .md.page h3 { font-size: 15px; margin-top: 24px; }
+  .md h2 + *, .md h3 + * { margin-top: 8px; }
+  .md strong { font-weight: 700; }
+  .md a { color: var(--brand); font-weight: 600; text-underline-offset: 4px; border-radius: 4px; }
+  .md a:hover { text-decoration: underline; }
+  /* 화면 글자(버튼·메뉴 이름): 마크다운 `코드` → 태그 모양. 누를 수 없음 */
+  .md code { font-family: inherit; display: inline-flex; align-items: center; height: 22px; padding: 0 5px; margin: 0 1px 0 0; border-radius: 6px; background: var(--background); font-size: 13px; font-weight: 600; color: var(--foreground); vertical-align: 1px; white-space: nowrap; }
+  .md .callout code, .md table code { background: var(--surface); }
+  /* 점 목록 */
+  .md ul > li { position: relative; padding-left: 16px; }
+  .md ul > li + li { margin-top: 6px; }
+  .md ul > li::before { content: ""; position: absolute; left: 3px; top: 10px; width: 5px; height: 5px; border-radius: 999px; background: var(--faint); }
+  .md.page ul > li::before { top: 12px; }
+  /* 단계 번호: 마크다운 1. 2. 3. */
+  .md ol { counter-reset: step; }
+  .md ol > li { counter-increment: step; position: relative; padding-left: 34px; min-height: 24px; }
+  .md ol > li + li { margin-top: 10px; }
+  .md ol > li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 999px;
+    background: var(--brand-soft); color: var(--brand-strong); font-size: 12px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .md.page ol > li { padding-left: 36px; }
+  .md.page ol > li::before { top: 2px; }
+  /* 참고·주의 상자: 마크다운 > [!NOTE] / > [!WARNING]. 첫 단어 라벨로도 알린다(색만으로 구분하지 않음) */
+  .callout { border-radius: 14px; padding: 12px 16px; font-size: 14px; line-height: 22px; }
+  .md.page .callout { padding: 14px 18px; font-size: 14px; line-height: 24px; }
+  .callout b { display: block; font-size: 13px; font-weight: 800; margin-bottom: 2px; }
+  .callout.note { background: var(--brand-soft); }
+  .callout.note b { color: var(--brand-strong); }
+  .callout.warn { background: var(--warning-soft); }
+  .callout.warn b { color: var(--warning); }
+  /* 표 */
+  .md .tbl { border-radius: 14px; background: var(--background); padding: 4px 14px; }
+  .md table { min-width: 0; font-size: 13px; line-height: 20px; }
+  .md.page table { font-size: 14px; line-height: 22px; }
+  .md table th { height: 36px; padding: 0 8px 0 0; font-size: 12px; border-bottom: 1px solid var(--line); }
+  .md table td { padding: 8px 8px 8px 0; white-space: normal; vertical-align: top; }
+  .md table td:first-child { white-space: nowrap; font-weight: 600; width: 1%; padding-right: 16px; }
+  .md table tr { border-bottom: 1px solid var(--line-60); }
+  .md table tbody tr:hover { background: none; }
+
+  /* ===================================================================== 전체 설명서 페이지 */
+  .guide { display: flex; gap: 40px; align-items: flex-start; height: 100%; }
+  .toc { width: 216px; flex: none; padding-top: 16px; }
+  .toc h3 { padding: 0 12px; margin: 20px 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .toc h3:first-child { margin-top: 0; }
+  .toc ul { display: flex; flex-direction: column; gap: 2px; }
+  .toc-a { display: flex; align-items: center; height: 36px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--muted); transition: background-color .15s, color .15s; }
+  .toc-a:hover { background: var(--surface-60); color: var(--foreground); }
+  .toc-a[aria-current="page"] { background: var(--surface); color: var(--foreground); font-weight: 700; box-shadow: var(--shadow-xs); }
+  .toc-sub { margin: 6px 0 8px 18px; border-left: 1px solid var(--line); }
+  .toc-sub a { display: block; position: relative; padding: 4px 0 4px 12px; font-size: 13px; font-weight: 500; color: var(--muted); border-radius: 0 6px 6px 0; }
+  .toc-sub a:hover { color: var(--foreground); }
+  .toc-sub a[aria-current="location"] { color: var(--foreground); font-weight: 700; }
+  .toc-sub a[aria-current="location"]::before { content: ""; position: absolute; left: -1px; top: 4px; bottom: 4px; width: 2px; border-radius: 2px; background: var(--brand); }
+  .article { flex: 1; min-width: 0; max-width: 720px; }
+  .article-card { border-radius: 20px; background: var(--surface); padding: 28px 32px 32px; }
+  .pager { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .pager a { display: flex; flex-direction: column; gap: 2px; padding: 14px 20px; border-radius: 18px; background: var(--surface); transition: transform .15s, box-shadow .15s; }
+  .pager a:hover { transform: translateY(-1px); box-shadow: var(--shadow-lift); }
+  .pager a span { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .pager a b { font-size: 15px; font-weight: 700; }
+  .pager a.next { text-align: right; align-items: flex-end; }
+
+  /* ===================================================================== 상태 카드 */
+  .states { width: 1440px; margin: 0 auto 48px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .state-card { border-radius: 18px; background: var(--surface); padding: 6px 20px; }
+  .states h3 { font-size: 17px; font-weight: 800; margin: 0 0 10px; color: var(--foreground); }
+  .state-row { display: grid; grid-template-columns: 92px 200px 1fr; gap: 16px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line-60); }
+  .state-row:last-child { border-bottom: 0; }
+  .state-row > b { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .stage { background: var(--background); border-radius: 14px; padding: 10px 12px; display: flex; align-items: center; gap: 4px; min-height: 52px; }
+  .stage h2 { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+  .state-row p { font-size: 13px; color: var(--muted); line-height: 1.6; }
+  .state-row code { font-size: 12px; color: var(--foreground); }
+  .f-hover { background: var(--surface) !important; color: var(--foreground) !important; }
+  .f-focus { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .mini-empty { font-size: 13px; color: var(--muted); }
+
+  /* ===================================================================== 모바일 375 */
+  .mobiles { width: 1440px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
+  .phone-wrap { width: 375px; }
+  .phone-wrap .caption { width: auto; margin: 0 0 10px; }
+  .phone { width: 375px; height: 760px; flex: none; position: relative; overflow: hidden; background: var(--background); border-radius: 24px; box-shadow: 0 0 0 1px var(--line); }
+  .m-top { height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 16px; background: var(--background); }
+  .m-top .brand { font-size: 18px; }
+  .m-top .right { display: flex; align-items: center; gap: 4px; }
+  .m-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; color: var(--muted); }
+  .m-icon:hover, .m-icon[aria-expanded="true"] { background: var(--surface); color: var(--foreground); }
+  .m-main { padding: 4px 16px 16px; }
+  .m-main .head { margin: 0 0 16px; }
+  .m-main .search { max-width: none; flex-basis: 100%; }
+  .m-main .help-btn { width: 36px; height: 36px; }
+  .m-card { border-radius: 18px; background: var(--surface); padding: 14px 16px; margin-bottom: 8px; }
+  .m-card.needs { box-shadow: inset 3px 0 0 var(--warning); background: color-mix(in srgb, var(--warning-soft) 60%, var(--surface)); }
+  .m-card .l1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--faint); }
+  .m-card .l2 { margin-top: 4px; font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-card .l3 { margin-top: 2px; font-size: 13px; color: var(--muted); }
+  .scrim { position: absolute; inset: 0; background: var(--backdrop); }
+  /* 모바일 도움말: 아래에서 올라오는 시트(오른쪽 서랍은 메뉴 몫) */
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; height: 88%; display: flex; flex-direction: column; background: var(--surface); border-radius: 20px 20px 0 0; box-shadow: var(--shadow-pop); }
+  .sheet .help-head { height: 56px; padding: 0 8px 0 20px; }
+  .sheet .help-body { padding: 0 20px 20px; }
+  .sheet .help-foot { padding: 12px 20px 20px; }
+  .sheet .icon-btn { width: 40px; height: 40px; }
+  .drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 288px; display: flex; flex-direction: column; background: var(--background); border-radius: 20px 0 0 20px; box-shadow: var(--shadow-pop); }
+  .drawer .d-head { height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 20px; }
+  .drawer nav { flex: 1; overflow-y: auto; padding: 4px 12px; display: flex; flex-direction: column; }
+  .drawer .nav-a { height: 48px; }
+  .drawer .guide-entry { margin-top: 12px; }
+  .d-foot { margin: 12px; padding: 12px 12px 12px 16px; border-radius: 18px; background: var(--surface); display: grid; gap: 10px; }
+  .d-foot .r1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .d-foot .r1 span { font-size: 14px; font-weight: 600; }
+  .d-foot .tseg { display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; border-radius: 14px; background: var(--line); }
+  .d-foot .tseg span { display: flex; align-items: center; justify-content: center; gap: 4px; height: 32px; border-radius: 10px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .d-foot .tseg span.on { background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-xs); }
+  /* 모바일 설명서 목차: 접히는 칸 */
+  .m-toc { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 48px; padding: 0 12px 0 16px; border-radius: 14px; background: var(--surface); margin-bottom: 12px; }
+  .m-toc span { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .m-toc b { font-size: 15px; font-weight: 700; margin-left: 8px; color: var(--foreground); }
+  .m-toc svg { color: var(--muted); }
+  .m-toc-list { border-radius: 18px; background: var(--surface); padding: 8px; margin: -4px 0 12px; }
+  .m-toc-list h3 { padding: 0 10px; margin: 10px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .m-toc-list h3:first-child { margin-top: 4px; }
+  .m-toc-list .toc-a { height: 40px; }
+  .m-toc-list .toc-a[aria-current="page"] { background: var(--background); box-shadow: none; }
+  .m-article { border-radius: 20px; background: var(--surface); padding: 20px; }
+  .m-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  .m-head-row h2 { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+
+  .notes { width: 1440px; margin: 24px auto 0; padding: 16px 20px; border-radius: 14px; background: var(--surface); color: var(--muted); font-size: 13px; line-height: 1.8; }
+  .notes b { color: var(--foreground); }
+  .phone-notes { flex: 1; min-width: 0; padding: 16px 20px; border-radius: 18px; background: var(--surface); color: var(--muted); font-size: 13px; line-height: 1.8; align-self: stretch; }
+  .phone-notes h3 { font-size: 15px; font-weight: 800; color: var(--foreground); margin-bottom: 6px; }
+  .phone-notes b { color: var(--foreground); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- 기존 아이콘 (apps/backoffice/public/icons) -->
+  <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
+  <symbol id="home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v12h14V9"/><path d="M10 21v-6h4v6"/></symbol>
+  <symbol id="handshake" viewBox="0 0 24 24"><path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.9-3.9a3 3 0 0 0-4.2 0l-.9.9a1 1 0 1 1-3-3l2.8-2.8a5.8 5.8 0 0 1 7 .9l.2.2a2 2 0 0 0 1.4.6H21"/><path d="m21 3 1 11h-2M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3M3 4h8"/></symbol>
+  <symbol id="file-text" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></symbol>
+  <symbol id="megaphone" viewBox="0 0 24 24"><path d="M3 10v4a1 1 0 0 0 1 1h3l6 4V5L7 9H4a1 1 0 0 0-1 1Z"/><path d="M17 9a4 4 0 0 1 0 6M7 15l1.5 5h2.5l-1-5"/></symbol>
+  <symbol id="wallet" viewBox="0 0 24 24"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+  <symbol id="user-cog" viewBox="0 0 24 24"><circle cx="10" cy="7" r="4"/><path d="M10.3 15H7a4 4 0 0 0-4 4v2"/><circle cx="18" cy="18" r="3"/><path d="m21.7 19.4-.9-.3M15.2 16.9l-.9-.3M16.6 20.7l.3-.9M19.1 15.2l.3-.9M19.6 20.7l-.4-1M16.8 15.3l-.4-1M14.3 19.6l1-.4M20.7 16.8l1-.4"/></symbol>
+  <symbol id="chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="chevron-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="chevrons-up-down" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></symbol>
+  <symbol id="logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></symbol>
+  <!-- 새 아이콘 (추가할 파일): help-circle.svg, book-open.svg -->
+  <symbol id="help-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.85.85c0 1.65-2.45 2.2-2.45 3.6"/><path d="M12 17h.01"/></symbol>
+  <symbol id="book-open" viewBox="0 0 24 24"><path d="M2 5h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 5h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></symbol>
+</svg>
+
+<div class="viewer" role="group" aria-label="시안 보기">
+  화면 모드
+  <fieldset class="seg" aria-label="화면 모드">
+    <button type="button" data-theme-btn="light" aria-pressed="true">라이트</button>
+    <button type="button" data-theme-btn="dark" aria-pressed="false">다크</button>
+  </fieldset>
+</div>
+
+<!-- ========================================================================================= -->
+<!-- (a) 계약 화면 + 도움말 패널 -->
+<!-- ========================================================================================= -->
+<div class="desktop-part">
+<p class="caption"><b>(a) 데스크톱 1440 × 900 · 계약 목록에 도움말 패널이 열린 모습.</b> 제목 옆 (?)를 누르면 오른쪽에 380px 패널이 붙고 본문 폭이 줄어든다(가리지 않음). 1280 미만에서는 같은 패널이 본문 위에 뜬다(명세 3절). 설명 문구는 자리 표시용.</p>
+<div class="shell">
+  <header class="top">
+    <div class="brand-wrap">
+      <a class="brand" href="#">굿플레이스</a>
+      <button class="hbtn" type="button" aria-label="서비스 바꾸기"><svg class="i s16" aria-hidden="true"><use href="#chevrons-up-down"/></svg></button>
+    </div>
+    <div class="who">
+      <button class="hbtn" type="button" aria-label="알림"><svg class="i s18" aria-hidden="true"><use href="#bell"/></svg></button>
+      <button class="hbtn" type="button" aria-label="화면 모드"><svg class="i s18" aria-hidden="true"><use href="#monitor"/></svg></button>
+      <button class="name-btn" type="button">굿플레이스 관리자<svg class="i s14" aria-hidden="true"><use href="#chevron-down"/></svg></button>
+      <button class="btn sm sub" type="button"><svg class="i s14" aria-hidden="true"><use href="#logout"/></svg>로그아웃</button>
+    </div>
+  </header>
+
+  <div class="frame">
+    <aside class="side">
+      <nav aria-label="메인 메뉴">
+        <ul>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#calendar"/></svg>일정</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#home"/></svg>매물</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#handshake"/></svg>미팅</a></li>
+          <li><a class="nav-a" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#file-text"/></svg>계약</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#users"/></svg>고객</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#megaphone"/></svg>광고</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#wallet"/></svg>수입</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#user-cog"/></svg>계정</a></li>
+        </ul>
+        <!-- 사이드 메뉴 아래쪽 입구: 메뉴와 같은 줄 모양, 맨 아래로 밀어 둔다 -->
+        <ul class="guide-entry">
+          <li><a class="nav-a" href="#guide"><svg class="i" aria-hidden="true"><use href="#book-open"/></svg>사용 설명서</a></li>
+        </ul>
+      </nav>
+    </aside>
+
+    <main>
+      <div class="head">
+        <div class="title-line">
+          <h2>계약<em class="num">166건</em></h2>
+          <button class="help-btn" type="button" aria-label="계약 화면 도움말" aria-expanded="true" aria-controls="help-panel"><svg class="i" aria-hidden="true"><use href="#help-circle"/></svg></button>
+        </div>
+      </div>
+
+      <div class="bar">
+        <form class="search" onsubmit="return false">
+          <span class="fake-select">케이스 번호<svg class="i s16" aria-hidden="true"><use href="#chevron-down"/></svg></span>
+          <svg class="i s16" aria-hidden="true"><use href="#search"/></svg>
+          <input aria-label="계약 검색" placeholder="검색어" />
+          <button class="dark-btn" type="button">검색</button>
+        </form>
+        <fieldset class="chips" aria-label="상태" style="border:0;margin:0;padding:0">
+          <button class="chip" type="button" aria-pressed="true">전체<em class="num">166</em></button>
+          <button class="chip" type="button" aria-pressed="false">계약예정<em class="num">24</em></button>
+          <button class="chip" type="button" aria-pressed="false">계약완료<em class="num">131</em></button>
+          <button class="chip" type="button" aria-pressed="false">계약취소<em class="num">11</em></button>
+        </fieldset>
+      </div>
+
+      <div class="warn-bar">
+        <p><strong>2건 계약 처리 필요</strong><span>잔금일이 지났는데 아직 계약예정인 계약이에요.</span></p>
+        <button class="text-btn" type="button">이것만 보기</button>
+      </div>
+
+      <div class="table-card">
+        <table>
+          <thead><tr><th>케이스 번호</th><th>계약일</th><th>임차인</th><th>대상 매물</th><th class="r">수수료</th><th class="r">잔금</th><th>잔금일</th><th>상태</th></tr></thead>
+          <tbody>
+            <tr class="needs"><td class="code mono">RDRT7HQB</td><td class="num">2026.10.02</td><td class="name">김민지</td><td class="listing">성수동 2층 카페 자리</td><td class="r money num">120만원</td><td class="r num">1,800만원</td><td class="num">2026.11.20</td><td><span class="badge t-active">계약예정</span> <span class="badge t-idle">처리 필요</span></td></tr>
+            <tr class="needs"><td class="code mono">M4KX2QPA</td><td class="num">2026.10.11</td><td class="name">오세훈</td><td class="listing">합정역 1층 코너 상가</td><td class="r money num">260만원</td><td class="r num">3,000만원</td><td class="num">2026.11.25</td><td><span class="badge t-active">계약예정</span> <span class="badge t-idle">처리 필요</span></td></tr>
+            <tr><td class="code mono">K2P9XW4M</td><td class="num">2026.11.18</td><td class="name">박서준</td><td class="listing">망원동 1층 상가</td><td class="r money num">210만원</td><td class="r num">2,400만원</td><td class="num">2026.12.15</td><td><span class="badge t-active">계약예정</span></td></tr>
+            <tr><td class="code mono">QJ8N3T6L</td><td class="num">2026.11.05</td><td class="name">이하늘</td><td class="listing">연남동 사무실 3층</td><td class="r money num">95만원</td><td class="r num">0원</td><td class="num">2026.11.28</td><td><span class="badge t-done">계약완료</span></td></tr>
+            <tr><td class="code mono">W7BZ5D1C</td><td class="num">2026.11.01</td><td class="name">정유나</td><td class="listing">서교동 지하 1층 연습실</td><td class="r money num">80만원</td><td class="r num">0원</td><td class="num">2026.11.10</td><td><span class="badge t-done">계약완료</span></td></tr>
+            <tr><td class="code mono">H3VQ8R2N</td><td class="num">2026.10.27</td><td class="name">최도윤</td><td class="listing">상수동 2층 공방</td><td class="r money num">70만원</td><td class="r num">0원</td><td class="num">2026.11.03</td><td><span class="badge t-negative">계약취소</span></td></tr>
+            <tr><td class="code mono">T9LM4K7S</td><td class="num">2026.10.20</td><td class="name">한지우</td><td class="listing">성수동 1층 쇼룸</td><td class="r money num">340만원</td><td class="r num">0원</td><td class="num">2026.10.31</td><td><span class="badge t-done">계약완료</span></td></tr>
+            <tr><td class="code mono">B6PN2X9E</td><td class="num">2026.10.14</td><td class="name">윤채원</td><td class="listing">망원동 2층 사무실</td><td class="r money num">110만원</td><td class="r num">0원</td><td class="num">2026.10.25</td><td><span class="badge t-done">계약완료</span></td></tr>
+            <tr><td class="code mono">C1DJ7F3U</td><td class="num">2026.10.08</td><td class="name">서민호</td><td class="listing">연희동 1층 카페</td><td class="r money num">180만원</td><td class="r num">0원</td><td class="num">2026.10.20</td><td><span class="badge t-done">계약완료</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+
+    <!-- 도움말 패널: 비모달 보조 영역. 본문 옆 열로 붙는다(1280 이상) -->
+    <div class="help-col">
+      <aside class="help" id="help-panel" aria-labelledby="help-title">
+        <div class="help-head">
+          <h2 id="help-title" tabindex="-1">계약 도움말</h2>
+          <button class="icon-btn" type="button" aria-label="도움말 닫기"><svg class="i" aria-hidden="true"><use href="#x"/></svg></button>
+        </div>
+        <div class="help-body md">
+          <p class="lead">미팅에서 이어진 계약을 모아 보고, 잔금일과 상태를 챙기는 화면입니다.</p>
+
+          <h2>계약 만들기</h2>
+          <div class="callout note"><b>참고</b>계약은 이 화면에서 바로 만들지 않아요. 미팅 상세에서 시작합니다.</div>
+          <ol>
+            <li>메뉴에서 <code>미팅</code>을 눌러 계약할 미팅을 엽니다.</li>
+            <li>계약할 매물 줄의 <code>계약 진행</code>을 누릅니다.</li>
+            <li>계약일, 수수료, 잔금일을 적고 <code>저장</code>을 누릅니다.</li>
+          </ol>
+
+          <h2>처리 필요 표시</h2>
+          <p>잔금일이 지났는데 아직 <code>계약예정</code>인 계약에는 <code>처리 필요</code>가 붙고 목록 맨 위에 모입니다.</p>
+          <ul>
+            <li>잔금을 받았으면 상세에서 <strong>계약완료</strong>로 바꿉니다.</li>
+            <li>잔금일이 미뤄졌으면 잔금일을 고칩니다.</li>
+          </ul>
+          <div class="callout warn"><b>주의</b>계약을 취소하면 대상 매물이 다시 <code>계약가능</code>으로 돌아갑니다. 취소 사유는 기록에 남습니다.</div>
+
+          <h2>계약 찾기</h2>
+          <p>검색 칸 왼쪽에서 케이스 번호, 임차인, 대상 매물, 임대인 중 하나를 고른 뒤 검색합니다. 상태 칩으로 좁혀 볼 수 있어요.</p>
+
+          <h2>상태 뜻</h2>
+          <div class="tbl"><table>
+            <thead><tr><th>상태</th><th>뜻</th></tr></thead>
+            <tbody>
+              <tr><td>계약예정</td><td>계약서를 썼고 잔금을 기다리는 중</td></tr>
+              <tr><td>계약완료</td><td>잔금까지 받아 끝난 계약</td></tr>
+              <tr><td>계약취소</td><td>계약이 깨져 더 진행하지 않음</td></tr>
+            </tbody>
+          </table></div>
+        </div>
+        <div class="help-foot">
+          <a class="more-link" href="#guide">전체 설명서 보기<svg class="i s16" aria-hidden="true"><use href="#chevron-right"/></svg></a>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+
+<!-- 상태 카드 -->
+<div class="states">
+  <div>
+    <h3>도움말 버튼 (제목 옆)</h3>
+    <div class="state-card">
+      <div class="state-row"><b>기본</b><div class="stage"><h2>계약</h2><span class="help-btn"><svg class="i" aria-hidden="true"><use href="#help-circle"/></svg></span></div><p>회색 바탕 위 32px 아이콘 버튼, 아이콘 20px <code>muted/70</code>. 제목보다 눈에 덜 띄게.</p></div>
+      <div class="state-row"><b>호버</b><div class="stage"><h2>계약</h2><span class="help-btn f-hover"><svg class="i" aria-hidden="true"><use href="#help-circle"/></svg></span></div><p>흰 바탕 + 진한 아이콘. <code>cursor-pointer</code>. 툴팁 대신 <code>title</code> 없이 <code>aria-label="계약 화면 도움말"</code>.</p></div>
+      <div class="state-row"><b>열림</b><div class="stage"><h2>계약</h2><span class="help-btn" style="background:var(--surface);color:var(--brand);box-shadow:var(--shadow-xs)"><svg class="i" aria-hidden="true"><use href="#help-circle"/></svg></span></div><p><code>aria-expanded="true"</code>: 흰 바탕 + brand 아이콘 + <code>shadow-xs</code>. 다시 누르면 닫힌다(토글).</p></div>
+      <div class="state-row"><b>포커스</b><div class="stage"><h2>계약</h2><span class="help-btn f-focus"><svg class="i" aria-hidden="true"><use href="#help-circle"/></svg></span></div><p>공통 FOCUS 링. 패널을 닫으면 포커스가 이 버튼으로 돌아온다.</p></div>
+    </div>
+  </div>
+  <div>
+    <h3>패널 상태</h3>
+    <div class="state-card">
+      <div class="state-row"><b>설명 없음</b><div class="stage" style="background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)"><span class="mini-empty">이 화면 설명은 준비 중입니다.</span></div><p>그 화면의 설명 파일이 없으면 <b>버튼을 아예 숨긴다</b>(권장). 숨기지 않기로 하면 이 한 줄 + 아래 '전체 설명서 보기'만 보인다.</p></div>
+      <div class="state-row"><b>로딩·오류</b><div class="stage"><span class="mini-empty">없음</span></div><p>설명 본문은 앱에 함께 묶어 내보내므로(빌드 때 포함) 불러오기·오류 상태가 없다. 서버에서 받기로 바뀌면 <code>Notice</code>·<code>ErrorNotice</code>를 패널 안에 쓴다.</p></div>
+      <div class="state-row"><b>다른 메뉴로</b><div class="stage"><span class="mini-empty">열린 채 내용만 바뀜</span></div><p>데스크톱: 패널은 열린 채 새 메뉴 설명으로 바뀌고 맨 위로 스크롤. 같은 메뉴 안(목록→상세→수정)은 그대로. 설명서 페이지로 가면 닫힌다.</p></div>
+      <div class="state-row"><b>본문 안 링크</b><div class="stage"><span class="mini-empty">본문만 이동</span></div><p>설명 속 '미팅 화면' 같은 앱 안 링크는 본문을 옮기고 패널은 그 메뉴 설명으로 따라간다. 모바일 시트는 닫고 이동.</p></div>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================================= -->
+<!-- (b) 전체 설명서 페이지 -->
+<!-- ========================================================================================= -->
+<p class="caption" id="guide"><b>(b) 데스크톱 1440 × 900 · 전체 설명서 /goodplace/guide/contracts.</b> 사이드 메뉴의 '사용 설명서'가 흰 알약. 본문 영역 안에 왼쪽 목차(216px)와 글(최대 720px). 고른 항목 아래에 그 글의 소제목이 펼쳐진다.</p>
+<div class="shell">
+  <header class="top">
+    <div class="brand-wrap">
+      <a class="brand" href="#">굿플레이스</a>
+      <button class="hbtn" type="button" aria-label="서비스 바꾸기"><svg class="i s16" aria-hidden="true"><use href="#chevrons-up-down"/></svg></button>
+    </div>
+    <div class="who">
+      <button class="hbtn" type="button" aria-label="알림"><svg class="i s18" aria-hidden="true"><use href="#bell"/></svg></button>
+      <button class="hbtn" type="button" aria-label="화면 모드"><svg class="i s18" aria-hidden="true"><use href="#monitor"/></svg></button>
+      <button class="name-btn" type="button">굿플레이스 관리자<svg class="i s14" aria-hidden="true"><use href="#chevron-down"/></svg></button>
+      <button class="btn sm sub" type="button"><svg class="i s14" aria-hidden="true"><use href="#logout"/></svg>로그아웃</button>
+    </div>
+  </header>
+  <div class="frame">
+    <aside class="side">
+      <nav aria-label="메인 메뉴">
+        <ul>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#calendar"/></svg>일정</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#home"/></svg>매물</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#handshake"/></svg>미팅</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#file-text"/></svg>계약</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#users"/></svg>고객</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#megaphone"/></svg>광고</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#wallet"/></svg>수입</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#user-cog"/></svg>계정</a></li>
+        </ul>
+        <ul class="guide-entry">
+          <li><a class="nav-a" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#book-open"/></svg>사용 설명서</a></li>
+        </ul>
+      </nav>
+    </aside>
+    <main>
+      <div class="guide">
+        <nav class="toc" aria-label="설명서 목차">
+          <h3>시작하기</h3>
+          <ul>
+            <li><a class="toc-a" href="#">처음 쓰는 분께</a></li>
+            <li><a class="toc-a" href="#">화면 둘러보기</a></li>
+          </ul>
+          <h3>메뉴별 사용법</h3>
+          <ul>
+            <li><a class="toc-a" href="#">일정</a></li>
+            <li><a class="toc-a" href="#">매물</a></li>
+            <li><a class="toc-a" href="#">미팅</a></li>
+            <li>
+              <a class="toc-a" href="#" aria-current="page">계약</a>
+              <div class="toc-sub">
+                <a href="#" aria-current="location">계약 만들기</a>
+                <a href="#">처리 필요 표시</a>
+                <a href="#">계약 찾기</a>
+                <a href="#">상태 뜻</a>
+              </div>
+            </li>
+            <li><a class="toc-a" href="#">고객</a></li>
+            <li><a class="toc-a" href="#">광고</a></li>
+            <li><a class="toc-a" href="#">수입</a></li>
+            <li><a class="toc-a" href="#">계정</a></li>
+          </ul>
+          <h3>도움</h3>
+          <ul>
+            <li><a class="toc-a" href="#">자주 묻는 질문</a></li>
+          </ul>
+        </nav>
+
+        <article class="article">
+          <div class="head">
+            <h2>계약</h2>
+            <a class="btn sm sub" href="#">계약 화면 열기<svg class="i s14" aria-hidden="true"><use href="#chevron-right"/></svg></a>
+          </div>
+          <div class="article-card md page">
+            <p class="lead">미팅에서 이어진 계약을 모아 보고, 잔금일과 상태를 챙기는 화면입니다.</p>
+
+            <h2>계약 만들기</h2>
+            <div class="callout note"><b>참고</b>계약은 계약 화면에서 바로 만들지 않아요. 미팅 상세에서 시작합니다.</div>
+            <ol>
+              <li>메뉴에서 <code>미팅</code>을 눌러 계약할 미팅을 엽니다.</li>
+              <li>계약할 매물 줄의 <code>계약 진행</code>을 누릅니다.</li>
+              <li>계약일, 수수료, 잔금일을 적고 <code>저장</code>을 누릅니다. 저장하면 이 계약이 <a href="#">계약 목록</a> 맨 위에 보입니다.</li>
+            </ol>
+
+            <h2>처리 필요 표시</h2>
+            <p>잔금일이 지났는데 아직 <code>계약예정</code>인 계약에는 <code>처리 필요</code>가 붙고 목록 맨 위에 모입니다. 표 위 노란 줄의 <code>이것만 보기</code>를 누르면 그 계약만 남습니다.</p>
+            <ul>
+              <li>잔금을 받았으면 상세에서 <strong>계약완료</strong>로 바꿉니다.</li>
+              <li>잔금일이 미뤄졌으면 잔금일을 고칩니다.</li>
+            </ul>
+            <div class="callout warn"><b>주의</b>계약을 취소하면 대상 매물이 다시 <code>계약가능</code>으로 돌아갑니다. 취소 사유는 기록에 남습니다.</div>
+          </div>
+          <nav class="pager" aria-label="앞뒤 설명">
+            <a href="#"><span><svg class="i s14" aria-hidden="true"><use href="#chevron-left"/></svg>이전</span><b>미팅</b></a>
+            <a class="next" href="#"><span>다음<svg class="i s14" aria-hidden="true"><use href="#chevron-right"/></svg></span><b>고객</b></a>
+          </nav>
+        </article>
+      </div>
+    </main>
+  </div>
+</div>
+</div>
+
+<!-- ========================================================================================= -->
+<!-- (c) 모바일 375 -->
+<!-- ========================================================================================= -->
+<div class="mobile-part">
+<p class="caption"><b>(c) 모바일 375.</b> 좌우 16px, 가로 스크롤 없음. 메뉴는 오른쪽 서랍, 도움말은 아래에서 올라오는 시트(모달)로 구분한다.</p>
+<div class="mobiles">
+  <!-- c1 계약 목록: 제목 옆 도움말 버튼 -->
+  <div class="phone-wrap">
+    <p class="caption">c1 · 계약 목록, 제목 옆 도움말 버튼(36px)</p>
+    <div class="phone">
+      <div class="m-top">
+        <a class="brand" href="#">굿플레이스</a>
+        <div class="right">
+          <button class="m-icon" type="button" aria-label="알림"><svg class="i s22" aria-hidden="true"><use href="#bell"/></svg></button>
+          <button class="m-icon" type="button" aria-label="메뉴 열기" aria-expanded="false"><svg class="i s22" aria-hidden="true"><use href="#menu"/></svg></button>
+        </div>
+      </div>
+      <div class="m-main">
+        <div class="head">
+          <div class="title-line">
+            <h2>계약<em class="num">166건</em></h2>
+            <button class="help-btn" type="button" aria-label="계약 화면 도움말" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#help-circle"/></svg></button>
+          </div>
+        </div>
+        <div class="bar">
+          <form class="search" onsubmit="return false">
+            <span class="fake-select">케이스 번호<svg class="i s16" aria-hidden="true"><use href="#chevron-down"/></svg></span>
+            <input aria-label="계약 검색" placeholder="검색어" />
+            <button class="dark-btn" type="button">검색</button>
+          </form>
+          <div class="chips">
+            <span class="chip" aria-pressed="true">전체<em>166</em></span>
+            <span class="chip">계약예정<em>24</em></span>
+            <span class="chip">계약완료<em>131</em></span>
+          </div>
+        </div>
+        <div class="m-card needs"><div class="l1"><span class="mono">RDRT7HQB</span><span><span class="badge t-active">계약예정</span> <span class="badge t-idle">처리 필요</span></span></div><div class="l2">성수동 2층 카페 자리</div><div class="l3">김민지 · 잔금일 2026.11.20</div></div>
+        <div class="m-card"><div class="l1"><span class="mono">K2P9XW4M</span><span class="badge t-active">계약예정</span></div><div class="l2">망원동 1층 상가</div><div class="l3">박서준 · 잔금일 2026.12.15</div></div>
+        <div class="m-card"><div class="l1"><span class="mono">QJ8N3T6L</span><span class="badge t-done">계약완료</span></div><div class="l2">연남동 사무실 3층</div><div class="l3">이하늘 · 잔금일 2026.11.28</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- c2 도움말 시트 -->
+  <div class="phone-wrap">
+    <p class="caption">c2 · 도움말 시트(높이 88%, 뒤 막, 모달)</p>
+    <div class="phone">
+      <div class="m-top">
+        <a class="brand" href="#">굿플레이스</a>
+        <div class="right">
+          <button class="m-icon" type="button" aria-label="알림"><svg class="i s22" aria-hidden="true"><use href="#bell"/></svg></button>
+          <button class="m-icon" type="button" aria-label="메뉴 열기"><svg class="i s22" aria-hidden="true"><use href="#menu"/></svg></button>
+        </div>
+      </div>
+      <div class="m-main">
+        <div class="head"><div class="title-line"><h2>계약<em class="num">166건</em></h2><span class="help-btn" style="background:var(--surface);color:var(--brand)"><svg class="i" aria-hidden="true"><use href="#help-circle"/></svg></span></div></div>
+      </div>
+      <div class="scrim" aria-hidden="true"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="m-help-title">
+        <div class="help-head">
+          <h2 id="m-help-title" tabindex="-1">계약 도움말</h2>
+          <button class="icon-btn" type="button" aria-label="도움말 닫기"><svg class="i s22" aria-hidden="true"><use href="#x"/></svg></button>
+        </div>
+        <div class="help-body md">
+          <p class="lead">미팅에서 이어진 계약을 모아 보고, 잔금일과 상태를 챙기는 화면입니다.</p>
+          <h2>계약 만들기</h2>
+          <div class="callout note"><b>참고</b>계약은 이 화면에서 바로 만들지 않아요. 미팅 상세에서 시작합니다.</div>
+          <ol>
+            <li>메뉴에서 <code>미팅</code>을 눌러 계약할 미팅을 엽니다.</li>
+            <li>계약할 매물 줄의 <code>계약 진행</code>을 누릅니다.</li>
+            <li>계약일, 수수료, 잔금일을 적고 <code>저장</code>을 누릅니다.</li>
+          </ol>
+          <h2>처리 필요 표시</h2>
+          <p>잔금일이 지났는데 아직 <code>계약예정</code>인 계약에는 <code>처리 필요</code>가 붙습니다.</p>
+          <div class="callout warn"><b>주의</b>계약을 취소하면 대상 매물이 다시 <code>계약가능</code>으로 돌아갑니다.</div>
+        </div>
+        <div class="help-foot">
+          <a class="more-link" href="#">전체 설명서 보기<svg class="i s16" aria-hidden="true"><use href="#chevron-right"/></svg></a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- c3 설명서 페이지 -->
+  <div class="phone-wrap">
+    <p class="caption">c3 · 전체 설명서, 목차는 위 접히는 칸</p>
+    <div class="phone">
+      <div class="m-top">
+        <a class="brand" href="#">굿플레이스</a>
+        <div class="right">
+          <button class="m-icon" type="button" aria-label="알림"><svg class="i s22" aria-hidden="true"><use href="#bell"/></svg></button>
+          <button class="m-icon" type="button" aria-label="메뉴 열기"><svg class="i s22" aria-hidden="true"><use href="#menu"/></svg></button>
+        </div>
+      </div>
+      <div class="m-main">
+        <button class="m-toc" type="button" aria-expanded="false" aria-controls="m-toc-list"><span>목차<b>계약</b></span><svg class="i" aria-hidden="true"><use href="#chevron-down"/></svg></button>
+        <div class="m-head-row">
+          <h2>계약</h2>
+          <a class="btn sm sub" href="#">계약 화면 열기<svg class="i s14" aria-hidden="true"><use href="#chevron-right"/></svg></a>
+        </div>
+        <div class="m-article md page">
+          <p class="lead">미팅에서 이어진 계약을 모아 보고, 잔금일과 상태를 챙기는 화면입니다.</p>
+          <h2>계약 만들기</h2>
+          <ol>
+            <li>메뉴에서 <code>미팅</code>을 눌러 계약할 미팅을 엽니다.</li>
+            <li>계약할 매물 줄의 <code>계약 진행</code>을 누릅니다.</li>
+            <li>계약일, 수수료, 잔금일을 적고 <code>저장</code>을 누릅니다.</li>
+          </ol>
+          <h2>처리 필요 표시</h2>
+          <p>잔금일이 지났는데 아직 <code>계약예정</code>인 계약에는 <code>처리 필요</code>가 붙고 목록 맨 위에 모입니다.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- c4 목차 펼침 -->
+  <div class="phone-wrap">
+    <p class="caption">c4 · 목차 펼침(제자리에서 아래로, 덮지 않음)</p>
+    <div class="phone">
+      <div class="m-top">
+        <a class="brand" href="#">굿플레이스</a>
+        <div class="right">
+          <button class="m-icon" type="button" aria-label="알림"><svg class="i s22" aria-hidden="true"><use href="#bell"/></svg></button>
+          <button class="m-icon" type="button" aria-label="메뉴 열기"><svg class="i s22" aria-hidden="true"><use href="#menu"/></svg></button>
+        </div>
+      </div>
+      <div class="m-main">
+        <button class="m-toc" type="button" aria-expanded="true" aria-controls="m-toc-list"><span>목차<b>계약</b></span><svg class="i" aria-hidden="true" style="transform:rotate(180deg)"><use href="#chevron-down"/></svg></button>
+        <nav class="m-toc-list" id="m-toc-list" aria-label="설명서 목차">
+          <h3>시작하기</h3>
+          <ul><li><a class="toc-a" href="#">처음 쓰는 분께</a></li><li><a class="toc-a" href="#">화면 둘러보기</a></li></ul>
+          <h3>메뉴별 사용법</h3>
+          <ul>
+            <li><a class="toc-a" href="#">일정</a></li><li><a class="toc-a" href="#">매물</a></li><li><a class="toc-a" href="#">미팅</a></li>
+            <li><a class="toc-a" href="#" aria-current="page">계약</a></li>
+            <li><a class="toc-a" href="#">고객</a></li><li><a class="toc-a" href="#">광고</a></li><li><a class="toc-a" href="#">수입</a></li><li><a class="toc-a" href="#">계정</a></li>
+          </ul>
+          <h3>도움</h3>
+          <ul><li><a class="toc-a" href="#">자주 묻는 질문</a></li></ul>
+        </nav>
+      </div>
+    </div>
+  </div>
+
+  <!-- c5 메뉴 서랍 -->
+  <div class="phone-wrap">
+    <p class="caption">c5 · 메뉴 서랍, 메뉴 목록 아래 '사용 설명서'</p>
+    <div class="phone">
+      <div class="m-top">
+        <a class="brand" href="#">굿플레이스</a>
+        <div class="right">
+          <button class="m-icon" type="button" aria-label="알림"><svg class="i s22" aria-hidden="true"><use href="#bell"/></svg></button>
+          <button class="m-icon" type="button" aria-label="메뉴 열기" aria-expanded="true"><svg class="i s22" aria-hidden="true"><use href="#menu"/></svg></button>
+        </div>
+      </div>
+      <div class="m-main"><div class="head"><h2>계약<em class="num">166건</em></h2></div></div>
+      <div class="scrim" aria-hidden="true"></div>
+      <aside class="drawer">
+        <div class="d-head">
+          <span class="brand">굿플레이스</span>
+          <button class="m-icon" type="button" aria-label="메뉴 닫기"><svg class="i s22" aria-hidden="true"><use href="#x"/></svg></button>
+        </div>
+        <nav aria-label="메인 메뉴">
+          <ul>
+            <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#calendar"/></svg>일정</a></li>
+            <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#home"/></svg>매물</a></li>
+            <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#handshake"/></svg>미팅</a></li>
+            <li><a class="nav-a" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#file-text"/></svg>계약</a></li>
+            <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#users"/></svg>고객</a></li>
+            <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#megaphone"/></svg>광고</a></li>
+            <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#wallet"/></svg>수입</a></li>
+            <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#user-cog"/></svg>계정</a></li>
+          </ul>
+          <ul class="guide-entry">
+            <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#book-open"/></svg>사용 설명서</a></li>
+          </ul>
+        </nav>
+        <div class="d-foot">
+          <div class="r1"><span>굿플레이스 관리자</span><button class="btn sm sub" type="button"><svg class="i s14" aria-hidden="true"><use href="#logout"/></svg>로그아웃</button></div>
+          <div class="tseg"><span><svg class="i s14" aria-hidden="true"><use href="#sun"/></svg>라이트</span><span><svg class="i s14" aria-hidden="true"><use href="#moon"/></svg>다크</span><span class="on"><svg class="i s14" aria-hidden="true"><use href="#monitor"/></svg>시스템</span></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="phone-notes">
+    <h3>모바일 규칙</h3>
+    <b>도움말 시트</b>: 아래에서 올라오는 모달(<code>dialog.showModal()</code>). 높이 <code>88dvh</code>, 위 모서리 20, 뒤 막 누르기·Esc·닫기(X 40px)로 닫힘. 본문 스크롤 잠금, 시트 안만 스크롤.<br />
+    <b>왜 시트인가</b>: 오른쪽 서랍은 메뉴 자리라 같은 방향에서 나오면 헷갈린다. 375 폭에서는 옆에 붙여 볼 수 없으니 모달로 두고, 닫으면 바로 그 자리로 돌아오게 한다.<br />
+    <b>설명서 목차</b>: 글 위 접히는 칸(48px). 펼치면 제자리 아래로 목록이 열리고(덮지 않음), 항목을 누르면 접히며 그 글로 이동. 소제목 목록은 모바일에서 보이지 않는다.<br />
+    <b>서랍 입구</b>: 메뉴 목록 아래 12px 띄워 같은 줄 모양(48px). 계정 카드 위.
+  </div>
+</div>
+</div>
+
+<script>
+  // 시안 보기 전용: 화면 모드 전환과 캡처용 해시(#dark, #light, #desktop, #mobile, #capture)
+  const root = document.documentElement;
+  function setTheme(theme) {
+    root.dataset.theme = theme;
+    document.querySelectorAll('[data-theme-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeBtn === theme)));
+  }
+  document.querySelectorAll('[data-theme-btn]').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.themeBtn)));
+  const tokens = location.hash.replace('#', '').split(/[,&+]/);
+  setTheme(tokens.includes('dark') ? 'dark' : 'light');
+  if (tokens.includes('desktop')) document.body.classList.add('only-desktop');
+  if (tokens.includes('mobile')) document.body.classList.add('only-mobile');
+  if (tokens.includes('capture')) document.body.classList.add('capture');
+</script>
+</body>
+</html>
