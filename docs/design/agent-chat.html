@@ -1,0 +1,1204 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>백오피스 시안 - 에이전트 대화와 후속 평가</title>
+<style>
+  /* apps/backoffice/src/app/globals.css 토큰과 같은 값.
+     보기: 주소 끝 #dark / #light. 나눠 보기 #a(대화) #b(상태) #c(후속 평가) #d(모바일). 캡처용 #capture. 예: #dark,a,capture */
+  :root {
+    color-scheme: light;
+    --background: #f4f6f9; --surface: #ffffff; --foreground: #1d2433; --muted: #667085; --line: #d9dee6;
+    --brand: #094ea3; --brand-hover: #0b5cc0; --brand-strong: #073b7b; --brand-soft: #e6eef8;
+    --error: #b42318; --error-soft: #fef3f2; --success: #067647; --success-soft: #ecfdf3;
+    --warning: #b54708; --warning-soft: #fffaeb; --on-accent: #ffffff;
+    --backdrop: rgb(0 0 0 / 0.4);
+    --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.06);
+    --shadow-sm: 0 2px 6px rgba(16, 24, 40, 0.1);
+    --shadow-lift: 0 4px 16px rgba(16, 24, 40, 0.06);
+    --shadow-pop: 0 12px 40px rgba(16, 24, 40, 0.16);
+    --shadow-fill: 0 1px 2px rgba(16, 24, 40, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+    --shadow-fill-hover: 0 4px 12px rgba(9, 78, 163, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+    --shadow-danger-hover: 0 4px 12px rgba(180, 35, 24, 0.28);
+    --canvas: #dde1e7;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --background: #1d2025; --surface: #22252b; --foreground: #e4e6ea; --muted: #8d929b; --line: #30343b;
+    --brand: #8eb2ea; --brand-hover: #a8c4f0; --brand-strong: #c3d7f6; --brand-soft: #28303c;
+    --error: #e0857c; --error-soft: #3a2a29; --success: #7fc79a; --success-soft: #22332a;
+    --warning: #e3b06a; --warning-soft: #3a3124; --on-accent: #1a1d21;
+    --backdrop: rgb(0 0 0 / 0.5);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --shadow-sm: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 2px 6px rgba(0, 0, 0, 0.4);
+    --shadow-lift: 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 16px 48px rgba(0, 0, 0, 0.6);
+    --shadow-fill: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    --shadow-fill-hover: 0 4px 12px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    --shadow-danger-hover: 0 4px 12px rgba(0, 0, 0, 0.45);
+    --canvas: #121418;
+  }
+  :root {
+    --faint: color-mix(in srgb, var(--muted) 70%, transparent);
+    --line-60: color-mix(in srgb, var(--line) 60%, transparent);
+    --line-40: color-mix(in srgb, var(--line) 40%, transparent);
+    --surface-60: color-mix(in srgb, var(--surface) 60%, transparent);
+    --bg-60: color-mix(in srgb, var(--background) 60%, transparent);
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 72px 0 64px; background: var(--canvas); color: var(--foreground);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+    font-size: 14px; line-height: 1.5; }
+  h1, h2, h3, h4, p, dl, dd { margin: 0; }
+  ul, ol { list-style: none; margin: 0; padding: 0; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  a { color: inherit; text-decoration: none; }
+  a, button, select, summary, [role="button"] { cursor: pointer; }
+  button:disabled { cursor: default; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 0; }
+  .num { font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  svg.s18 { width: 18px; height: 18px; } svg.s16 { width: 16px; height: 16px; } svg.s14 { width: 14px; height: 14px; } svg.s22 { width: 22px; height: 22px; } svg.s12 { width: 12px; height: 12px; }
+  .faint { color: var(--faint); }
+
+  .caption { width: 1440px; margin: 0 auto 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .caption b { color: var(--foreground); }
+  .section-title { width: 1440px; margin: 56px auto 14px; font-size: 20px; font-weight: 800; color: var(--foreground); }
+
+  /* 시안 보기 전환(시안 전용) */
+  .viewer { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 100; display: flex; gap: 12px; align-items: center;
+    padding: 6px 6px 6px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-pop); font-size: 13px; font-weight: 600; color: var(--muted); }
+  .seg { display: inline-flex; padding: 4px; border-radius: 14px; background: var(--line); }
+  .seg button { border-radius: 10px; padding: 6px 14px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .seg button:hover { background: var(--surface-60); color: var(--foreground); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-xs); }
+  body.capture { padding-top: 32px; padding-bottom: 32px; }
+  body.capture .viewer { display: none; }
+  body.capture .section-title:first-of-type { margin-top: 0; }
+  body.pick [data-part] { display: none; }
+  body.pick-a [data-part~="a"], body.pick-b [data-part~="b"], body.pick-c [data-part~="c"], body.pick-d [data-part~="d"] { display: block; }
+
+  /* ===================================================================== 앱 틀 (admin-shell.tsx) */
+  .shell { width: 1440px; height: 900px; margin: 0 auto 48px; background: var(--background); overflow: hidden; position: relative; display: flex; flex-direction: column; }
+  .shell.short { height: 820px; }
+  .shell.tall { height: 1660px; }
+  .top { height: 64px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 32px 0 24px; }
+  .brand-wrap { display: flex; align-items: center; gap: 2px; }
+  .brand { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; color: var(--brand); border-radius: 8px; }
+  .hbtn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--muted); }
+  .hbtn:hover { background: var(--surface); color: var(--foreground); }
+  .who { display: flex; align-items: center; gap: 12px; }
+  .name-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 8px 0 10px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .frame { flex: 1; min-height: 0; display: flex; }
+  .side { width: 240px; flex: none; padding: 8px 12px 16px; display: flex; flex-direction: column; }
+  .side nav { flex: 1; display: flex; flex-direction: column; }
+  .side ul { display: flex; flex-direction: column; gap: 2px; }
+  .side .guide-entry { margin-top: auto; }
+  .nav-a { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--muted); }
+  .nav-a svg { color: var(--faint); }
+  .nav-a:hover { background: var(--surface-60); color: var(--foreground); }
+  .nav-a[aria-current="page"] { background: var(--surface); color: var(--foreground); font-weight: 700; box-shadow: var(--shadow-xs); }
+  .nav-a[aria-current="page"] svg { color: var(--brand); }
+  main { flex: 1; min-width: 0; padding: 8px 32px 32px; overflow: hidden; display: flex; flex-direction: column; }
+
+  /* 제목 줄 */
+  .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 8px 0 20px; flex: none; }
+  .title-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .head h2 { font-size: 26px; line-height: 1.25; font-weight: 800; letter-spacing: -0.02em; }
+  .head h2 em { font-style: normal; margin-left: 8px; font-size: 17px; font-weight: 700; color: var(--brand); }
+  .help-btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--faint); }
+  .help-btn:hover { background: var(--surface); color: var(--foreground); }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; color: var(--muted); }
+  .meta .mono { font-size: 12px; color: var(--faint); }
+  .head-controls { display: flex; gap: 8px; }
+
+  /* 버튼 (lib/ui.tsx) */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; border: 1px solid transparent; flex: none;
+    transition: color .15s, background-color .15s, border-color .15s, box-shadow .15s, transform .15s; }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .45; box-shadow: none; pointer-events: none; }
+  .btn.sm { height: 32px; padding: 0 12px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+  .btn.md { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14px; font-weight: 700; }
+  .btn.sub { border-color: var(--line); background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-xs); }
+  .btn.sub:hover { border-color: color-mix(in srgb, var(--muted) 45%, transparent); background: var(--background); box-shadow: var(--shadow-sm); }
+  .btn.sub svg { color: var(--muted); }
+  .btn.primary { background: var(--brand); color: var(--on-accent); box-shadow: var(--shadow-fill); }
+  .btn.primary:hover { background: var(--brand-hover); box-shadow: var(--shadow-fill-hover); }
+  .btn.danger-primary { background: var(--error); color: var(--on-accent); box-shadow: var(--shadow-fill); }
+  .btn.danger-primary:hover { background: color-mix(in srgb, var(--error) 90%, transparent); box-shadow: var(--shadow-danger-hover); }
+  .btn.row-action { height: 32px; padding: 0 8px 0 12px; gap: 2px; border-radius: 10px; font-size: 13px; font-weight: 700; border-color: color-mix(in srgb, var(--brand) 35%, transparent); background: var(--surface); color: var(--brand); box-shadow: var(--shadow-xs); }
+  .btn.row-action:hover { border-color: var(--brand); background: var(--brand-soft); }
+  .btn.row-action svg { transition: transform .15s; }
+  .btn.row-action:hover svg { transform: translateX(2px); }
+  .icon-btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--muted); flex: none; }
+  .icon-btn:hover { background: var(--background); color: var(--foreground); }
+  .text-btn { font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; border-radius: 6px; text-underline-offset: 4px; }
+  .text-btn:hover { color: var(--foreground); text-decoration: underline; }
+
+  /* 배지·태그 */
+  .badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: default; }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+  .t-active { background: var(--brand-soft); color: var(--brand); }
+  .t-done { background: var(--success-soft); color: var(--success); }
+  .t-idle { background: var(--warning-soft); color: var(--warning); }
+  .t-muted { background: var(--background); color: var(--muted); }
+  .t-negative { background: var(--error-soft); color: var(--error); }
+  .tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: default; background: var(--background); color: var(--muted); }
+  .tag.warn { background: var(--warning-soft); color: var(--warning); }
+
+  /* 칩 (흰 카드 안 = card) */
+  .chip { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; transition: background-color .15s, color .15s; }
+  .chip.card { background: var(--background); color: var(--muted); }
+  .chip.card:hover { background: var(--line-60); color: var(--foreground); }
+  .chip.page { background: var(--surface); color: var(--muted); }
+  .chip.page:hover { color: var(--foreground); box-shadow: inset 0 0 0 1px var(--line); }
+  .chip[aria-pressed="true"] { background: var(--foreground); color: var(--surface); }
+  .chip:disabled:not([aria-pressed="true"]) { opacity: .45; }
+  .chip em { font-style: normal; margin-left: 4px; font-weight: 700; color: var(--faint); }
+  .chip[aria-pressed="true"] em { color: var(--line); }
+
+  /* 움직이는 표시: 도는 원. motion-reduce에서는 멈춘 점 세 개 */
+  .spin { width: 14px; height: 14px; flex: none; border-radius: 999px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  body.capture .spin { animation: none; transform: rotate(45deg); }
+
+  /* ===================================================================== 에이전트 화면 */
+  .agent { flex: 1; min-height: 0; display: flex; gap: 16px; }
+
+  /* 대화 목록 (데스크톱 왼쪽 카드) */
+  .convs { width: 272px; flex: none; border-radius: 18px; background: var(--surface); display: flex; flex-direction: column; overflow: hidden; }
+  .convs-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
+  .convs h3 { padding: 0 10px; margin: 14px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .convs h3:first-child { margin-top: 6px; }
+  .conv { display: flex; flex-direction: column; gap: 2px; padding: 9px 10px; border-radius: 12px; transition: background-color .15s; }
+  .conv:hover { background: var(--bg-60); }
+  .conv[aria-current="page"] { background: var(--background); }
+  .conv[aria-current="page"] .c-title { font-weight: 700; color: var(--foreground); }
+  .conv .c-title { font-size: 14px; font-weight: 600; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conv .c-sub { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--faint); }
+  .conv .c-sub .tag { height: 20px; padding: 0 6px; font-size: 11px; }
+  .conv .c-sub .running { display: inline-flex; align-items: center; gap: 4px; color: var(--brand); font-weight: 600; }
+  .conv .c-sub .spin { width: 10px; height: 10px; border-width: 1.5px; }
+  .convs-foot { flex: none; padding: 10px 18px 14px; }
+
+  /* 대화 카드 */
+  .chat { flex: 1; min-width: 0; border-radius: 20px; background: var(--surface); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .chat-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 56px; padding: 0 16px 0 24px; border-bottom: 1px solid var(--line-60); }
+  .chat-head h3 { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-head .faint { font-size: 12px; font-weight: 500; margin-left: 8px; }
+  .log { flex: 1; min-height: 0; overflow-y: auto; }
+  .log-inner { max-width: 760px; margin: 0 auto; padding: 24px 24px 28px; display: flex; flex-direction: column; gap: 20px; }
+
+  /* 내 질문: 오른쪽 회색 말풍선 */
+  .me { align-self: flex-end; max-width: 78%; padding: 10px 14px; border-radius: 18px 18px 6px 18px; background: var(--background); font-size: 15px; line-height: 24px; white-space: pre-wrap; }
+  .me-time { align-self: flex-end; margin-top: -16px; font-size: 12px; color: var(--faint); }
+
+  /* 단델리온 차례: 말풍선 없이 왼쪽 정렬, 위에 이름 줄 */
+  .bot { display: flex; flex-direction: column; gap: 12px; }
+  .who-line { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+  .avatar { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; background: var(--brand-soft); color: var(--brand-strong); }
+  .who-line .faint { font-weight: 500; font-size: 12px; }
+
+  /* status: 진행 문구 */
+  .status { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .status .spin { color: var(--brand); }
+
+  /* query: 접었다 펴는 조회 결과 */
+  .query { border-radius: 14px; background: var(--background); }
+  .q-toggle { width: 100%; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 10px 0 14px; border-radius: 14px; font-size: 13px; font-weight: 600; color: var(--muted); text-align: left; transition: color .15s, background-color .15s; }
+  .q-toggle:hover { color: var(--foreground); background: var(--line-60); }
+  .q-toggle b { color: var(--foreground); font-weight: 700; }
+  .q-toggle .chev { margin-left: auto; transition: transform .15s; }
+  .q-toggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
+  .q-body { padding: 0 14px 12px; }
+  .q-cond { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .q-scroll { overflow-x: auto; border-radius: 10px; background: var(--surface); }
+  .q-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; text-align: left; }
+  .q-table th { height: 34px; padding: 0 12px; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line-60); white-space: nowrap; }
+  .q-table td { padding: 8px 12px; border-bottom: 1px solid var(--line-40); white-space: nowrap; }
+  .q-table tr:last-child td { border-bottom: 0; }
+  .q-table .r { text-align: right; }
+  .q-table .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+  .q-more { margin-top: 6px; font-size: 12px; color: var(--faint); }
+
+  /* answer: 마크다운 (설명서 GuideProse와 같은 규칙, 대화는 15px) */
+  .md { font-size: 15px; line-height: 26px; }
+  .md > * + * { margin-top: 10px; }
+  .md strong { font-weight: 700; }
+  .md a { color: var(--brand); font-weight: 600; text-underline-offset: 4px; border-radius: 4px; }
+  .md a:hover { text-decoration: underline; }
+  .md ul > li { position: relative; padding-left: 16px; }
+  .md ul > li + li { margin-top: 6px; }
+  .md ul > li::before { content: ""; position: absolute; left: 3px; top: 11px; width: 5px; height: 5px; border-radius: 999px; background: var(--faint); }
+  .md ol { counter-reset: step; }
+  .md ol > li { counter-increment: step; position: relative; padding-left: 34px; min-height: 24px; }
+  .md ol > li + li { margin-top: 8px; }
+  .md ol > li::before { content: counter(step); position: absolute; left: 0; top: 1px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 999px;
+    background: var(--brand-soft); color: var(--brand-strong); font-size: 12px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .md .tbl { border-radius: 14px; background: var(--background); padding: 4px 14px; overflow-x: auto; }
+  .md table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 22px; text-align: left; }
+  .md th { height: 36px; padding: 0 12px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .md td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line-60); white-space: nowrap; }
+  .md tr:last-child td { border-bottom: 0; }
+  .md td.r, .md th.r { text-align: right; }
+  .answer-tools { display: flex; gap: 2px; margin-top: -4px; }
+  .answer-tools .icon-btn { color: var(--faint); }
+
+  /* 참고·주의 상자 (설명서와 같음) */
+  .callout { border-radius: 14px; padding: 12px 16px; font-size: 14px; line-height: 22px; }
+  .callout b { display: block; font-size: 13px; font-weight: 800; margin-bottom: 2px; }
+  .callout.note { background: var(--brand-soft); }
+  .callout.note b { color: var(--brand-strong); }
+  .callout.warn { background: var(--warning-soft); }
+  .callout.warn b { color: var(--warning); }
+
+  /* clarification: 되묻기 + 보기 칩 */
+  .clarify { display: flex; flex-direction: column; gap: 10px; }
+  .clarify p { font-size: 15px; line-height: 26px; }
+  .clarify .options { display: flex; flex-wrap: wrap; gap: 8px; }
+  .clarify .hint { font-size: 12px; color: var(--faint); }
+
+  /* action_request: 승인 카드. 흰 카드 안의 선 있는 카드(폼과 같은 무게). 대기 중엔 왼쪽 3px 주황 막대 */
+  .approval { border-radius: 16px; border: 1px solid var(--line); background: var(--surface); padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .approval.pending { box-shadow: inset 3px 0 0 var(--warning), var(--shadow-xs); }
+  .ap-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .ap-top .by { font-size: 12px; color: var(--faint); }
+  .ap-title { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; border-radius: 6px; }
+  .ap-target { margin-top: -6px; font-size: 13px; color: var(--muted); }
+  .ap-target a { font-weight: 600; color: var(--brand); text-underline-offset: 4px; }
+  .ap-target a:hover { text-decoration: underline; }
+  .changes { border-radius: 14px; background: var(--background); padding: 2px 16px; }
+  .changes > div { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line-60); }
+  .changes > div:last-child { border-bottom: 0; }
+  .changes dt { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .changes dd { font-size: 15px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .changes .before { color: var(--muted); font-weight: 500; }
+  .changes .arrow { color: var(--faint); align-self: center; }
+  .changes .money { font-weight: 800; font-variant-numeric: tabular-nums; }
+  .changes small { flex-basis: 100%; font-size: 12px; font-weight: 500; color: var(--faint); }
+  .approval.closed .changes dd { color: var(--muted); }
+  .approval.closed .changes .money { font-weight: 700; }
+  .ap-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .ap-result { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line-60); font-size: 14px; }
+  .ap-result.ok span { color: var(--foreground); }
+  .ap-note { font-size: 13px; color: var(--muted); }
+  .err-box { border-radius: 12px; background: var(--error-soft); color: var(--error); padding: 12px 16px; font-size: 14px; }
+  .err-box b { font-weight: 700; }
+
+  /* 끊김 띠: 대화 기록 위에 붙는다 */
+  .conn { flex: none; display: flex; align-items: center; gap: 8px; margin: 12px 16px 0; padding: 10px 14px; border-radius: 12px; font-size: 13px; font-weight: 600; }
+  .conn.warn { background: var(--warning-soft); color: var(--warning); }
+  .conn.err { background: var(--error-soft); color: var(--error); }
+  .conn.ok { background: var(--success-soft); color: var(--success); }
+  .conn .btn { margin-left: auto; }
+
+  /* 입력칸 */
+  .composer { flex: none; padding: 12px 16px 14px; border-top: 1px solid var(--line-60); }
+  .composer-inner { max-width: 760px; margin: 0 auto; }
+  .notice-line { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 8px 12px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+  .notice-line.warn { background: var(--warning-soft); color: var(--warning); }
+  .notice-line.info { background: var(--brand-soft); color: var(--brand-strong); }
+  .notice-line.err { background: var(--error-soft); color: var(--error); }
+  .input-box { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 16px; border-radius: 16px; background: var(--background); border: 1px solid transparent; }
+  .input-box:focus-within { border-color: var(--brand); background: var(--surface); }
+  .input-box.disabled { opacity: .6; }
+  .input-box textarea { flex: 1; min-width: 0; resize: none; border: 0; background: transparent; outline: none; padding: 9px 0; font-size: 15px; line-height: 22px; height: 40px; max-height: 154px; }
+  .input-box textarea::placeholder { color: var(--faint); }
+  .send { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--brand); color: var(--on-accent); box-shadow: var(--shadow-fill); flex: none; transition: background-color .15s, box-shadow .15s, transform .15s; }
+  .send:hover { background: var(--brand-hover); box-shadow: var(--shadow-fill-hover); }
+  .send:active { transform: translateY(1px); }
+  .send:disabled { opacity: .45; box-shadow: none; }
+  .comp-hint { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; padding: 0 4px; font-size: 12px; color: var(--faint); }
+  .comp-hint kbd { font-family: inherit; font-weight: 600; color: var(--muted); }
+  .comp-hint .stop-note { color: var(--muted); font-weight: 600; }
+
+  /* 새 대화 빈 상태 */
+  .empty-chat { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
+  .empty-chat .avatar { width: 44px; height: 44px; }
+  .empty-chat h3 { font-size: 19px; font-weight: 800; }
+  .empty-chat p { font-size: 14px; color: var(--muted); }
+  .empty-chat .options { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; max-width: 520px; }
+
+  /* 쓸 수 없음(401) */
+  .unavailable { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center; }
+  .unavailable h3 { font-size: 17px; font-weight: 800; }
+  .unavailable p { font-size: 14px; color: var(--muted); }
+
+  /* ===================================================================== 상태 모음 */
+  .board { width: 1440px; margin: 0 auto 48px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  .board.three { grid-template-columns: 1fr 1fr 1fr; }
+  .panel { border-radius: 20px; background: var(--background); padding: 18px; }
+  .panel > h3 { font-size: 15px; font-weight: 800; margin-bottom: 4px; }
+  .panel > p.d { font-size: 13px; color: var(--muted); margin-bottom: 12px; line-height: 1.6; }
+  .stage { border-radius: 18px; background: var(--surface); padding: 16px 18px; }
+  .stage + .stage { margin-top: 10px; }
+  .stage-label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
+  .stage.flush { padding: 0; overflow: hidden; }
+  .stage.flush .stage-label { padding: 12px 16px 0; }
+  .stage .composer { border-top: 0; padding: 4px 12px 12px; }
+  .stage .conn { margin: 4px 12px 0; }
+
+  /* ===================================================================== 후속 평가 */
+  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .source-note { font-size: 12px; color: var(--faint); display: flex; align-items: center; gap: 8px; }
+  .table-card { overflow-x: auto; border-radius: 18px; background: var(--surface); }
+  table.list { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+  table.list th { height: 48px; padding: 0 20px; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; border-bottom: 1px solid var(--line-60); }
+  table.list th.r, table.list td.r { text-align: right; }
+  table.list tbody tr { border-bottom: 1px solid var(--line-40); cursor: pointer; }
+  table.list tbody tr:last-child { border-bottom: 0; }
+  table.list tbody tr:hover { background: var(--bg-60); }
+  table.list td { padding: 14px 20px; white-space: nowrap; }
+  table.list td.date { color: var(--muted); font-size: 13px; }
+  table.list td.target { font-weight: 600; }
+  table.list td.target .mono { font-size: 12px; font-weight: 500; color: var(--faint); margin-left: 6px; }
+  table.list td.score { font-weight: 700; }
+  table.list td.sum { color: var(--muted); max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+  .pager { display: flex; justify-content: center; gap: 4px; margin-top: 16px; }
+  .pager a { display: grid; place-items: center; min-width: 36px; height: 36px; padding: 0 8px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--muted); }
+  .pager a:hover { background: var(--surface); }
+  .pager a[aria-current="page"] { background: var(--foreground); color: var(--surface); }
+
+  .detail { max-width: 896px; }
+  .sheet-card { border-radius: 18px; background: var(--surface); padding: 4px 28px; }
+  .sheet-group { display: grid; grid-template-columns: 88px 1fr; gap: 24px; padding: 18px 0; border-top: 1px solid var(--line-60); }
+  .sheet-group:first-child { border-top: 0; }
+  .sheet-group h3 { font-size: 14px; font-weight: 700; }
+  .sheet-group dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 24px; }
+  .sheet-group dt { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .sheet-group dd { font-size: 15px; font-weight: 600; margin-top: 2px; }
+  .sheet-group dd a { color: var(--brand); text-underline-offset: 4px; }
+  .sheet-group dd a:hover { text-decoration: underline; }
+  .group-head { display: flex; align-items: center; justify-content: space-between; margin: 28px 0 12px; }
+  .group-head h3 { font-size: 19px; font-weight: 800; }
+  .group-head h3 em { font-style: normal; margin-left: 6px; color: var(--brand); }
+  .text-card { border-radius: 18px; background: var(--surface); padding: 20px 28px; }
+  .evidence { border-radius: 18px; background: var(--surface); padding: 4px 24px; }
+  .evidence li { display: grid; grid-template-columns: 92px 1fr auto; gap: 16px; align-items: baseline; padding: 14px 0; border-bottom: 1px solid var(--line-60); }
+  .evidence li:last-child { border-bottom: 0; }
+  .evidence .when { font-size: 13px; color: var(--faint); }
+  .evidence .what { font-size: 15px; line-height: 26px; }
+  .evidence .what .tag { margin-right: 6px; vertical-align: 1px; }
+  .notice { border-radius: 18px; background: var(--surface); padding: 40px 24px; text-align: center; font-size: 14px; color: var(--muted); }
+  .notice.err { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .notice.err p { color: var(--error); }
+
+  /* ===================================================================== 모바일 375 */
+  .mobiles { width: 1440px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  .phone-wrap { width: 375px; }
+  .phone-wrap .caption { width: auto; margin: 0 0 10px; }
+  .phone { width: 375px; height: 780px; position: relative; overflow: hidden; background: var(--background); border-radius: 24px; box-shadow: 0 0 0 1px var(--line); display: flex; flex-direction: column; }
+  .m-top { height: 56px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 16px; }
+  .m-top .brand { font-size: 18px; }
+  .m-top .right { display: flex; align-items: center; gap: 4px; }
+  .m-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; color: var(--muted); }
+  .m-icon:hover { background: var(--surface); color: var(--foreground); }
+  .m-main { flex: 1; min-height: 0; padding: 4px 16px 16px; display: flex; flex-direction: column; }
+  .m-main .head { margin: 0 0 12px; }
+  .m-main .head h2 { font-size: 24px; }
+  .m-convbar { flex: none; display: flex; gap: 8px; margin-bottom: 8px; }
+  .m-convbtn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border-radius: 14px; background: var(--surface); text-align: left; }
+  .m-convbtn:hover { box-shadow: inset 0 0 0 1px var(--line); }
+  .m-convbtn svg { color: var(--muted); }
+  .m-convbtn span { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-new { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--surface); color: var(--muted); flex: none; }
+  .m-new:hover { color: var(--foreground); box-shadow: inset 0 0 0 1px var(--line); }
+  .phone .chat { border-radius: 18px; }
+  .phone .log-inner { padding: 16px 14px 20px; gap: 16px; }
+  .phone .me { max-width: 86%; }
+  .phone .approval { padding: 14px; }
+  .phone .changes { padding: 2px 12px; }
+  .phone .changes > div { grid-template-columns: 1fr; gap: 2px; }
+  .phone .ap-actions .btn { flex: 1; }
+  .phone .composer { padding: 10px 10px 12px; }
+  .scrim { position: absolute; inset: 0; background: var(--backdrop); }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; height: 78%; display: flex; flex-direction: column; background: var(--surface); border-radius: 20px 20px 0 0; box-shadow: var(--shadow-pop); }
+  .sheet-head { height: 56px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 20px; }
+  .sheet-head h2 { font-size: 17px; font-weight: 800; }
+  .sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 20px; }
+  .sheet-body .conv { padding: 11px 10px; }
+  .sheet-foot { flex: none; padding: 12px 20px 20px; border-top: 1px solid var(--line-60); }
+  .sheet-foot .btn { width: 100%; }
+  .m-card { display: block; border-radius: 18px; background: var(--surface); padding: 14px 16px; margin-bottom: 8px; }
+  .m-card .l1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--faint); }
+  .m-card .l2 { margin-top: 4px; font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-card .l3 { margin-top: 2px; font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .m-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+
+  .notes { width: 1440px; margin: 24px auto 0; padding: 16px 20px; border-radius: 14px; background: var(--surface); color: var(--muted); font-size: 13px; line-height: 1.8; }
+  .notes b { color: var(--foreground); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- 기존 아이콘 (apps/backoffice/public/icons) -->
+  <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
+  <symbol id="message" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.8 7L4 20.5l1.5-4.6A8 8 0 1 1 21 12Z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></symbol>
+  <symbol id="clipboard-check" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 2.5h6v3H9z"/><path d="m9 13 2 2 4-4"/></symbol>
+  <symbol id="sparkles" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M19 15v4M17 17h4M5 3v3M3.5 4.5h3"/></symbol>
+  <symbol id="megaphone" viewBox="0 0 24 24"><path d="M3 10v4a1 1 0 0 0 1 1h3l6 4V5L7 9H4a1 1 0 0 0-1 1Z"/><path d="M17 9a4 4 0 0 1 0 6M7 15l1.5 5h2.5l-1-5"/></symbol>
+  <symbol id="chart-bar" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M8 16v-4M12 16V8M16 16v-6M20 16V6"/></symbol>
+  <symbol id="bot" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></symbol>
+  <symbol id="gavel" viewBox="0 0 24 24"><rect x="5" y="5.5" width="10" height="5" rx="1.2" transform="rotate(-45 10 8)"/><path d="m12.5 10.5 7.5 7.5"/><path d="M3 21h10"/><path d="M5 18h6"/></symbol>
+  <symbol id="user-cog" viewBox="0 0 24 24"><circle cx="10" cy="7" r="4"/><path d="M10.3 15H7a4 4 0 0 0-4 4v2"/><circle cx="18" cy="18" r="3"/><path d="m21.7 19.4-.9-.3M15.2 16.9l-.9-.3M16.6 20.7l.3-.9M19.1 15.2l.3-.9M19.6 20.7l-.4-1M16.8 15.3l-.4-1M14.3 19.6l1-.4M20.7 16.8l1-.4"/></symbol>
+  <symbol id="book-open" viewBox="0 0 24 24"><path d="M2 5h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 5h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></symbol>
+  <symbol id="help-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.85.85c0 1.65-2.45 2.2-2.45 3.6"/><path d="M12 17h.01"/></symbol>
+  <symbol id="chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="chevron-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="chevrons-up-down" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></symbol>
+  <symbol id="logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <!-- 새 아이콘 (추가할 파일): stop.svg, table.svg, arrow-right.svg -->
+  <symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></symbol>
+  <symbol id="arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></symbol>
+</svg>
+
+<div class="viewer" role="group" aria-label="시안 보기">
+  화면 모드
+  <fieldset class="seg" aria-label="화면 모드">
+    <button type="button" data-theme-btn="light" aria-pressed="true">라이트</button>
+    <button type="button" data-theme-btn="dark" aria-pressed="false">다크</button>
+  </fieldset>
+</div>
+
+<!-- ========================================================================================= -->
+<!-- (a) 대화 중 화면 -->
+<!-- ========================================================================================= -->
+<div data-part="a">
+<h2 class="section-title">(a) 대화 중 화면</h2>
+<p class="caption"><b>데스크톱 1440 × 900 · 초이돌상 에이전트.</b> 왼쪽 대화 목록, 오른쪽 지금 대화. 첫 질문은 조회 → 답으로 끝났고, 두 번째 질문은 되묻기에 답한 뒤 승인 카드에서 멈춰 있다(입력칸은 잠김). 대화 전체가 보이게 세로를 늘렸다(실제 900 높이에서는 맨 아래로 스크롤된 채 열린다). 주소 <code>/choidolsang/agent?c=8f3k2</code></p>
+<div class="shell tall">
+  <header class="top">
+    <div class="brand-wrap">
+      <a class="brand" href="#">초이돌상</a>
+      <button class="hbtn" type="button" aria-label="서비스 바꾸기"><svg class="i s16" aria-hidden="true"><use href="#chevrons-up-down"/></svg></button>
+    </div>
+    <div class="who">
+      <button class="hbtn" type="button" aria-label="알림"><svg class="i s18" aria-hidden="true"><use href="#bell"/></svg></button>
+      <button class="hbtn" type="button" aria-label="화면 모드"><svg class="i s18" aria-hidden="true"><use href="#monitor"/></svg></button>
+      <button class="name-btn" type="button">최범석<svg class="i s14" aria-hidden="true"><use href="#chevron-down"/></svg></button>
+      <button class="btn sm sub" type="button"><svg class="i s14" aria-hidden="true"><use href="#logout"/></svg>로그아웃</button>
+    </div>
+  </header>
+  <div class="frame">
+    <aside class="side">
+      <nav aria-label="메인 메뉴">
+        <ul>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#calendar"/></svg>일정</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#message"/></svg>문의</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#clipboard-check"/></svg>예약</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#sparkles"/></svg>돌상 컨셉</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#megaphone"/></svg>마케팅</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#chart-bar"/></svg>매출</a></li>
+          <li><a class="nav-a" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#bot"/></svg>에이전트</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#gavel"/></svg>후속 평가</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#user-cog"/></svg>계정</a></li>
+        </ul>
+        <ul class="guide-entry"><li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#book-open"/></svg>사용 설명서</a></li></ul>
+      </nav>
+    </aside>
+
+    <main>
+      <div class="head">
+        <div class="title-line">
+          <h2>에이전트</h2>
+          <button class="help-btn" type="button" aria-label="에이전트 화면 도움말" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#help-circle"/></svg></button>
+        </div>
+        <div class="head-controls">
+          <button class="btn md sub" type="button"><svg class="i s16" aria-hidden="true"><use href="#plus"/></svg>새 대화</button>
+        </div>
+      </div>
+
+      <div class="agent">
+        <!-- 대화 목록 -->
+        <nav class="convs" aria-label="이전 대화">
+          <div class="convs-body">
+            <h3>오늘</h3>
+            <ul>
+              <li><a class="conv" href="#" aria-current="page"><span class="c-title">토요일 예약 확인과 VQR8GVCP 취소</span><span class="c-sub"><span class="tag warn">승인 대기</span>오후 2:31</span></a></li>
+              <li><a class="conv" href="#"><span class="c-title">어제 들어온 문의 정리해 줘</span><span class="c-sub">오전 10:12</span></a></li>
+            </ul>
+            <h3>어제</h3>
+            <ul>
+              <li><a class="conv" href="#"><span class="c-title">12월 잔금 안 낸 예약 목록</span><span class="c-sub">오후 5:40</span></a></li>
+              <li><a class="conv" href="#"><span class="c-title">클래식 화이트 컨셉 가격 올리기</span><span class="c-sub">오후 3:05</span></a></li>
+            </ul>
+            <h3>지난 7일</h3>
+            <ul>
+              <li><a class="conv" href="#"><span class="c-title">11월 매출 컨셉별로 정리</span><span class="c-sub">11월 27일</span></a></li>
+              <li><a class="conv" href="#"><span class="c-title">문의 IQ7TL2 거절 사유 기록</span><span class="c-sub">11월 26일</span></a></li>
+              <li><a class="conv" href="#"><span class="c-title">다음 주 담당자 안 정해진 예약</span><span class="c-sub">11월 25일</span></a></li>
+            </ul>
+          </div>
+          <div class="convs-foot"><button class="text-btn" type="button">이전 대화 더 보기</button></div>
+        </nav>
+
+        <!-- 지금 대화 -->
+        <section class="chat" aria-labelledby="chat-title">
+          <div class="chat-head">
+            <h3 id="chat-title">토요일 예약 확인과 VQR8GVCP 취소<span class="faint num">12월 1일 오후 2:31</span></h3>
+          </div>
+
+          <div class="log" role="log" aria-label="대화 기록" aria-live="off">
+            <div class="log-inner">
+              <p class="me">이번 주 토요일 예약 보여 줘</p>
+              <div class="bot">
+                <div class="who-line"><span class="avatar" aria-hidden="true"><svg class="i s16"><use href="#bot"/></svg></span>단델리온</div>
+                <div class="query">
+                  <button class="q-toggle" type="button" aria-expanded="true" aria-controls="q1"><svg class="i s16" aria-hidden="true"><use href="#table"/></svg><span><b>예약 조회</b> · 3건</span><svg class="i s16 chev" aria-hidden="true"><use href="#chevron-down"/></svg></button>
+                  <div class="q-body" id="q1">
+                    <p class="q-cond">행사일 12월 6일(토) · 상태 예약중</p>
+                    <div class="q-scroll">
+                      <table class="q-table">
+                        <caption class="sr-only">예약 조회 결과 3건</caption>
+                        <thead><tr><th>예약 번호</th><th>행사 일시</th><th>예약자</th><th>돌상 컨셉</th><th class="r">최종 결제</th><th class="r">남은 잔금</th></tr></thead>
+                        <tbody>
+                          <tr><td class="code">VQR8GVCP</td><td class="num">12. 6. 11:00</td><td>김하늘</td><td>클래식 화이트</td><td class="r num">350,000원</td><td class="r num">50,000원</td></tr>
+                          <tr><td class="code">K2M9PQ4R</td><td class="num">12. 6. 13:30</td><td>이도윤</td><td>그린 가든</td><td class="r num">420,000원</td><td class="r num">0원</td></tr>
+                          <tr><td class="code">T7XW3HNA</td><td class="num">12. 6. 16:00</td><td>박서아</td><td>빈티지 우드</td><td class="r num">380,000원</td><td class="r num">0원</td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+                <div class="md">
+                  <p>이번 주 토요일(12월 6일) 예약은 <strong>3건</strong>이에요.</p>
+                  <ul>
+                    <li>잔금이 남은 예약은 <a href="#">VQR8GVCP</a>(김하늘, <strong>50,000원</strong>) 1건이에요.</li>
+                    <li>세 건 모두 담당자가 정해져 있어요.</li>
+                  </ul>
+                </div>
+                <div class="answer-tools"><button class="icon-btn" type="button" aria-label="답 복사"><svg class="i s16" aria-hidden="true"><use href="#copy"/></svg></button></div>
+              </div>
+
+              <p class="me">VQR8GVCP 고객이 일정 변경으로 취소한대. 취소하고 환불해 줘</p>
+              <div class="bot">
+                <div class="who-line"><span class="avatar" aria-hidden="true"><svg class="i s16"><use href="#bot"/></svg></span>단델리온</div>
+                <div class="query">
+                  <button class="q-toggle" type="button" aria-expanded="false" aria-controls="q2"><svg class="i s16" aria-hidden="true"><use href="#table"/></svg><span><b>예약 VQR8GVCP 결제 내역</b> · 2건</span><svg class="i s16 chev" aria-hidden="true"><use href="#chevron-down"/></svg></button>
+                </div>
+                <div class="clarify">
+                  <p>받은 예약금은 <strong>50,000원</strong>이에요. 환불은 어떻게 할까요?</p>
+                  <fieldset class="options" aria-label="환불 방법">
+                    <button class="chip card" type="button" aria-pressed="true" disabled>전액 50,000원</button>
+                    <button class="chip card" type="button" aria-pressed="false" disabled>절반 25,000원</button>
+                    <button class="chip card" type="button" aria-pressed="false" disabled>환불 없이 취소만</button>
+                  </fieldset>
+                </div>
+              </div>
+              <p class="me">전액 50,000원</p>
+              <div class="bot">
+                <div class="who-line"><span class="avatar" aria-hidden="true"><svg class="i s16"><use href="#bot"/></svg></span>단델리온</div>
+                <section class="approval pending" aria-labelledby="ap1">
+                  <div class="ap-top"><span class="badge t-idle">승인 대기</span><span class="tag warn">되돌릴 수 없음</span></div>
+                  <h4 class="ap-title" id="ap1" tabindex="-1">예약 취소·환불</h4>
+                  <p class="ap-target"><a href="#">예약 VQR8GVCP</a> · 김하늘 · 12월 6일(토) 11:00</p>
+                  <dl class="changes">
+                    <div><dt>예약 상태</dt><dd><span class="before">예약중</span><svg class="i s14 arrow" aria-label="에서"><use href="#arrow-right"/></svg><span>취소환불</span></dd></div>
+                    <div><dt>환불 금액</dt><dd><span class="money">50,000원</span><small>받은 예약금 50,000원 전액</small></dd></div>
+                  </dl>
+                  <div class="callout warn" role="note"><b>주의</b>승인하면 바로 환불돼요. 취소와 환불은 되돌릴 수 없어요.</div>
+                  <div class="ap-actions">
+                    <button class="btn md sub" type="button">거절</button>
+                    <button class="btn md danger-primary" type="button">취소·환불 승인</button>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+
+          <div class="composer">
+            <div class="composer-inner">
+              <div class="input-box disabled">
+                <textarea aria-label="질문" placeholder="위 요청을 승인하거나 거절하면 이어서 물어볼 수 있어요" rows="1" disabled></textarea>
+                <button class="send" type="button" aria-label="보내기" disabled><svg class="i s18" aria-hidden="true"><use href="#arrow-up"/></svg></button>
+              </div>
+              <div class="comp-hint"><span><kbd>Enter</kbd> 보내기 · <kbd>Shift+Enter</kbd> 줄바꿈</span></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+
+<p class="caption"><b>같은 화면, 실행 중.</b> 승인한 뒤 실행 결과가 들어오고, 단델리온이 다음 단계를 진행 중이다. 보내기 자리에 [중지]가 오고 입력칸 아래에 중지 안내가 붙는다.</p>
+<div class="shell short">
+  <header class="top">
+    <div class="brand-wrap"><a class="brand" href="#">초이돌상</a><button class="hbtn" type="button" aria-label="서비스 바꾸기"><svg class="i s16" aria-hidden="true"><use href="#chevrons-up-down"/></svg></button></div>
+    <div class="who">
+      <button class="hbtn" type="button" aria-label="알림"><svg class="i s18" aria-hidden="true"><use href="#bell"/></svg></button>
+      <button class="hbtn" type="button" aria-label="화면 모드"><svg class="i s18" aria-hidden="true"><use href="#monitor"/></svg></button>
+      <button class="name-btn" type="button">최범석<svg class="i s14" aria-hidden="true"><use href="#chevron-down"/></svg></button>
+      <button class="btn sm sub" type="button"><svg class="i s14" aria-hidden="true"><use href="#logout"/></svg>로그아웃</button>
+    </div>
+  </header>
+  <div class="frame">
+    <aside class="side">
+      <nav aria-label="메인 메뉴">
+        <ul>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#calendar"/></svg>일정</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#message"/></svg>문의</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#clipboard-check"/></svg>예약</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#sparkles"/></svg>돌상 컨셉</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#megaphone"/></svg>마케팅</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#chart-bar"/></svg>매출</a></li>
+          <li><a class="nav-a" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#bot"/></svg>에이전트</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#gavel"/></svg>후속 평가</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#user-cog"/></svg>계정</a></li>
+        </ul>
+        <ul class="guide-entry"><li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#book-open"/></svg>사용 설명서</a></li></ul>
+      </nav>
+    </aside>
+    <main>
+      <div class="head">
+        <div class="title-line"><h2>에이전트</h2><button class="help-btn" type="button" aria-label="에이전트 화면 도움말" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#help-circle"/></svg></button></div>
+        <div class="head-controls"><button class="btn md sub" type="button"><svg class="i s16" aria-hidden="true"><use href="#plus"/></svg>새 대화</button></div>
+      </div>
+      <div class="agent">
+        <nav class="convs" aria-label="이전 대화">
+          <div class="convs-body">
+            <h3>오늘</h3>
+            <ul>
+              <li><a class="conv" href="#" aria-current="page"><span class="c-title">토요일 예약 확인과 VQR8GVCP 취소</span><span class="c-sub"><span class="running"><span class="spin" aria-hidden="true"></span>진행 중</span>오후 2:31</span></a></li>
+              <li><a class="conv" href="#"><span class="c-title">어제 들어온 문의 정리해 줘</span><span class="c-sub">오전 10:12</span></a></li>
+            </ul>
+            <h3>어제</h3>
+            <ul>
+              <li><a class="conv" href="#"><span class="c-title">12월 잔금 안 낸 예약 목록</span><span class="c-sub">오후 5:40</span></a></li>
+              <li><a class="conv" href="#"><span class="c-title">클래식 화이트 컨셉 가격 올리기</span><span class="c-sub">오후 3:05</span></a></li>
+            </ul>
+          </div>
+        </nav>
+        <section class="chat" aria-labelledby="chat-title-2">
+          <div class="chat-head"><h3 id="chat-title-2">토요일 예약 확인과 VQR8GVCP 취소<span class="faint num">12월 1일 오후 2:31</span></h3></div>
+          <div class="log" role="log" aria-label="대화 기록" aria-live="off">
+            <div class="log-inner">
+              <p class="me">전액 50,000원</p>
+              <div class="bot">
+                <div class="who-line"><span class="avatar" aria-hidden="true"><svg class="i s16"><use href="#bot"/></svg></span>단델리온</div>
+                <section class="approval closed" aria-labelledby="ap2">
+                  <div class="ap-top"><span class="badge t-done">실행됨</span><span class="by">최범석 승인 · 오후 2:34</span></div>
+                  <h4 class="ap-title" id="ap2" tabindex="-1">예약 취소·환불</h4>
+                  <p class="ap-target"><a href="#">예약 VQR8GVCP</a> · 김하늘 · 12월 6일(토) 11:00</p>
+                  <dl class="changes">
+                    <div><dt>예약 상태</dt><dd><span class="before">예약중</span><svg class="i s14 arrow" aria-label="에서"><use href="#arrow-right"/></svg><span>취소환불</span></dd></div>
+                    <div><dt>환불 금액</dt><dd><span class="money">50,000원</span></dd></div>
+                  </dl>
+                  <div class="ap-result ok"><span>예약 상태가 바뀌었어요. 예약 화면에 바로 보여요.</span><a class="btn row-action" href="#">예약 보기<svg class="i s14" aria-hidden="true"><use href="#chevron-right"/></svg></a></div>
+                </section>
+                <div class="status" role="presentation"><span class="spin" aria-hidden="true"></span>고객에게 보낼 안내 문자를 준비하는 중…</div>
+              </div>
+            </div>
+          </div>
+          <div class="composer">
+            <div class="composer-inner">
+              <div class="input-box">
+                <textarea aria-label="질문" placeholder="답이 끝나면 보낼 수 있어요" rows="1"></textarea>
+                <button class="btn md sub" type="button"><svg class="i s16" aria-hidden="true"><use href="#stop"/></svg>중지</button>
+              </div>
+              <div class="comp-hint"><span class="stop-note">중지해도 이미 실행된 변경은 되돌아가지 않아요.</span><span><kbd>Enter</kbd> 보내기 · <kbd>Shift+Enter</kbd> 줄바꿈</span></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+</div>
+
+<!-- ========================================================================================= -->
+<!-- (b) 상태 모음 -->
+<!-- ========================================================================================= -->
+<div data-part="b">
+<h2 class="section-title">(b) 승인 카드·오류·끊김 상태</h2>
+<div class="board">
+  <!-- 승인 카드 상태 -->
+  <div class="panel">
+    <h3>승인 카드 상태</h3>
+    <p class="d">대기일 때만 버튼이 있다. 누르면 두 버튼을 모두 막고 누른 쪽에 도는 원. 처리 뒤에는 버튼을 없애고 위에 배지 + 누가·언제. 바뀐 내용 칸은 남긴다(무엇이 바뀌었는지 기록).</p>
+
+    <div class="stage">
+      <span class="stage-label">1. 승인 대기 · 되돌릴 수 있는 변경 (주 버튼)</span>
+      <section class="approval pending" aria-labelledby="s1">
+        <div class="ap-top"><span class="badge t-idle">승인 대기</span></div>
+        <h4 class="ap-title" id="s1">문의 기록 추가</h4>
+        <p class="ap-target"><a href="#">문의 IQ7TL2</a> · 정유나 · 11월 30일 접수</p>
+        <dl class="changes">
+          <div><dt>추가할 기록</dt><dd>12월 3일 오후 통화 예정. 그린 가든 컨셉 견적 문의.</dd></div>
+        </dl>
+        <div class="ap-actions"><button class="btn md sub" type="button">거절</button><button class="btn md primary" type="button">승인</button></div>
+      </section>
+    </div>
+
+    <div class="stage">
+      <span class="stage-label">2. 보내는 중 · 응답 올 때까지 두 버튼 막음</span>
+      <section class="approval pending" aria-labelledby="s2" aria-busy="true">
+        <div class="ap-top"><span class="badge t-idle">승인 대기</span><span class="tag warn">되돌릴 수 없음</span></div>
+        <h4 class="ap-title" id="s2">예약 취소·환불</h4>
+        <dl class="changes"><div><dt>환불 금액</dt><dd><span class="money">50,000원</span></dd></div></dl>
+        <div class="ap-actions"><button class="btn md sub" type="button" disabled>거절</button><button class="btn md danger-primary" type="button" disabled style="opacity:.7"><span class="spin" aria-hidden="true"></span>승인하는 중…</button></div>
+      </section>
+    </div>
+
+    <div class="stage">
+      <span class="stage-label">3. 승인됨 · 실행하는 중</span>
+      <section class="approval closed" aria-labelledby="s3">
+        <div class="ap-top"><span class="badge t-active">승인됨</span><span class="by">최범석 승인 · 오후 2:34</span></div>
+        <h4 class="ap-title" id="s3">예약 취소·환불</h4>
+        <dl class="changes"><div><dt>환불 금액</dt><dd><span class="money">50,000원</span></dd></div></dl>
+        <div class="status"><span class="spin" aria-hidden="true"></span>실행하는 중…</div>
+      </section>
+    </div>
+
+    <div class="stage">
+      <span class="stage-label">4. 실행됨 · 관련 화면 링크</span>
+      <section class="approval closed" aria-labelledby="s4">
+        <div class="ap-top"><span class="badge t-done">실행됨</span><span class="by">최범석 승인 · 오후 2:34</span></div>
+        <h4 class="ap-title" id="s4">예약 취소·환불</h4>
+        <dl class="changes"><div><dt>예약 상태</dt><dd><span class="before">예약중</span><svg class="i s14 arrow" aria-label="에서"><use href="#arrow-right"/></svg><span>취소환불</span></dd></div><div><dt>환불 금액</dt><dd><span class="money">50,000원</span></dd></div></dl>
+        <div class="ap-result ok"><span>예약 상태가 바뀌었어요. 예약 화면에 바로 보여요.</span><a class="btn row-action" href="#">예약 보기<svg class="i s14" aria-hidden="true"><use href="#chevron-right"/></svg></a></div>
+      </section>
+    </div>
+
+    <div class="stage">
+      <span class="stage-label">5. 거절됨</span>
+      <section class="approval closed" aria-labelledby="s5">
+        <div class="ap-top"><span class="badge t-muted">거절됨</span><span class="by">최범석 거절 · 오후 2:33</span></div>
+        <h4 class="ap-title" id="s5">예약 취소·환불</h4>
+        <dl class="changes"><div><dt>환불 금액</dt><dd><span class="money">50,000원</span></dd></div></dl>
+        <p class="ap-note">실행하지 않았어요. 데이터는 그대로예요.</p>
+      </section>
+    </div>
+
+    <div class="stage">
+      <span class="stage-label">6. 실패</span>
+      <section class="approval closed" aria-labelledby="s6">
+        <div class="ap-top"><span class="badge t-negative">실패</span><span class="by">최범석 승인 · 오후 2:34</span></div>
+        <h4 class="ap-title" id="s6">예약 취소·환불</h4>
+        <dl class="changes"><div><dt>환불 금액</dt><dd><span class="money">50,000원</span></dd></div></dl>
+        <div class="err-box" role="alert"><b>실행하지 못했어요.</b> 예약이 이미 취소환불 상태예요. 데이터는 바뀌지 않았어요.</div>
+        <div class="ap-result"><span class="ap-note">지금 상태를 확인해 보세요.</span><a class="btn row-action" href="#">예약 보기<svg class="i s14" aria-hidden="true"><use href="#chevron-right"/></svg></a></div>
+      </section>
+    </div>
+
+    <div class="stage">
+      <span class="stage-label">7. 중지·만료로 처리 안 됨</span>
+      <section class="approval closed" aria-labelledby="s7">
+        <div class="ap-top"><span class="badge t-muted">처리 안 됨</span><span class="by">오후 2:36 중지</span></div>
+        <h4 class="ap-title" id="s7">예약 취소·환불</h4>
+        <p class="ap-note">대화를 중지해서 실행하지 않았어요. 다시 하려면 새로 요청해 주세요.</p>
+      </section>
+    </div>
+  </div>
+
+  <div>
+    <div class="panel">
+      <h3>진행·되묻기·조회 표</h3>
+      <p class="d">진행 문구는 한 줄만 보이고 다음 이벤트가 오면 바뀐다. 답이 끝나면 사라진다. 되묻기 보기는 누르면 그 값이 내 말풍선으로 올라가고 보기는 모두 막힌다(고른 것만 눌림).</p>
+      <div class="stage">
+        <span class="stage-label">status</span>
+        <div class="status"><span class="spin" aria-hidden="true"></span>예약 데이터를 살펴보는 중…</div>
+      </div>
+      <div class="stage">
+        <span class="stage-label">clarification · 아직 안 고름</span>
+        <div class="clarify">
+          <p>VQR8GVCP 예약의 환불은 어떻게 할까요?</p>
+          <fieldset class="options" aria-label="환불 방법">
+            <button class="chip card" type="button" aria-pressed="false">전액 50,000원</button>
+            <button class="chip card" type="button" aria-pressed="false">절반 25,000원</button>
+            <button class="chip card" type="button" aria-pressed="false">환불 없이 취소만</button>
+          </fieldset>
+          <p class="hint">다른 답은 아래 입력칸에 적어 주세요.</p>
+        </div>
+      </div>
+      <div class="stage">
+        <span class="stage-label">query · 접힘 (기본)</span>
+        <div class="query"><button class="q-toggle" type="button" aria-expanded="false"><svg class="i s16" aria-hidden="true"><use href="#table"/></svg><span><b>문의 조회</b> · 128건</span><svg class="i s16 chev" aria-hidden="true"><use href="#chevron-down"/></svg></button></div>
+        <p class="q-more" style="margin-top:8px">펼치면 처음 20줄만 보이고 아래에 "외 108건 · 전체는 문의 화면에서" 링크.</p>
+      </div>
+      <div class="stage">
+        <span class="stage-label">query · 0건</span>
+        <div class="query"><button class="q-toggle" type="button" aria-expanded="false" disabled style="cursor:default"><svg class="i s16" aria-hidden="true"><use href="#table"/></svg><span><b>예약 조회</b> · 0건</span></button></div>
+        <p class="q-more" style="margin-top:8px">0건이면 펼칠 것이 없으므로 화살표 없이 한 줄만.</p>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:20px">
+      <h3>입력칸 상태</h3>
+      <p class="d">질문을 보내지 못한 경우 적은 글은 입력칸에 그대로 남는다.</p>
+      <div class="stage flush">
+        <span class="stage-label">기본</span>
+        <div class="composer"><div class="input-box"><textarea aria-label="질문" placeholder="예약·문의·컨셉에 대해 물어보세요" rows="1"></textarea><button class="send" type="button" aria-label="보내기" disabled><svg class="i s18" aria-hidden="true"><use href="#arrow-up"/></svg></button></div></div>
+      </div>
+      <div class="stage flush">
+        <span class="stage-label">429 · 잠시 뒤 다시</span>
+        <div class="composer">
+          <div class="notice-line warn" role="status">요청이 많아요. 28초 뒤에 다시 보내 주세요.</div>
+          <div class="input-box"><textarea aria-label="질문" rows="1">12월 잔금 남은 예약 알려 줘</textarea><button class="send" type="button" aria-label="보내기" disabled><svg class="i s18" aria-hidden="true"><use href="#arrow-up"/></svg></button></div>
+        </div>
+      </div>
+      <div class="stage flush">
+        <span class="stage-label">409 · 앞 질문이 진행 중 (다른 탭에서 보낸 경우 등)</span>
+        <div class="composer">
+          <div class="notice-line info" role="status">앞 질문이 끝나면 보내 주세요.</div>
+          <div class="input-box"><textarea aria-label="질문" rows="1">이번 달 취소 건수는?</textarea><button class="send" type="button" aria-label="보내기"><svg class="i s18" aria-hidden="true"><use href="#arrow-up"/></svg></button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:20px">
+      <h3>끊김·오류</h3>
+      <p class="d">연결 띠는 대화 기록 위에 붙고 기록은 그대로 둔다. 401은 직원에게 원인을 말하지 않고 "쓸 수 없어요"만.</p>
+      <div class="stage flush">
+        <span class="stage-label">연결 끊김 · 다시 붙는 중</span>
+        <div class="conn warn" role="status"><span class="spin" aria-hidden="true"></span>연결이 끊겨 다시 연결하는 중이에요…</div>
+        <div style="height:14px"></div>
+      </div>
+      <div class="stage flush">
+        <span class="stage-label">다시 붙지 못함 (6번 모두 실패)</span>
+        <div class="conn err" role="alert">연결하지 못했어요. 인터넷 연결을 확인해 주세요.<button class="btn sm sub" type="button">다시 연결</button></div>
+        <div style="height:14px"></div>
+      </div>
+      <div class="stage flush">
+        <span class="stage-label">다시 연결됨 (3초 뒤 사라짐)</span>
+        <div class="conn ok" role="status"><svg class="i s16" aria-hidden="true"><use href="#check"/></svg>다시 연결됐어요.</div>
+        <div style="height:14px"></div>
+      </div>
+      <div class="stage">
+        <span class="stage-label">error 이벤트 · 답 자리에</span>
+        <div class="bot">
+          <div class="who-line"><span class="avatar" aria-hidden="true"><svg class="i s16"><use href="#bot"/></svg></span>단델리온</div>
+          <div class="err-box" role="alert" style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>답을 만들지 못했어요. 잠시 뒤 다시 해 주세요.</span><button class="btn sm sub" type="button">다시 시도</button></div>
+        </div>
+      </div>
+      <div class="stage">
+        <span class="stage-label">중지한 뒤 · 답 끝에 한 줄</span>
+        <p class="ap-note">중지했어요. 이미 실행된 예약 취소·환불은 그대로 남아 있어요.</p>
+      </div>
+      <div class="stage flush" style="height:220px;display:flex;flex-direction:column">
+        <span class="stage-label">503 agent_auth_failed · 쓸 수 없음 (대화 카드 전체)</span>
+        <div class="unavailable" role="alert"><span class="avatar" aria-hidden="true" style="width:40px;height:40px;background:var(--background);color:var(--muted)"><svg class="i"><use href="#bot"/></svg></span><h3>지금은 에이전트를 쓸 수 없어요</h3><p>잠시 뒤에 다시 열어 주세요. 계속되면 운영 담당자에게 알려 주세요.</p></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="board">
+  <div class="panel">
+    <h3>새 대화 (빈 상태)</h3>
+    <p class="d">예시 칩을 누르면 입력칸에 글이 채워지고 바로 보내지는 않는다(돈이 걸린 요청을 실수로 보내지 않게).</p>
+    <div class="stage flush" style="height:380px;display:flex;flex-direction:column">
+      <div class="empty-chat">
+        <span class="avatar" aria-hidden="true"><svg class="i s22"><use href="#bot"/></svg></span>
+        <h3>무엇을 도와드릴까요?</h3>
+        <p>예약·문의·돌상 컨셉을 찾아보고, 필요하면 바꿀 일을 제안해요.<br />바꾸는 일은 승인해야 실행돼요.</p>
+        <div class="options">
+          <button class="chip card" type="button">이번 주 잔금 남은 예약</button>
+          <button class="chip card" type="button">어제 들어온 문의 정리</button>
+          <button class="chip card" type="button">담당자 안 정해진 예약</button>
+        </div>
+      </div>
+      <div class="composer" style="padding:4px 12px 12px"><div class="input-box"><textarea aria-label="질문" placeholder="예약·문의·컨셉에 대해 물어보세요" rows="1"></textarea><button class="send" type="button" aria-label="보내기" disabled><svg class="i s18" aria-hidden="true"><use href="#arrow-up"/></svg></button></div></div>
+    </div>
+  </div>
+  <div class="panel">
+    <h3>대화 목록 상태</h3>
+    <p class="d">줄 아래에 '승인 대기'(주황 태그)나 '진행 중'(도는 원 + 글자)을 붙여, 다른 대화에 남은 승인을 놓치지 않게 한다.</p>
+    <div class="stage" style="padding:8px">
+      <ul>
+        <li><a class="conv" href="#"><span class="c-title">토요일 예약 확인과 VQR8GVCP 취소</span><span class="c-sub"><span class="tag warn">승인 대기</span>오후 2:31</span></a></li>
+        <li><a class="conv" href="#"><span class="c-title">어제 들어온 문의 정리해 줘</span><span class="c-sub"><span class="running"><span class="spin" aria-hidden="true"></span>진행 중</span>오전 10:12</span></a></li>
+        <li><a class="conv" href="#"><span class="c-title">12월 잔금 안 낸 예약 목록</span><span class="c-sub">어제 오후 5:40</span></a></li>
+      </ul>
+    </div>
+    <div class="stage"><span class="stage-label">대화 없음</span><p class="ap-note" style="text-align:center;padding:20px 0">아직 대화가 없어요.</p></div>
+    <div class="stage"><span class="stage-label">불러오기 실패</span><div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px 0" role="alert"><p style="font-size:14px;color:var(--error)">대화 목록을 불러오지 못했어요.</p><button class="btn sm sub" type="button">다시 시도</button></div></div>
+  </div>
+</div>
+</div>
+
+<!-- ========================================================================================= -->
+<!-- (c) 후속 평가 -->
+<!-- ========================================================================================= -->
+<div data-part="c">
+<h2 class="section-title">(c) 후속 평가 목록·상세</h2>
+<p class="caption"><b>목록 · /choidolsang/follow-up?status=check</b> 단델리온에서 그때그때 가져온다. 항목 이름(대상·날짜·결과·점수·요약·근거)은 자리 표시용.</p>
+<div class="shell short">
+  <header class="top">
+    <div class="brand-wrap"><a class="brand" href="#">초이돌상</a><button class="hbtn" type="button" aria-label="서비스 바꾸기"><svg class="i s16" aria-hidden="true"><use href="#chevrons-up-down"/></svg></button></div>
+    <div class="who">
+      <button class="hbtn" type="button" aria-label="알림"><svg class="i s18" aria-hidden="true"><use href="#bell"/></svg></button>
+      <button class="hbtn" type="button" aria-label="화면 모드"><svg class="i s18" aria-hidden="true"><use href="#monitor"/></svg></button>
+      <button class="name-btn" type="button">최범석<svg class="i s14" aria-hidden="true"><use href="#chevron-down"/></svg></button>
+      <button class="btn sm sub" type="button"><svg class="i s14" aria-hidden="true"><use href="#logout"/></svg>로그아웃</button>
+    </div>
+  </header>
+  <div class="frame">
+    <aside class="side">
+      <nav aria-label="메인 메뉴">
+        <ul>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#calendar"/></svg>일정</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#message"/></svg>문의</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#clipboard-check"/></svg>예약</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#sparkles"/></svg>돌상 컨셉</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#megaphone"/></svg>마케팅</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#chart-bar"/></svg>매출</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#bot"/></svg>에이전트</a></li>
+          <li><a class="nav-a" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#gavel"/></svg>후속 평가</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#user-cog"/></svg>계정</a></li>
+        </ul>
+        <ul class="guide-entry"><li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#book-open"/></svg>사용 설명서</a></li></ul>
+      </nav>
+    </aside>
+    <main>
+      <div class="head">
+        <div class="title-line"><h2>후속 평가<em class="num">42건</em></h2><button class="help-btn" type="button" aria-label="후속 평가 화면 도움말" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#help-circle"/></svg></button></div>
+      </div>
+      <div class="bar">
+        <fieldset class="chips" aria-label="결과">
+          <button class="chip page" type="button" aria-pressed="false">전체<em class="num">42</em></button>
+          <button class="chip page" type="button" aria-pressed="true">확인 필요<em class="num">5</em></button>
+          <button class="chip page" type="button" aria-pressed="false">보통<em class="num">12</em></button>
+          <button class="chip page" type="button" aria-pressed="false">좋음<em class="num">25</em></button>
+        </fieldset>
+        <span class="source-note">단델리온 기준 · 오후 2:40에 가져옴<button class="text-btn" type="button">새로 읽기</button></span>
+      </div>
+      <div class="table-card">
+        <table class="list">
+          <thead><tr><th>평가일</th><th>대상</th><th>결과</th><th class="r">점수</th><th>요약</th></tr></thead>
+          <tbody>
+            <tr><td class="date num">12. 1.</td><td class="target">예약 취소·환불<span class="mono">VQR8GVCP</span></td><td><span class="badge t-idle">확인 필요</span></td><td class="r score num">58점</td><td class="sum">행사 5일 전 취소인데 예약금 전액 환불. 환불 규정 확인 필요</td></tr>
+            <tr><td class="date num">11. 30.</td><td class="target">문의 답변<span class="mono">IQ7TL2</span></td><td><span class="badge t-idle">확인 필요</span></td><td class="r score num">61점</td><td class="sum">견적 금액을 안내했으나 컨셉 가격표와 1만 원 차이</td></tr>
+            <tr><td class="date num">11. 29.</td><td class="target">예약 수정<span class="mono">K2M9PQ4R</span></td><td><span class="badge t-idle">확인 필요</span></td><td class="r score num">64점</td><td class="sum">행사 시간 변경 뒤 담당자에게 알림이 가지 않음</td></tr>
+            <tr><td class="date num">11. 27.</td><td class="target">문의 거절<span class="mono">IQ3PZ8</span></td><td><span class="badge t-idle">확인 필요</span></td><td class="r score num">66점</td><td class="sum">거절 사유가 짧아 고객 안내 문구로 쓰기 어려움</td></tr>
+            <tr><td class="date num">11. 26.</td><td class="target">컨셉 수정<span class="mono">그린 가든</span></td><td><span class="badge t-idle">확인 필요</span></td><td class="r score num">69점</td><td class="sum">가격을 바꾼 뒤 진행 중인 예약 3건의 금액 확인 안내가 없었음</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div style="display:flex;justify-content:center;margin-top:16px"><button class="btn sm sub" type="button">더 보기</button></div>
+    </main>
+  </div>
+</div>
+
+<p class="caption"><b>상세 · /choidolsang/follow-up/FU2412</b> 제목은 평가 대상. 정보 시트(평가 / 대상) → 요약 → 근거 순서.</p>
+<div class="shell short">
+  <header class="top">
+    <div class="brand-wrap"><a class="brand" href="#">초이돌상</a><button class="hbtn" type="button" aria-label="서비스 바꾸기"><svg class="i s16" aria-hidden="true"><use href="#chevrons-up-down"/></svg></button></div>
+    <div class="who">
+      <button class="hbtn" type="button" aria-label="알림"><svg class="i s18" aria-hidden="true"><use href="#bell"/></svg></button>
+      <button class="hbtn" type="button" aria-label="화면 모드"><svg class="i s18" aria-hidden="true"><use href="#monitor"/></svg></button>
+      <button class="name-btn" type="button">최범석<svg class="i s14" aria-hidden="true"><use href="#chevron-down"/></svg></button>
+      <button class="btn sm sub" type="button"><svg class="i s14" aria-hidden="true"><use href="#logout"/></svg>로그아웃</button>
+    </div>
+  </header>
+  <div class="frame">
+    <aside class="side">
+      <nav aria-label="메인 메뉴">
+        <ul>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#calendar"/></svg>일정</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#message"/></svg>문의</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#clipboard-check"/></svg>예약</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#sparkles"/></svg>돌상 컨셉</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#megaphone"/></svg>마케팅</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#chart-bar"/></svg>매출</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#bot"/></svg>에이전트</a></li>
+          <li><a class="nav-a" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#gavel"/></svg>후속 평가</a></li>
+          <li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#user-cog"/></svg>계정</a></li>
+        </ul>
+        <ul class="guide-entry"><li><a class="nav-a" href="#"><svg class="i" aria-hidden="true"><use href="#book-open"/></svg>사용 설명서</a></li></ul>
+      </nav>
+    </aside>
+    <main style="overflow:hidden">
+      <div class="detail">
+        <div class="head">
+          <div>
+            <p class="meta">평가 <span class="mono" translate="no">FU2412</span><button class="icon-btn" type="button" aria-label="평가 번호 복사" style="width:24px;height:24px"><svg class="i s14" aria-hidden="true"><use href="#copy"/></svg></button><span class="badge t-idle">확인 필요</span></p>
+            <div class="title-line"><h2>예약 VQR8GVCP 취소·환불</h2><button class="help-btn" type="button" aria-label="후속 평가 화면 도움말" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#help-circle"/></svg></button></div>
+          </div>
+          <div class="head-controls"><a class="btn md sub" href="#">대화 보기</a><a class="btn md sub" href="#">예약 보기</a></div>
+        </div>
+        <div class="sheet-card">
+          <div class="sheet-group">
+            <h3>평가</h3>
+            <dl>
+              <div><dt>평가일</dt><dd class="num">2026. 12. 1.</dd></div>
+              <div><dt>결과</dt><dd>확인 필요</dd></div>
+              <div><dt>점수</dt><dd class="num">58점 <span class="faint" style="font-size:13px;font-weight:500">/ 100</span></dd></div>
+              <div><dt>평가 기준</dt><dd>환불 처리 점검</dd></div>
+            </dl>
+          </div>
+          <div class="sheet-group">
+            <h3>대상</h3>
+            <dl>
+              <div><dt>종류</dt><dd>예약 취소·환불</dd></div>
+              <div><dt>번호</dt><dd><a href="#" class="mono" style="font-size:14px">VQR8GVCP</a></dd></div>
+              <div><dt>처리일</dt><dd class="num">2026. 12. 1. 14:34</dd></div>
+              <div><dt>승인한 사람</dt><dd>최범석</dd></div>
+            </dl>
+          </div>
+        </div>
+        <div class="group-head"><h3>요약</h3></div>
+        <div class="text-card md"><p>취소·환불은 고객 요청대로 처리됐어요. 다만 <strong>행사 5일 전 취소인데 예약금을 전액 환불</strong>했고, 그 사유가 대화와 예약 기록에 없어요. 환불 규정에 맞는지 확인하고, 예외라면 예약 기록에 사유를 남겨 주세요.</p></div>
+        <div class="group-head"><h3>근거<em class="num">3건</em></h3></div>
+        <ol class="evidence">
+          <li><span class="when num">12. 1. 14:32</span><p class="what"><span class="tag">대화</span>직원이 되묻기에서 "전액 50,000원"을 골랐어요.</p><a class="btn row-action" href="#">대화 보기<svg class="i s14" aria-hidden="true"><use href="#chevron-right"/></svg></a></li>
+          <li><span class="when num">12. 1. 14:34</span><p class="what"><span class="tag">데이터</span>예약 상태 예약중 → 취소환불, 환불 50,000원.</p><a class="btn row-action" href="#">예약 보기<svg class="i s14" aria-hidden="true"><use href="#chevron-right"/></svg></a></li>
+          <li><span class="when num">12. 1. 14:40</span><p class="what"><span class="tag">규칙</span>행사 7일 전부터는 예약금을 돌려주지 않는 것이 기본 규정이에요.</p><span></span></li>
+        </ol>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div class="board three">
+  <div class="panel"><h3>불러오는 중</h3><div class="notice">불러오고 있습니다.</div></div>
+  <div class="panel"><h3>없음</h3><div class="notice">아직 후속 평가가 없어요.</div><p class="d" style="margin:8px 0 0">필터를 건 경우: "확인 필요 평가가 없어요."</p></div>
+  <div class="panel"><h3>단델리온 오류</h3><div class="notice err" role="alert"><p>후속 평가를 가져오지 못했어요.</p><button class="btn sm sub" type="button">다시 시도</button></div><p class="d" style="margin:8px 0 0">401은 "지금은 후속 평가를 볼 수 없어요." (다시 시도 없음)</p></div>
+</div>
+</div>
+
+<!-- ========================================================================================= -->
+<!-- (d) 모바일 -->
+<!-- ========================================================================================= -->
+<div data-part="d">
+<h2 class="section-title">(d) 모바일 375</h2>
+<div class="mobiles">
+  <div class="phone-wrap">
+    <p class="caption"><b>d1 대화 · 승인 대기</b></p>
+    <div class="phone">
+      <div class="m-top"><a class="brand" href="#">초이돌상</a><div class="right"><button class="m-icon" type="button" aria-label="알림"><svg class="i s22" aria-hidden="true"><use href="#bell"/></svg></button><button class="m-icon" type="button" aria-label="메뉴 열기" aria-expanded="false"><svg class="i s22" aria-hidden="true"><use href="#menu"/></svg></button></div></div>
+      <div class="m-main">
+        <div class="m-convbar">
+          <button class="m-convbtn" type="button" aria-haspopup="dialog" aria-label="대화 목록 열기. 지금 대화: 토요일 예약 확인과 VQR8GVCP 취소"><svg class="i s18" aria-hidden="true"><use href="#message"/></svg><span>토요일 예약 확인과 VQR8GVCP 취소</span><svg class="i s16" aria-hidden="true"><use href="#chevron-down"/></svg></button>
+          <button class="m-new" type="button" aria-label="새 대화"><svg class="i" aria-hidden="true"><use href="#plus"/></svg></button>
+        </div>
+        <section class="chat" aria-label="지금 대화">
+          <div class="log" role="log" aria-live="off">
+            <div class="log-inner">
+              <p class="me">전액 50,000원</p>
+              <div class="bot">
+                <div class="who-line"><span class="avatar" aria-hidden="true"><svg class="i s16"><use href="#bot"/></svg></span>단델리온</div>
+                <section class="approval pending" aria-labelledby="m1">
+                  <div class="ap-top"><span class="badge t-idle">승인 대기</span><span class="tag warn">되돌릴 수 없음</span></div>
+                  <h4 class="ap-title" id="m1">예약 취소·환불</h4>
+                  <p class="ap-target"><a href="#">예약 VQR8GVCP</a> · 김하늘 · 12월 6일(토) 11:00</p>
+                  <dl class="changes">
+                    <div><dt>예약 상태</dt><dd><span class="before">예약중</span><svg class="i s14 arrow" aria-label="에서"><use href="#arrow-right"/></svg><span>취소환불</span></dd></div>
+                    <div><dt>환불 금액</dt><dd><span class="money">50,000원</span><small>받은 예약금 50,000원 전액</small></dd></div>
+                  </dl>
+                  <div class="callout warn" role="note"><b>주의</b>승인하면 바로 환불돼요. 되돌릴 수 없어요.</div>
+                  <div class="ap-actions"><button class="btn md sub" type="button">거절</button><button class="btn md danger-primary" type="button">취소·환불 승인</button></div>
+                </section>
+              </div>
+            </div>
+          </div>
+          <div class="composer">
+            <div class="input-box disabled"><textarea aria-label="질문" placeholder="승인·거절 뒤에 물어볼 수 있어요" rows="1" disabled></textarea><button class="send" type="button" aria-label="보내기" disabled><svg class="i s18" aria-hidden="true"><use href="#arrow-up"/></svg></button></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div class="phone-wrap">
+    <p class="caption"><b>d2 대화 목록 시트</b> (아래에서 올라옴)</p>
+    <div class="phone">
+      <div class="m-top"><a class="brand" href="#">초이돌상</a><div class="right"><button class="m-icon" type="button" aria-label="알림"><svg class="i s22" aria-hidden="true"><use href="#bell"/></svg></button><button class="m-icon" type="button" aria-label="메뉴 열기"><svg class="i s22" aria-hidden="true"><use href="#menu"/></svg></button></div></div>
+      <div class="m-main">
+        <div class="m-convbar"><button class="m-convbtn" type="button" aria-expanded="true"><svg class="i s18" aria-hidden="true"><use href="#message"/></svg><span>토요일 예약 확인과 VQR8GVCP 취소</span><svg class="i s16" aria-hidden="true"><use href="#chevron-down"/></svg></button><button class="m-new" type="button" aria-label="새 대화"><svg class="i" aria-hidden="true"><use href="#plus"/></svg></button></div>
+        <section class="chat"></section>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-t">
+        <div class="sheet-head"><h2 id="sheet-t" tabindex="-1">대화 목록</h2><button class="m-icon" type="button" aria-label="대화 목록 닫기"><svg class="i s22" aria-hidden="true"><use href="#x"/></svg></button></div>
+        <nav class="sheet-body convs" style="width:auto;border-radius:0" aria-label="이전 대화">
+          <h3>오늘</h3>
+          <ul>
+            <li><a class="conv" href="#" aria-current="page"><span class="c-title">토요일 예약 확인과 VQR8GVCP 취소</span><span class="c-sub"><span class="tag warn">승인 대기</span>오후 2:31</span></a></li>
+            <li><a class="conv" href="#"><span class="c-title">어제 들어온 문의 정리해 줘</span><span class="c-sub">오전 10:12</span></a></li>
+          </ul>
+          <h3>어제</h3>
+          <ul>
+            <li><a class="conv" href="#"><span class="c-title">12월 잔금 안 낸 예약 목록</span><span class="c-sub">오후 5:40</span></a></li>
+            <li><a class="conv" href="#"><span class="c-title">클래식 화이트 컨셉 가격 올리기</span><span class="c-sub">오후 3:05</span></a></li>
+          </ul>
+          <h3>지난 7일</h3>
+          <ul>
+            <li><a class="conv" href="#"><span class="c-title">11월 매출 컨셉별로 정리</span><span class="c-sub">11월 27일</span></a></li>
+            <li><a class="conv" href="#"><span class="c-title">문의 IQ7TL2 거절 사유 기록</span><span class="c-sub">11월 26일</span></a></li>
+          </ul>
+        </nav>
+        <div class="sheet-foot"><button class="btn md sub" type="button"><svg class="i s16" aria-hidden="true"><use href="#plus"/></svg>새 대화</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="phone-wrap">
+    <p class="caption"><b>d3 후속 평가 목록</b></p>
+    <div class="phone">
+      <div class="m-top"><a class="brand" href="#">초이돌상</a><div class="right"><button class="m-icon" type="button" aria-label="알림"><svg class="i s22" aria-hidden="true"><use href="#bell"/></svg></button><button class="m-icon" type="button" aria-label="메뉴 열기"><svg class="i s22" aria-hidden="true"><use href="#menu"/></svg></button></div></div>
+      <div class="m-main" style="overflow:hidden">
+        <div class="head"><div class="title-line"><h2>후속 평가<em class="num">42건</em></h2><button class="help-btn" type="button" aria-label="후속 평가 화면 도움말" style="width:36px;height:36px"><svg class="i" aria-hidden="true"><use href="#help-circle"/></svg></button></div></div>
+        <fieldset class="m-chips" aria-label="결과">
+          <button class="chip page" type="button" aria-pressed="false">전체<em class="num">42</em></button>
+          <button class="chip page" type="button" aria-pressed="true">확인 필요<em class="num">5</em></button>
+          <button class="chip page" type="button" aria-pressed="false">보통<em class="num">12</em></button>
+          <button class="chip page" type="button" aria-pressed="false">좋음<em class="num">25</em></button>
+        </fieldset>
+        <a class="m-card" href="#"><div class="l1"><span class="num">12. 1. · VQR8GVCP</span><span class="badge t-idle">확인 필요</span></div><div class="l2">예약 취소·환불 <span class="num faint" style="font-size:13px">58점</span></div><div class="l3">행사 5일 전 취소인데 예약금 전액 환불. 환불 규정 확인 필요</div></a>
+        <a class="m-card" href="#"><div class="l1"><span class="num">11. 30. · IQ7TL2</span><span class="badge t-idle">확인 필요</span></div><div class="l2">문의 답변 <span class="num faint" style="font-size:13px">61점</span></div><div class="l3">견적 금액을 안내했으나 컨셉 가격표와 1만 원 차이</div></a>
+        <a class="m-card" href="#"><div class="l1"><span class="num">11. 29. · K2M9PQ4R</span><span class="badge t-idle">확인 필요</span></div><div class="l2">예약 수정 <span class="num faint" style="font-size:13px">64점</span></div><div class="l3">행사 시간 변경 뒤 담당자에게 알림이 가지 않음</div></a>
+        <a class="m-card" href="#"><div class="l1"><span class="num">11. 27. · IQ3PZ8</span><span class="badge t-idle">확인 필요</span></div><div class="l2">문의 거절 <span class="num faint" style="font-size:13px">66점</span></div><div class="l3">거절 사유가 짧아 고객 안내 문구로 쓰기 어려움</div></a>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="notes">
+  <b>모바일 규칙</b> · 대화 목록은 화면 위 한 줄 버튼(지금 대화 제목)으로 바꾸고, 누르면 <b>아래 시트</b>로 연다(오른쪽 서랍은 메뉴 몫, 도움말 시트와 같은 방향). 제목 줄(h2 '에이전트')은 모바일 대화 화면에서 숨겨 세로 자리를 대화에 준다(h1은 sr-only로 남음).
+  입력칸은 화면 아래에 붙고, 키보드가 올라오면 <code>100dvh</code> 기준으로 같이 올라간다. 승인 카드 버튼은 반씩 나눈 전체 폭, 바뀌는 내용은 라벨 위·값 아래로 쌓는다. 가로 스크롤은 조회 표 안에서만.
+</div>
+</div>
+
+<script>
+  // 시안 보기 전용: 화면 모드 전환과 캡처용 해시(#dark, #light, #a~#d, #capture)
+  const root = document.documentElement;
+  function setTheme(theme) {
+    root.dataset.theme = theme;
+    document.querySelectorAll('[data-theme-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeBtn === theme)));
+  }
+  document.querySelectorAll('[data-theme-btn]').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.themeBtn)));
+  const tokens = location.hash.replace('#', '').split(/[,&+]/);
+  setTheme(tokens.includes('dark') ? 'dark' : 'light');
+  const parts = ['a', 'b', 'c', 'd'].filter((p) => tokens.includes(p));
+  if (parts.length) { document.body.classList.add('pick'); parts.forEach((p) => document.body.classList.add(`pick-${p}`)); }
+  if (tokens.includes('capture')) document.body.classList.add('capture');
+  // 대화 기록은 맨 아래부터 보인다
+  document.querySelectorAll('.log').forEach((l) => { l.scrollTop = l.scrollHeight; });
+  // 조회 표 접기·펴기 (시안에서도 눌러 볼 수 있게)
+  document.querySelectorAll('.q-toggle').forEach((b) => b.addEventListener('click', () => {
+    const open = b.getAttribute('aria-expanded') === 'true';
+    b.setAttribute('aria-expanded', String(!open));
+    const body = document.getElementById(b.getAttribute('aria-controls'));
+    if (body) body.hidden = open;
+  }));
+</script>
+</body>
+</html>
