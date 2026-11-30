@@ -1,0 +1,139 @@
+# 운영 compose (ADR-0017). EC2 한 대에서 앱 3개와 Caddy를 띄운다. DB는 RDS라 여기에 없다.
+# deploy/deploy.sh가 이미지 주소·태그를 넣고 이 파일을 쓴다. 직접 쓸 때:
+#   SOINE_IMAGE_REGISTRY=<계정>.dkr.ecr.ap-northeast-2.amazonaws.com SOINE_IMAGE_TAG=<커밋> \
+#     docker compose -f compose.prod.yml up -d
+# env 파일은 저장소에 없다. 배포 스크립트가 SSM에서 읽어 /opt/soine/env/*.env(600, root)로 쓴다.
+# 호스트에 열리는 포트는 Caddy의 80·443뿐이다. 앱은 expose만 해서 compose 네트워크 안에서만 보인다.
+name: soine
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '5'
+
+x-backend: &backend
+  image: ${SOINE_IMAGE_REGISTRY:?SOINE_IMAGE_REGISTRY is required}/soine/backend:${SOINE_IMAGE_TAG:?SOINE_IMAGE_TAG is required}
+  env_file:
+    - ${SOINE_ENV_DIR:-/opt/soine/env}/backend.env
+  environment:
+    NODE_ENV: production
+    PORT: '4001'
+  networks:
+    - soine
+  logging: *logging
+
+services:
+  backend:
+    <<: *backend
+    restart: unless-stopped
+    expose:
+      - '4001'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4001/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  # 일회성 명령(배포 순서 3·4단계). profile ops라 `up`으로는 뜨지 않는다.
+  #   docker compose -f compose.prod.yml run --rm migrate
+  migrate:
+    <<: *backend
+    profiles: [ops]
+    restart: 'no'
+    command: [node_modules/.bin/prisma, migrate, deploy]
+
+  # 최초 관리자(ADR-0017 6절). INITIAL_ADMIN_* 는 bootstrap.env에만 있고, 계속 도는 backend에는 넣지 않는다.
+  #   docker compose -f compose.prod.yml run --rm admin-bootstrap
+  admin-bootstrap:
+    <<: *backend
+    profiles: [ops]
+    restart: 'no'
+    env_file:
+      - ${SOINE_ENV_DIR:-/opt/soine/env}/backend.env
+      - path: ${SOINE_ENV_DIR:-/opt/soine/env}/bootstrap.env
+        required: false
+    command: [node, scripts/bootstrap-admin.mjs]
+
+  backoffice:
+    image: ${SOINE_IMAGE_REGISTRY:?SOINE_IMAGE_REGISTRY is required}/soine/backoffice:${SOINE_IMAGE_TAG:?SOINE_IMAGE_TAG is required}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: '4002'
+      HOSTNAME: 0.0.0.0
+    expose:
+      - '4002'
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - soine
+    logging: *logging
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4002/', { redirect: 'manual' }).then((r) => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  choidolsang-web:
+    image: ${SOINE_IMAGE_REGISTRY:?SOINE_IMAGE_REGISTRY is required}/soine/choidolsang-web:${SOINE_IMAGE_TAG:?SOINE_IMAGE_TAG is required}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: '4000'
+      HOSTNAME: 0.0.0.0
+    expose:
+      - '4000'
+    networks:
+      - soine
+    logging: *logging
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4000/', { redirect: 'manual' }).then((r) => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    env_file:
+      - ${SOINE_ENV_DIR:-/opt/soine/env}/caddy.env
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # 인증서 저장소. 지우면 다시 발급받아 발급 한도에 걸릴 수 있다.
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - backend
+      - backoffice
+      - choidolsang-web
+    networks:
+      - soine
+    logging: *logging
+
+networks:
+  soine:
+
+volumes:
+  caddy-data:
+  caddy-config:

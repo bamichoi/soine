@@ -1,5 +1,6 @@
 .git
 .github
+.claude
 .next
 **/.next
 **/node_modules
@@ -7,7 +8,12 @@
 **/.env
 **/.env.*
 !.env.example
+**/*.tsbuildinfo
 .pnpm-store
 coverage
 docs
+deploy
+apps/backend/src/generated
 *.log
+.DS_Store
+apps/backend/scripts/*.test.mjs

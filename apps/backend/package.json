@@ -9,7 +9,8 @@
     "dev": "prisma generate && nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
-    "test": "prisma generate && node --experimental-vm-modules ./node_modules/jest/bin/jest.js",
+    "test": "prisma generate && node --experimental-vm-modules ./node_modules/jest/bin/jest.js && pnpm run test:scripts",
+    "test:scripts": "node --test \"scripts/**/*.test.mjs\"",
     "test:watch": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --watch",
     "test:cov": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --coverage",
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json",
@@ -17,7 +18,8 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
-    "admin:create": "node scripts/create-admin.mjs"
+    "admin:create": "node scripts/create-admin.mjs",
+    "admin:bootstrap": "node scripts/bootstrap-admin.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",
