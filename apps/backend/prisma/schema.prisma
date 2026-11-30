@@ -9,9 +9,10 @@ generator client {
 // 두 스키마의 테이블은 서로 관계를 맺지 않는다.
 // 관리자 계정·서비스 권한·세션은 공통 admin 스키마에 둔다 (ADR-0014).
 // admin 스키마와 서비스 스키마 사이에도 관계(외래키)를 맺지 않는다.
+// 외부 연동(단델리온) 멱등 기록·감사 로그는 integration 스키마에 두고, 다른 스키마와 외래키를 맺지 않는다 (ADR-0020).
 datasource db {
   provider = "postgresql"
-  schemas  = ["admin", "choidolsang", "goodplace"]
+  schemas  = ["admin", "choidolsang", "goodplace", "integration"]
 }
 
 // ────────────────────────────────── admin ──────────────────────────────────
@@ -544,4 +545,59 @@ model GoodplaceNotification {
   @@index([resolvedAt, createdAt(sort: Desc)], map: "notifications_resolved_at_created_at_idx")
   @@map("notifications")
   @@schema("goodplace")
+}
+
+// ──────────────────────────────── integration ────────────────────────────────
+// 단델리온 연동 API (ADR-0020). 서비스 표와 외래키를 맺지 않는다(targetId는 UUID 값만 둔다).
+
+/// 단델리온 연동 요청의 첫 결과 (ADR-0020). (키 id, 멱등 키)마다 하나. 성공한 업무 변경과 같은 트랜잭션에 쓴다.
+model DandelionIdempotencyRecord {
+  keyId          String   @db.VarChar(64)
+  idempotencyKey String   @db.VarChar(200)
+  /// choidolsang | goodplace (admin 스키마의 enum은 쓰지 않는다)
+  service        String   @db.VarChar(20)
+  method         String   @db.VarChar(10)
+  path           String   @db.VarChar(500)
+  requestHash    String   @db.Char(64)
+  statusCode     Int
+  responseBody   Json     @db.JsonB
+  targetType     String?  @db.VarChar(40)
+  targetId       String?  @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  /// createdAt + 7일. 이 시각이 지난 행은 재전송에 쓰지 않는다.
+  expiresAt      DateTime @db.Timestamptz(3)
+
+  @@id([keyId, idempotencyKey])
+  @@index([expiresAt], map: "dandelion_idempotency_expires_at_idx")
+  @@map("dandelion_idempotency_records")
+  @@schema("integration")
+}
+
+/// 단델리온 연동 감사 로그 (ADR-0020). 인증을 통과한 요청마다 한 줄. 요청·응답 본문은 넣지 않는다. 1년 보관.
+model DandelionAuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  requestId      String   @db.Uuid
+  keyId          String   @db.VarChar(64)
+  service        String   @db.VarChar(20)
+  secretSlot     Int
+  clientIp       String?  @db.VarChar(45)
+  action         String   @db.VarChar(60)
+  method         String   @db.VarChar(10)
+  path           String   @db.VarChar(500)
+  idempotencyKey String?  @db.VarChar(200)
+  requestHash    String?  @db.Char(64)
+  targetType     String?  @db.VarChar(40)
+  targetId       String?  @db.Uuid
+  statusCode     Int
+  errorCode      String?  @db.VarChar(40)
+  /// succeeded | rejected | replayed | failed
+  outcome        String   @db.VarChar(20)
+  durationMs     Int
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt], map: "dandelion_audit_logs_created_at_idx")
+  @@index([keyId, createdAt(sort: Desc)], map: "dandelion_audit_logs_key_id_idx")
+  @@index([targetId], map: "dandelion_audit_logs_target_id_idx")
+  @@map("dandelion_audit_logs")
+  @@schema("integration")
 }
