@@ -10,7 +10,7 @@ import { FOCUS_CLASS_NAME, ICON_BUTTON_CLASS_NAME } from '@/lib/ui';
 
 // 화면 도움말 (docs/design/backoffice-guide.md 2·3절, ADR-0018).
 // 제목 옆 버튼(GuideHelpButton)을 누르면 AdminShell의 패널(GuideHelpPanel)에 지금 메뉴의 설명 글이 열린다.
-// - 1280 이상: 본문 옆에 붙는 열 / 768–1279: 본문 위에 뜨는 패널(둘 다 비모달) / 768 미만: 아래 시트(모달 dialog)
+// - 1280 이상: 본문 옆에 붙는 열 / 768–1279: 본문 위에 뜨는 패널(둘 다 비모달) / 768 미만: 오른쪽 전체 높이 패널(모달 dialog, 뒤 어둡게)
 // - 열림 상태는 셸의 상태로만 두고 주소에 남기지 않는다. 새로 고침하면 닫힌 채로 시작한다.
 // - 다른 메뉴로 옮기면 그 메뉴 글로 바뀌고, 설명이 없는 화면(설명서 페이지, 빈 화면 등)으로 가면 닫힌다.
 //   서비스를 바꾸면 셸이 새로 그려져 닫힌다.
@@ -185,7 +185,10 @@ function DockedPanel({ help, match }: { help: GuideHelpValue; match: GuideMatch 
   );
 }
 
-/** 모바일: 아래에서 올라오는 시트(네이티브 dialog 모달). 포커스 가두기·Esc는 dialog가 한다. */
+/**
+ * 모바일: 오른쪽에서 미끄러져 들어오는 화면 높이 전체 패널(네이티브 dialog 모달).
+ * 뒤는 어둡게 깔리고(::backdrop), 포커스 가두기·Esc는 dialog가 한다. 움직임은 globals.css의 .guide-drawer.
+ */
 function SheetPanel({ help, match }: { help: GuideHelpValue; match: GuideMatch }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -212,7 +215,7 @@ function SheetPanel({ help, match }: { help: GuideHelpValue; match: GuideMatch }
     // biome-ignore lint/a11y/useKeyWithClickEvents: Esc 닫기는 네이티브 dialog가 맡는다.
     <dialog
       aria-labelledby={`${help.panelId}-title`}
-      className="fixed inset-x-0 top-auto bottom-0 m-0 h-[88dvh] max-h-none w-full max-w-none animate-[guide-sheet-in_200ms_ease-out] flex-col overflow-hidden rounded-t-[20px] border-0 bg-[var(--surface)] p-0 text-[var(--foreground)] shadow-(--shadow-pop) outline-none backdrop:bg-[var(--backdrop)] open:flex motion-reduce:animate-none"
+      className="guide-drawer fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-[min(400px,calc(100vw-48px))] max-w-none flex-col overflow-hidden rounded-l-[20px] border-0 bg-[var(--surface)] p-0 text-[var(--foreground)] shadow-(--shadow-pop) outline-none open:flex"
       id={help.panelId}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
