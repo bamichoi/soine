@@ -1,6 +1,6 @@
 'use client';
 
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { AdminApiError } from '@/lib/admin-auth-api';
 import {
   DANGER_PRIMARY_BUTTON_CLASS_NAME,
@@ -14,6 +14,10 @@ type ReasonDialogProps = {
   title: string;
   label: string;
   confirmLabel: string;
+  /** 제목 아래 안내 문구 */
+  description?: ReactNode;
+  /** 안내 문구 아래 경고 색 줄 (예: 빠지는 수입) */
+  notice?: ReactNode;
   tone?: 'primary' | 'danger';
   isOpen: boolean;
   onClose: () => void;
@@ -26,6 +30,8 @@ export function ReasonDialog({
   title,
   label,
   confirmLabel,
+  description,
+  notice,
   tone = 'primary',
   isOpen,
   onClose,
@@ -94,6 +100,16 @@ export function ReasonDialog({
         <h2 className="text-lg font-extrabold" id={titleId}>
           {title}
         </h2>
+        {description || notice ? (
+          <div className="flex flex-col gap-2 text-sm leading-6">
+            {description ? <p>{description}</p> : null}
+            {notice ? (
+              <p className="rounded-[12px] bg-[var(--warning-soft)] px-3 py-2 font-semibold text-[var(--warning)]">
+                {notice}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <label className="flex flex-col gap-2 text-sm font-semibold" htmlFor={reasonId}>
           <span>
             {label}

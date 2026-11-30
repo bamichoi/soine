@@ -14,6 +14,8 @@ type Contract = {
   isMyListing: boolean;
   isMyClient: boolean;
   createdAt: Date;
+  completedAt?: Date | null;
+  cancelledAt?: Date | null;
   listing: { name: string };
   meeting: { code: string; customer: { name: string } };
 };
@@ -125,6 +127,35 @@ describe('GoodplaceIncomeService confirmed / expected', () => {
     expect(result.expected).toEqual({ amount: 300, count: 1 });
     expect(result.confirmed).toEqual({ amount: 0, count: 0 });
     expect(result).not.toHaveProperty('cancelledCount');
+  });
+
+  it('leaves out a contract cancelled after completion, even from a past month (ADR-0019)', async () => {
+    const { service } = setup([
+      contract({
+        balanceDueOn: day('2026-10-15'),
+        commission: 250,
+        completedAt: seoul('2026-10-15T15:00:00'),
+        id: 'kept',
+        status: 'completed',
+      }),
+      contract({
+        balanceDueOn: day('2026-10-20'),
+        cancelledAt: seoul('2026-11-27T11:00:00'),
+        commission: 400,
+        completedAt: seoul('2026-10-20T15:00:00'),
+        id: 'broken',
+        status: 'cancelled',
+      }),
+    ]);
+
+    const result = await service.get({ month: '2026-10' }, NOW);
+
+    expect(result.contracts.map((row) => row.id)).toEqual(['kept']);
+    expect(result.confirmed).toEqual({ amount: 250, count: 1 });
+    expect(result.expected).toEqual({ amount: 0, count: 0 });
+    expect(result.months).toEqual([
+      { confirmedAmount: 250, count: 1, expectedAmount: 0, month: 10 },
+    ]);
   });
 
   it('returns the contract fields the list needs', async () => {

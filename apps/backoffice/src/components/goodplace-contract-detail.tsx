@@ -19,7 +19,11 @@ import { PhoneNumber } from '@/components/phone-number';
 import { ReasonDialog } from '@/components/reason-dialog';
 import { AdminApiError } from '@/lib/admin-auth-api';
 import { refreshNotifications } from '@/lib/admin-notifications';
-import { formatInquiryDate } from '@/lib/choidolsang-inquiries-api';
+import {
+  formatInquiryDate,
+  formatSeoulDateTime,
+  getSeoulToday,
+} from '@/lib/choidolsang-inquiries-api';
 import {
   type ContractDetail,
   cancelContract,
@@ -35,7 +39,26 @@ import {
   SECONDARY_BUTTON_CLASS_NAME,
 } from '@/lib/ui';
 
-/** 제목 줄 오른쪽 버튼. 계약예정일 때만 [수정][계약 취소][계약 완료]를 더한다. */
+/** ISO 일시 → 2026.11.20 (한국 날짜) */
+function formatSeoulDate(isoDateTime: string): string {
+  return formatSeoulDateTime(isoDateTime).slice(0, 10);
+}
+
+/**
+ * 완료된 계약을 취소하면 빠지는 수입 안내 (ADR-0019).
+ * 수입은 잔금일 기준이라, 잔금일이 오늘(서울)이거나 지났으면 그 달 확정수입, 아직이면 예정수입에서 빠진다.
+ */
+function getCancelIncomeNotice(contract: ContractDetail, today = getSeoulToday()): string {
+  const [year, month] = contract.balanceDueOn.split('-');
+  const kind = contract.balanceDueOn <= today ? '확정수입' : '예정수입';
+
+  return `${year}년 ${Number(month)}월 ${kind}에서 ${formatManwon(contract.commission)}이 빠져요.`;
+}
+
+/**
+ * 제목 줄 오른쪽 버튼. 계약예정이면 [수정][계약 취소][계약 완료], 계약완료면 [계약 취소]를 더한다.
+ * 계약취소는 최종 상태라 버튼이 없다 (ADR-0019).
+ */
 function ContractActions({
   contract,
   onChange,
@@ -103,7 +126,7 @@ function ContractActions({
                 : '계약 완료로 바꾸지 못했습니다. 잠시 후 다시 시도해 주세요.'
             }
             isOpen={dialog === 'complete'}
-            message="계약을 완료로 바꾸면 미팅과 매물이 계약완료로 바뀝니다. 되돌릴 수 없습니다."
+            message="계약을 완료로 바꾸면 미팅과 매물이 계약완료로 바뀝니다. 계약예정으로 되돌릴 수 없습니다. 완료 뒤 계약이 깨지면 계약 취소를 눌러요."
             onClose={() => setDialog(null)}
             onConfirm={async () => {
               onChange(await completeContract(contract.id));
@@ -112,6 +135,33 @@ function ContractActions({
             }}
             pendingLabel="처리 중..."
             title="계약 완료"
+          />
+        </>
+      ) : null}
+      {contract.status === 'completed' ? (
+        <>
+          <button
+            className={DANGER_BUTTON_CLASS_NAME}
+            onClick={() => setDialog('cancel')}
+            type="button"
+          >
+            계약 취소
+          </button>
+
+          <ReasonDialog
+            confirmLabel="계약 취소"
+            description="완료된 계약을 취소합니다. 미팅은 계약취소, 매물은 미팅중으로 바뀌고 되돌릴 수 없습니다."
+            isOpen={dialog === 'cancel'}
+            label="취소 사유"
+            notice={getCancelIncomeNotice(contract)}
+            onClose={() => setDialog(null)}
+            onConfirm={async (reason) => {
+              onChange(await cancelContract(contract.id, reason));
+              refreshNotifications();
+              setDialog(null);
+            }}
+            title="계약 취소"
+            tone="danger"
           />
         </>
       ) : null}
@@ -232,6 +282,16 @@ function ContractBody({
           <InfoItem isMoney label="수수료">
             {formatManwon(contract.commission)}
           </InfoItem>
+          {contract.completedAt ? (
+            <InfoItem label="완료일">
+              <span className="tabular-nums">{formatSeoulDate(contract.completedAt)}</span>
+            </InfoItem>
+          ) : null}
+          {contract.status === 'cancelled' && contract.cancelledAt ? (
+            <InfoItem label="취소일">
+              <span className="tabular-nums">{formatSeoulDate(contract.cancelledAt)}</span>
+            </InfoItem>
+          ) : null}
           <InfoItem label="내 매물">{contract.isMyListing ? '예' : '아니오'}</InfoItem>
           <InfoItem label="내 손님">{contract.isMyClient ? '예' : '아니오'}</InfoItem>
         </InfoGroup>

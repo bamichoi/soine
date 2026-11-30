@@ -122,6 +122,17 @@ describe('seedDemo', () => {
   });
 });
 
+/** 완료일은 계약완료와, 계약완료 뒤 취소한 계약에만 있다(ADR-0019). */
+function assertCompletedAt(contract) {
+  if (contract.status === 'completed') {
+    assert.notEqual(contract.completedAt, null);
+  } else if (contract.status === 'contracting') {
+    assert.equal(contract.completedAt, null);
+  } else if (contract.completedAt !== null) {
+    assert.ok(contract.completedAt < contract.cancelledAt);
+  }
+}
+
 describe('buildDemoData', () => {
   const data = buildDemoData({ now: NOW });
   const rows = (key) => data[key];
@@ -296,26 +307,48 @@ describe('buildDemoData', () => {
       assert.ok(contract.leaseEndOn > contract.leaseStartOn);
       assert.equal(contract.cancelledAt !== null, contract.status === 'cancelled');
       assert.equal(contract.cancelReason !== null, contract.status === 'cancelled');
-      assert.equal(contract.completedAt !== null, contract.status === 'completed');
+      assertCompletedAt(contract);
     }
     for (const record of rows('goodplace.meeting_records')) {
       assert.ok(linkKeys.has(`${record.meetingId}:${record.listingId}`));
     }
   });
 
-  it('계약취소 사유는 미팅 기록에도 남는다', () => {
+  it('계약취소 사유는 미팅 기록에도 남고, 완료 뒤 취소면 앞에 표시가 붙는다', () => {
     const cancelRecords = rows('goodplace.meeting_records').filter(
       (record) => record.kind === 'contract_cancelled',
     );
     for (const contract of rows('goodplace.contracts').filter(
       (row) => row.status === 'cancelled',
     )) {
+      const content = contract.completedAt
+        ? `[계약완료 뒤 취소] ${contract.cancelReason}`
+        : contract.cancelReason;
       assert.ok(
         cancelRecords.some(
           (record) =>
-            record.meetingId === contract.meetingId && record.content === contract.cancelReason,
+            record.meetingId === contract.meetingId &&
+            record.content === content &&
+            record.recordedOn === toSeoulDateKey(contract.cancelledAt),
         ),
       );
+    }
+  });
+
+  it('계약완료 뒤 취소한 예시가 있고, 미팅은 계약취소·매물은 미팅중이다', () => {
+    const meetings = new Map(rows('goodplace.meetings').map((row) => [row.id, row]));
+    const listings = new Map(rows('goodplace.listings').map((row) => [row.id, row]));
+    const broken = rows('goodplace.contracts').filter(
+      (row) => row.status === 'cancelled' && row.completedAt !== null,
+    );
+
+    assert.ok(broken.length >= 3);
+    // 잔금일이 지난 것(확정수입에서 빠짐)과 아직인 것(예정수입에서 빠짐)이 모두 있다.
+    assert.ok(broken.some((row) => row.balanceDueOn <= TODAY));
+    assert.ok(broken.some((row) => row.balanceDueOn > TODAY));
+    for (const contract of broken) {
+      assert.equal(meetings.get(contract.meetingId).status, 'contract_cancelled');
+      assert.equal(listings.get(contract.listingId).status, 'meeting');
     }
   });
 

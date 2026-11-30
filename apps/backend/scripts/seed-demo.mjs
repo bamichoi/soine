@@ -924,6 +924,15 @@ const CANCEL_REASONS = [
   '전 임차인과 권리금 정산이 틀어져 해제',
   '정화조 용량 문제로 업종 허가가 어려워 해제',
 ];
+/** 계약완료 뒤 취소 사유 (ADR-0019) */
+const COMPLETED_CANCEL_REASONS = [
+  '입주 전 임차인 개업 계획이 무산되어 합의 해지',
+  '잔금 뒤 영업 허가가 나지 않아 임대인과 합의 해지',
+  '임대인이 건물을 매각하며 새 소유주가 승계를 거부해 해지',
+  '입주 직후 누수가 크게 나 임대인과 합의 해지',
+];
+/** 완료 뒤 취소를 미팅 로그에 남길 때 앞에 붙는 표시 (contracts.service.ts COMPLETED_CANCEL_LOG_PREFIX) */
+const COMPLETED_CANCEL_LOG_PREFIX = '[계약완료 뒤 취소] ';
 const SPECIAL_TERMS = [
   '원상복구는 입점 당시 상태를 기준으로 한다',
   '간판 설치 위치는 임대인과 협의해 정한다',
@@ -1313,7 +1322,7 @@ function buildChoidolsang(ctx) {
 
 // ─────────────────────────────── 굿플레이스 ───────────────────────────────
 
-/** 미팅 묶음. 합계 220건. 계약 155건(계약중 32, 계약완료 98, 취소 25) */
+/** 미팅 묶음. 합계 220건. 계약 155건(계약중 32, 계약완료 98, 취소 25). 완료 뒤 취소는 COMPLETED_CANCEL_PLAN에 따로 */
 const MEETING_PLAN = [
   { count: 30, kind: 'future' },
   { count: 4, kind: 'today' },
@@ -1323,6 +1332,11 @@ const MEETING_PLAN = [
   { count: 32, kind: 'contracting', overdue: 11, priorCancel: 5 },
   { count: 98, futureBalance: 4, kind: 'completed', late: 12, priorCancel: 10 },
 ];
+/**
+ * 계약완료 뒤 취소한 미팅 (ADR-0019). 기존 시연 행이 바뀌지 않게 위 묶음을 다 만든 뒤 새 고객·매물로 더한다.
+ * 앞의 pastBalance건은 잔금일이 지났고(확정수입에서 빠짐), 나머지는 잔금일이 아직이다(예정수입에서 빠짐).
+ */
+const COMPLETED_CANCEL_PLAN = { count: 4, pastBalance: 3 };
 const CUSTOMER_COUNT = 170;
 const FREE_LISTING_COUNT = 80;
 const MEETING_HOURS = [10, 11, 13, 14, 15, 16, 17, 19];
@@ -1400,6 +1414,27 @@ function completedTimeline(ctx, spec) {
   return { balanceDueOn, contractedOn, late: spec.late, status: 'completed' };
 }
 
+/** 계약완료 뒤 취소: 잔금일에 완료했다가 며칠~몇 주 뒤 계약이 깨졌다. */
+function completedCancelTimeline(ctx, spec) {
+  const { rng, today } = ctx;
+  if (spec.pastBalance) {
+    const balanceDueOn = addDays(today, -rng.int(6, 70));
+    return {
+      balanceDueOn,
+      completedBeforeCancel: true,
+      contractedOn: addDays(balanceDueOn, -rng.int(7, 40)),
+      status: 'cancelled',
+    };
+  }
+  // 잔금일 전에 먼저 완료로 바꿨다가 잔금일 전에 깨졌다.
+  return {
+    balanceDueOn: addDays(today, rng.int(5, 30)),
+    completedBeforeCancel: true,
+    contractedOn: addDays(today, -rng.int(10, 30)),
+    status: 'cancelled',
+  };
+}
+
 function contractingTimeline(ctx, spec) {
   const { rng, today } = ctx;
   if (spec.overdue) {
@@ -1439,6 +1474,9 @@ function cancelledOnlyTimeline(ctx, spec) {
 function contractTimelines(ctx, spec) {
   if (spec.kind === 'cancelledOnly') {
     return [cancelledOnlyTimeline(ctx, spec)];
+  }
+  if (spec.kind === 'completedCancelled') {
+    return [completedCancelTimeline(ctx, spec)];
   }
   const main =
     spec.kind === 'completed' ? completedTimeline(ctx, spec) : contractingTimeline(ctx, spec);
@@ -1639,9 +1677,34 @@ function buildContract(ctx, books, meeting, listing, timeline) {
   return contract;
 }
 
+/** 계약완료 시각: 잔금일 전 완료, 잔금일이 지나 알림 뒤 완료, 잔금일 당일 완료 중 하나 */
+function pickCompletedAt(ctx, contract, timeline) {
+  const { rng } = ctx;
+  let at;
+  if (timeline.balanceDueOn > ctx.today) {
+    at = ctx.at(minKey(addDays(timeline.contractedOn, rng.int(1, 3)), ctx.today), 10, 19);
+  } else if (timeline.late || rng.chance(0.15)) {
+    at = new Date(contractOverdueSince(timeline.balanceDueOn).getTime() + rng.int(2, 96) * HOUR_MS);
+  } else {
+    at = ctx.at(timeline.balanceDueOn, 11, 18);
+  }
+  return ctx.past(at, contract.createdAt);
+}
+
 function finishContract(ctx, contract, timeline) {
   const { rng } = ctx;
   const overdueSince = contractOverdueSince(timeline.balanceDueOn);
+  if (timeline.completedBeforeCancel) {
+    // 계약완료 뒤 취소: completedAt은 남기고 cancelledAt·cancelReason을 채운다(ADR-0019).
+    contract.completedAt = pickCompletedAt(ctx, contract, timeline);
+    const cancelKey = minKey(
+      addDays(toSeoulDateKey(contract.completedAt), rng.int(2, 30)),
+      ctx.today,
+    );
+    contract.cancelledAt = ctx.past(ctx.at(cancelKey, 10, 20), contract.completedAt);
+    contract.cancelReason = rng.pick(COMPLETED_CANCEL_REASONS);
+    return;
+  }
   if (timeline.status === 'cancelled') {
     const at = timeline.cancelAfterOverdue
       ? new Date(overdueSince.getTime() + rng.int(6, 72) * HOUR_MS)
@@ -1650,15 +1713,7 @@ function finishContract(ctx, contract, timeline) {
     contract.cancelReason = rng.pick(CANCEL_REASONS);
   }
   if (timeline.status === 'completed') {
-    let at;
-    if (timeline.balanceDueOn > ctx.today) {
-      at = ctx.at(minKey(addDays(timeline.contractedOn, rng.int(1, 3)), ctx.today), 10, 19);
-    } else if (timeline.late || rng.chance(0.15)) {
-      at = new Date(overdueSince.getTime() + rng.int(2, 96) * HOUR_MS);
-    } else {
-      at = ctx.at(timeline.balanceDueOn, 11, 18);
-    }
-    contract.completedAt = ctx.past(at, contract.createdAt);
+    contract.completedAt = pickCompletedAt(ctx, contract, timeline);
   }
 }
 
@@ -1693,6 +1748,13 @@ function siteNote(rng, listing, meeting) {
       `전화 상담. 희망 조건 다시 확인(${Number(meeting.desiredPyeongMin)}평 이상, 월 ${formatManwon(meeting.desiredRent)} 안팎). ${listing.name} 자료 전달.`,
   ];
   return rng.pick(templates)();
+}
+
+/** 계약취소 미팅 로그 내용. 완료 뒤 취소면 앞에 표시를 붙인다(contracts.service.ts cancel). */
+function cancelRecordContent(contract) {
+  return contract.completedAt
+    ? `${COMPLETED_CANCEL_LOG_PREFIX}${contract.cancelReason}`
+    : contract.cancelReason;
 }
 
 /** 미팅 기록: 첫 미팅, 중간 기록, 중단·재개, 계약취소, 계약·잔금 기록. 모두 미팅 매물을 관련 매물로 단다. */
@@ -1749,7 +1811,7 @@ function buildMeetingRecords(ctx, meeting, { listings, contracts, stops, lastKey
       // 계약취소 사유는 미팅 로그에도 남는다(contracts.service.ts cancel).
       records.push(
         noteRecord(ctx, meeting, {
-          content: contract.cancelReason,
+          content: cancelRecordContent(contract),
           createdAt: contract.cancelledAt,
           kind: 'contract_cancelled',
           listingId: listing.id,
@@ -1794,10 +1856,11 @@ function buildMeetingCase(ctx, books, spec, customer, pools) {
   const { rng } = ctx;
   const area = rng.pick(GP_AREAS);
   const business = rng.pick(BUSINESSES);
-  const timelines =
-    spec.kind === 'cancelledOnly' || spec.kind === 'contracting' || spec.kind === 'completed'
-      ? contractTimelines(ctx, spec)
-      : [];
+  const timelines = ['cancelledOnly', 'contracting', 'completed', 'completedCancelled'].includes(
+    spec.kind,
+  )
+    ? contractTimelines(ctx, spec)
+    : [];
   const timeline = meetingTimeline(ctx, spec, timelines);
   const meetAt = seoulTime(timeline.meetKey, rng.pick(MEETING_HOURS), rng.pick([0, 30]));
   const fields = meetingFields(ctx, area, business);
@@ -1811,9 +1874,14 @@ function buildMeetingCase(ctx, books, spec, customer, pools) {
     ...fields,
   };
 
-  // 매물: 진행 중 계약 매물은 이 미팅 전용으로 새로 등록, 취소 계약 매물과 나머지는 빈 매물에서 고른다.
-  const activeTimeline = timelines.find((item) => item.status !== 'cancelled');
-  const cancelledTimelines = timelines.filter((item) => item.status === 'cancelled');
+  // 매물: 진행 중·완료(완료 뒤 취소 포함) 계약 매물은 이 미팅 전용으로 새로 등록,
+  // 취소 계약 매물과 나머지는 빈 매물에서 고른다.
+  const activeTimeline = timelines.find(
+    (item) => item.status !== 'cancelled' || item.completedBeforeCancel,
+  );
+  const cancelledTimelines = timelines.filter(
+    (item) => item.status === 'cancelled' && !item.completedBeforeCancel,
+  );
   const listings = [];
   if (activeTimeline) {
     const created = new Date(meeting.createdAt.getTime() - rng.int(3, 60) * DAY_MS);
@@ -1833,7 +1901,11 @@ function buildMeetingCase(ctx, books, spec, customer, pools) {
     pools.usedForCancel.add(listing);
   }
   listings.push(...cancelListings);
-  const extraCount = activeTimeline || cancelledTimelines.length ? rng.int(0, 2) : rng.int(1, 3);
+  // 완료 뒤 취소 미팅은 기존 빈 매물 행을 바꾸지 않게 다른 매물을 더하지 않는다.
+  let extraCount = 0;
+  if (spec.kind !== 'completedCancelled') {
+    extraCount = activeTimeline || cancelledTimelines.length ? rng.int(0, 2) : rng.int(1, 3);
+  }
   listings.push(
     ...pickFreeListings(ctx, books, area, extraCount, meeting.createdAt, new Set(listings)),
   );
@@ -1974,6 +2046,32 @@ function buildGoodplace(ctx) {
   const notifications = buildGoodplaceNotifications(ctx, contracts, listingsById, meetingsById);
   syncListingRows(ctx, listings, contracts, links, meetingsById);
 
+  finishCustomers(ctx, customers, meetings);
+  const extra = buildCompletedCancelCases(ctx, books);
+
+  return {
+    'goodplace.contracts': [...contracts, ...extra.contracts],
+    'goodplace.customers': [...customers, ...extra.customers],
+    'goodplace.listings': [...listings, ...extra.listings],
+    'goodplace.meeting_listings': [...links, ...extra.links],
+    'goodplace.meeting_records': [...records, ...extra.records],
+    'goodplace.meetings': [...meetings, ...extra.meetings],
+    'goodplace.notifications': [...notifications, ...extra.notifications],
+  };
+}
+
+function newCustomer(ctx, books) {
+  return {
+    code: ctx.code(),
+    id: ctx.uuid(),
+    name: books.name(),
+    phone: books.customerPhone(),
+  };
+}
+
+/** 고객 등록 시각·메모: 첫 미팅보다 조금 앞에 등록했다. */
+function finishCustomers(ctx, customers, meetings) {
+  const { rng } = ctx;
   for (const customer of customers) {
     const own = meetings.filter((meeting) => meeting.customerId === customer.id);
     const firstMeeting = own.reduce((a, b) => (a.createdAt < b.createdAt ? a : b));
@@ -1990,15 +2088,44 @@ function buildGoodplace(ctx) {
       customer.createdAt,
     );
   }
+}
+
+/**
+ * 계약완료 뒤 취소한 미팅 (ADR-0019). 기존 행을 만든 뒤에 새 고객·새 매물로만 만들어 기존 시연 행이 바뀌지 않는다.
+ * 계약은 cancelled이고 completedAt·cancelledAt·cancelReason이 모두 있다. 미팅은 계약취소, 매물은 미팅중이다.
+ */
+function buildCompletedCancelCases(ctx, books) {
+  const pools = { contractListings: [], usedForCancel: new Set() };
+  const customers = Array.from({ length: COMPLETED_CANCEL_PLAN.count }, () =>
+    newCustomer(ctx, books),
+  );
+  const cases = customers.map((customer, index) =>
+    buildMeetingCase(
+      ctx,
+      books,
+      { kind: 'completedCancelled', pastBalance: index < COMPLETED_CANCEL_PLAN.pastBalance },
+      customer,
+      pools,
+    ),
+  );
+  const meetings = cases.map((item) => item.meeting);
+  const contracts = cases.flatMap((item) => item.contracts);
+  const links = cases.flatMap((item) => item.links);
+  const listings = pools.contractListings;
+  const meetingsById = new Map(meetings.map((meeting) => [meeting.id, meeting]));
+  const listingsById = new Map(listings.map((listing) => [listing.id, listing]));
+  const notifications = buildGoodplaceNotifications(ctx, contracts, listingsById, meetingsById);
+  syncListingRows(ctx, listings, contracts, links, meetingsById);
+  finishCustomers(ctx, customers, meetings);
 
   return {
-    'goodplace.contracts': contracts,
-    'goodplace.customers': customers,
-    'goodplace.listings': listings,
-    'goodplace.meeting_listings': links,
-    'goodplace.meeting_records': records,
-    'goodplace.meetings': meetings,
-    'goodplace.notifications': notifications,
+    contracts,
+    customers,
+    links,
+    listings,
+    meetings,
+    notifications,
+    records: cases.flatMap((item) => item.records),
   };
 }
 
