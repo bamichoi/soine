@@ -294,15 +294,125 @@ describe('GoodplaceContractsService complete and cancel', () => {
     expect(listingOf('listing-b')?.status).toBe('meeting');
   });
 
-  it('refuses to complete or cancel a contract that is not in progress', async () => {
+  it('refuses to complete a completed contract again', async () => {
     const { service } = setup({
       contracts: [
         { id: 'contract-1', listingId: 'listing-a', meetingId: 'meeting-1', status: 'completed' },
       ],
     });
 
+    await expect(service.complete('contract-1')).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('refuses to cancel or complete a cancelled contract with 409', async () => {
+    const { db, service } = setup({
+      contracts: [
+        { id: 'contract-1', listingId: 'listing-a', meetingId: 'meeting-1', status: 'cancelled' },
+      ],
+      meetingStatus: 'contract_cancelled',
+    });
+
     await expect(service.cancel('contract-1', '사유')).rejects.toBeInstanceOf(ConflictException);
     await expect(service.complete('contract-1')).rejects.toBeInstanceOf(ConflictException);
+    expect(db.records).toHaveLength(0);
+  });
+
+  it('refuses to edit a completed contract', async () => {
+    const { service } = setup({
+      contracts: [
+        { id: 'contract-1', listingId: 'listing-a', meetingId: 'meeting-1', status: 'completed' },
+      ],
+      listings: [listing('listing-a', 'contracted')],
+      meetingStatus: 'contracted',
+    });
+
+    await expect(service.update('contract-1', FIELDS)).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('GoodplaceContractsService cancel after completion (ADR-0019)', () => {
+  const COMPLETED_AT = new Date('2026-11-20T05:00:00.000Z');
+  const completed = {
+    contracts: [
+      {
+        completedAt: COMPLETED_AT,
+        id: 'contract-1',
+        listingId: 'listing-a',
+        meetingId: 'meeting-1',
+        status: 'completed',
+      } as FakeContract,
+    ],
+    listings: [listing('listing-a', 'contracted'), listing('listing-b', 'available')],
+    meetingStatus: 'contracted',
+  };
+
+  it('cancels a completed contract and keeps completedAt', async () => {
+    const { db, service } = setup(completed);
+
+    await service.cancel('contract-1', '임차인 사정으로 해지');
+
+    expect(db.contracts[0]).toEqual(
+      expect.objectContaining({
+        cancelReason: '임차인 사정으로 해지',
+        cancelledAt: expect.any(Date),
+        completedAt: COMPLETED_AT,
+        status: 'cancelled',
+      }),
+    );
+  });
+
+  it('marks the meeting log but keeps only the reason on the contract', async () => {
+    const { db, service } = setup(completed);
+
+    await service.cancel('contract-1', '임차인 사정으로 해지');
+
+    expect(db.records).toEqual([
+      expect.objectContaining({
+        content: '[계약완료 뒤 취소] 임차인 사정으로 해지',
+        kind: 'contract_cancelled',
+        meetingId: 'meeting-1',
+        recordedOn: expect.any(Date),
+      }),
+    ]);
+    expect(db.contracts[0]?.cancelReason).toBe('임차인 사정으로 해지');
+  });
+
+  it('moves the meeting to contract_cancelled and the listings back to meeting', async () => {
+    const { listing: listingOf, meeting, service } = setup(completed);
+
+    await service.cancel('contract-1', '사유');
+
+    expect(meeting('meeting-1')?.status).toBe('contract_cancelled');
+    expect(listingOf('listing-a')?.status).toBe('meeting');
+    expect(listingOf('listing-b')?.status).toBe('meeting');
+  });
+
+  it('locks the meeting before the contract', async () => {
+    const { db, service } = setup(completed);
+
+    await service.cancel('contract-1', '사유');
+
+    expect(db.locks.slice(0, 2)).toEqual(['meetings:meeting-1', 'contracts:contract-1']);
+  });
+
+  it('lets the same meeting start a new contract after the cancel', async () => {
+    const { db, listing: listingOf, meeting, service } = setup(completed);
+
+    await service.cancel('contract-1', '사유');
+    await service.create({ ...FIELDS, listingId: 'listing-a', meetingCode: CODE });
+
+    expect(db.contracts).toHaveLength(2);
+    expect(meeting('meeting-1')?.status).toBe('contracting');
+    expect(listingOf('listing-a')?.status).toBe('contracting');
+  });
+
+  it('refuses a second cancel with 409', async () => {
+    const { db, service } = setup(completed);
+
+    await service.cancel('contract-1', '사유');
+
+    await expect(service.cancel('contract-1', '다시')).rejects.toBeInstanceOf(ConflictException);
+    expect(db.records).toHaveLength(1);
   });
 });
 

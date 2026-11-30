@@ -38,7 +38,10 @@ export const goodplaceFlowGuide: GuideArticlePart = {
     },
     {
       callouts: [
-        { text: '`계약 완료`는 되돌릴 수 없어요. 잔금을 받은 뒤에 눌러요.', tone: 'warning' },
+        {
+          text: '`계약 완료`는 계약예정으로 되돌릴 수 없어요. 잔금을 받은 뒤에 눌러요. 완료 뒤 계약이 깨지면 `계약 취소`를 눌러요.',
+          tone: 'warning',
+        },
       ],
       does: ['계약은 언제나 미팅에서 시작해요. 계약 화면에서 바로 만들지 않아요.'],
       related: ['contracts', 'income'],
