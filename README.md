@@ -65,6 +65,40 @@ ADMIN_PASSWORD='...' pnpm --filter @soine/backend admin:create -- <services> <em
 - 자기 자신 삭제, 자기 계정에서 지금 보고 있는 서비스 권한 빼기, 권한 0개는 막힌다.
 - 로그인 화면에서 고른 서비스 권한이 없으면 로그인되지 않는다. 권한이 두 개 이상이면 헤더에서 서비스를 전환한다.
 
+## 운영 배포
+
+EC2 한 대에서 Docker Compose로 앱 3개와 Caddy(자동 HTTPS)를 띄우고, DB는 RDS를 쓴다
+(`docs/adr/ADR-0017-AWS-첫-운영-배포.md`). 파일은 `apps/*/Dockerfile`, `deploy/`에 있다.
+
+1. 이미지 빌드(저장소 루트에서, arm64)와 ECR push. 태그는 `main`의 짧은 커밋 해시를 쓴다.
+
+   ```bash
+   TAG=$(git rev-parse --short HEAD)
+   REGISTRY=<계정>.dkr.ecr.ap-northeast-2.amazonaws.com
+   docker build --platform linux/arm64 -f apps/backend/Dockerfile -t $REGISTRY/soine/backend:$TAG .
+   docker build --platform linux/arm64 -f apps/backoffice/Dockerfile -t $REGISTRY/soine/backoffice:$TAG .
+   docker build --platform linux/arm64 -f apps/choidolsang-web/Dockerfile \
+     --build-arg NEXT_PUBLIC_SITE_URL=https://<WEB_HOST> -t $REGISTRY/soine/choidolsang-web:$TAG .
+   # 세 이미지를 docker push 한다. Next.js 이미지 두 개를 동시에 빌드하면 메모리가 모자랄 수 있다.
+   ```
+
+2. 설정값은 SSM Parameter Store `/soine/prod/{backend,caddy,bootstrap}/<키>`에 둔다. 키 목록과 설명은
+   `deploy/.env.example`. 비밀값은 사람이 직접 넣고 저장소·문서에 적지 않는다.
+3. EC2의 `/opt/soine/`에 `deploy/deploy.sh`, `deploy/compose.prod.yml`, `deploy/Caddyfile`을 두고 실행한다.
+
+   ```bash
+   sudo /opt/soine/deploy.sh <TAG>
+   ```
+
+   SSM → env 파일(600) → 이미지 pull → `prisma migrate deploy` → 최초 관리자(`admin:bootstrap`) →
+   `docker compose up -d` → `https://<API_HOST>/health` 순서로 돌고, 어느 단계든 실패하면 멈춘다.
+   되돌릴 때는 이전 태그로 다시 실행한다(마지막 성공 태그: `/opt/soine/current-tag`).
+4. 첫 배포 뒤 최초 관리자로 로그인되는지 확인하고, SSM의 `/soine/prod/bootstrap/INITIAL_ADMIN_PASSWORD`를
+   지운 다음 '내 비밀번호 바꾸기'로 비밀번호를 바꾼다.
+
+- 최초 관리자 명령(`pnpm --filter @soine/backend admin:bootstrap`)은 관리자가 한 명이라도 있으면 아무것도 하지 않는다.
+- 도메인을 사면 SSM의 주소 값을 바꾸고 `choidolsang-web` 이미지를 다시 빌드한다(ADR-0017 3절).
+
 ## 검증
 
 ```bash

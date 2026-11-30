@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# EC2 배포 스크립트 (ADR-0017 7-3). root로 실행한다. 어느 단계든 실패하면 멈추고, 그 뒤 단계는 하지 않는다.
+#
+# 사용법: sudo /opt/soine/deploy.sh <이미지 태그(짧은 커밋 해시)>
+#
+# 순서:
+#   1. SSM /soine/prod/* 값을 읽어 env 파일(600, root)을 쓴다.
+#   2. ECR 로그인 → 이 태그의 이미지 3개를 pull한다.
+#   3. 마이그레이션(prisma migrate deploy)을 일회성 컨테이너로 돌린다.
+#   4. 최초 관리자(admin:bootstrap)를 일회성 컨테이너로 돌린다. 관리자가 있으면 건너뛴다.
+#   5. docker compose up -d (backend → backoffice → choidolsang-web → caddy).
+#   6. 컨테이너 안과 https://<API_HOST>/health 를 확인한다.
+# 되돌리기: 이전 태그로 이 스크립트를 다시 돌린다(마지막 성공 태그는 /opt/soine/current-tag).
+#
+# 이 스크립트는 비밀값을 출력하지 않는다. set -x를 켜지 않는다.
+set -euo pipefail
+
+readonly AWS_REGION="${AWS_REGION:-ap-northeast-2}"
+readonly SSM_PREFIX="${SOINE_SSM_PREFIX:-/soine/prod}"
+readonly ENV_DIR="${SOINE_ENV_DIR:-/opt/soine/env}"
+readonly STATE_DIR="${SOINE_STATE_DIR:-/opt/soine}"
+readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly COMPOSE_FILE="${SCRIPT_DIR}/compose.prod.yml"
+
+log() {
+  printf '[deploy %s] %s\n' "$(date -u +%H:%M:%S)" "$*"
+}
+
+die() {
+  printf '[deploy] error: %s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  echo "usage: $0 <image-tag>" >&2
+  exit 2
+}
+
+[[ $# -eq 1 ]] || usage
+IMAGE_TAG="$1"
+[[ "$IMAGE_TAG" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || die "invalid image tag"
+[[ "$IMAGE_TAG" != latest ]] || die "use a commit tag, not latest"
+[[ $EUID -eq 0 ]] || die "run as root (env files are root-only)"
+[[ -f "$COMPOSE_FILE" && -f "${SCRIPT_DIR}/Caddyfile" ]] || die "compose.prod.yml and Caddyfile must sit next to this script"
+command -v aws >/dev/null || die "aws CLI is required"
+docker compose version >/dev/null || die "docker compose is required"
+
+# ECR 주소는 인스턴스 역할의 계정으로 정한다. 따로 주려면 SOINE_IMAGE_REGISTRY를 넣는다.
+if [[ -z "${SOINE_IMAGE_REGISTRY:-}" ]]; then
+  account_id="$(aws sts get-caller-identity --query Account --output text)"
+  SOINE_IMAGE_REGISTRY="${account_id}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+fi
+export SOINE_IMAGE_REGISTRY SOINE_IMAGE_TAG="$IMAGE_TAG" SOINE_ENV_DIR="$ENV_DIR"
+
+compose() {
+  docker compose -f "$COMPOSE_FILE" "$@"
+}
+
+# 최초 관리자 비밀번호가 디스크에 남지 않도록, 끝나거나 실패하면 bootstrap.env를 지운다.
+cleanup() {
+  rm -f "${ENV_DIR}/bootstrap.env" "${ENV_DIR}"/.*.tmp
+}
+trap cleanup EXIT
+
+# SSM 경로 하나를 env 파일 하나로 쓴다. 값은 출력하지 않는다.
+#   $1: SSM 하위 경로(backend, caddy, bootstrap)  $2: 파일 이름  $3...: 꼭 있어야 하는 키
+write_env_file() {
+  local section="$1" file="$2"
+  shift 2
+  local target="${ENV_DIR}/${file}"
+  local tmp="${ENV_DIR}/.${file}.tmp"
+  local name key value
+  local -a found=()
+
+  local parameters
+  # 프로세스 치환 안의 실패는 set -e에 걸리지 않으므로 먼저 변수로 받는다.
+  parameters="$(aws ssm get-parameters-by-path \
+    --region "$AWS_REGION" \
+    --path "${SSM_PREFIX}/${section}/" \
+    --with-decryption \
+    --query 'Parameters[].[Name,Value]' \
+    --output text)"
+
+  ( umask 077 && : >"$tmp" )
+  # 텍스트 출력은 "이름<TAB>값" 한 줄씩이다. 값에 줄바꿈이 있으면 다음 줄이 이름 검사에서 걸린다.
+  while IFS=$'\t' read -r name value; do
+    [[ -n "$name" && "$name" != None ]] || continue
+    key="${name##*/}"
+    [[ "$name" == "${SSM_PREFIX}/${section}/${key}" ]] || die "unexpected SSM parameter path under ${section}"
+    [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || die "invalid key name under ${section}"
+    # compose env_file에서 작은따옴표 값은 글자 그대로 읽는다($ 치환 없음). 작은따옴표 자체는 못 쓴다.
+    [[ "$value" != *"'"* ]] || die "${section}/${key} must not contain a single quote"
+    printf "%s='%s'\n" "$key" "$value" >>"$tmp"
+    found+=("$key")
+  done <<<"$parameters"
+
+  for key in "$@"; do
+    [[ " ${found[*]-} " == *" ${key} "* ]] || die "missing SSM parameter ${SSM_PREFIX}/${section}/${key}"
+  done
+
+  chmod 600 "$tmp"
+  chown root:root "$tmp"
+  mv -f "$tmp" "$target"
+  log "wrote ${target} (${#found[@]} keys)"
+}
+
+# 1. env 파일
+log "1/6 reading SSM ${SSM_PREFIX}"
+install -d -m 700 -o root -g root "$ENV_DIR"
+write_env_file backend backend.env DATABASE_URL ADMIN_SESSION_SECRET CHOIDOLSANG_WEB_URL BACKOFFICE_URL
+write_env_file caddy caddy.env WEB_HOST ADMIN_HOST API_HOST
+# 최초 관리자 값은 계정을 만든 뒤 지워도 된다. 관리자가 이미 있으면 bootstrap이 값을 보지 않는다.
+write_env_file bootstrap bootstrap.env
+
+api_host="$(sed -n "s/^API_HOST='\(.*\)'$/\1/p" "${ENV_DIR}/caddy.env")"
+[[ -n "$api_host" ]] || die "API_HOST is empty"
+
+# 2. 이미지
+log "2/6 pulling images ${SOINE_IMAGE_REGISTRY}/soine/*:${IMAGE_TAG}"
+aws ecr get-login-password --region "$AWS_REGION" |
+  docker login --username AWS --password-stdin "$SOINE_IMAGE_REGISTRY" >/dev/null
+compose pull backend backoffice choidolsang-web caddy
+
+# 3. 마이그레이션. 실패하면 여기서 멈추고 돌고 있는 앱은 그대로 둔다.
+log "3/6 prisma migrate deploy"
+compose run --rm --no-deps migrate
+
+# 4. 최초 관리자
+log "4/6 admin bootstrap"
+compose run --rm --no-deps admin-bootstrap
+rm -f "${ENV_DIR}/bootstrap.env"
+
+# 5. 앱 재시작. 바뀐 컨테이너만 다시 만든다. Caddyfile은 바인드 마운트라 따로 다시 읽힌다.
+log "5/6 docker compose up"
+compose up -d --remove-orphans --wait --wait-timeout 180 backend backoffice choidolsang-web
+compose up -d caddy
+compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null
+
+# 6. 확인. 첫 배포는 Caddy가 인증서를 받는 동안 잠깐 실패할 수 있어 몇 번 다시 시도한다.
+log "6/6 health check https://${api_host}/health"
+health=''
+for _ in $(seq 1 30); do
+  if health="$(curl -fsS --max-time 5 "https://${api_host}/health")"; then
+    break
+  fi
+  health=''
+  sleep 5
+done
+[[ "$health" == *'"status":"ok"'* ]] || die "health check failed. Roll back: $0 \$(cat ${STATE_DIR}/current-tag)"
+
+printf '%s\n' "$IMAGE_TAG" >"${STATE_DIR}/current-tag"
+log "done: ${IMAGE_TAG}"
