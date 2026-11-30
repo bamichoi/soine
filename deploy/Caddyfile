@@ -1,0 +1,20 @@
+# 운영 리버스 프록시 (ADR-0017 1절). Caddy가 인증서를 자동으로 받고 http를 https로 넘긴다.
+# 주소는 환경변수로 받는다(/opt/soine/env/caddy.env). 도메인을 사면 값만 바꾼다.
+#   임시: WEB_HOST=3-35-10-20.sslip.io  ADMIN_HOST=admin.3-35-10-20.sslip.io  API_HOST=api.3-35-10-20.sslip.io
+#   도메인: WEB_HOST=choidolsang.com    ADMIN_HOST=admin.choidolsang.com     API_HOST=api.choidolsang.com
+# reverse_proxy는 X-Forwarded-For·Proto·Host를 붙이고, 밖에서 들어온 같은 헤더는 믿지 않고 덮어쓴다.
+
+{$WEB_HOST} {
+	encode zstd gzip
+	reverse_proxy choidolsang-web:4000
+}
+
+{$ADMIN_HOST} {
+	encode zstd gzip
+	reverse_proxy backoffice:4002
+}
+
+{$API_HOST} {
+	encode zstd gzip
+	reverse_proxy backend:4001
+}
