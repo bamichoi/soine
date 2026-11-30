@@ -70,7 +70,13 @@ ADMIN_PASSWORD='...' pnpm --filter @soine/backend admin:create -- <services> <em
 EC2 한 대에서 Docker Compose로 앱 3개와 Caddy(자동 HTTPS)를 띄우고, DB는 RDS를 쓴다
 (`docs/adr/ADR-0017-AWS-첫-운영-배포.md`). 파일은 `apps/*/Dockerfile`, `deploy/`에 있다.
 
-1. 이미지 빌드(저장소 루트에서, arm64)와 ECR push. 태그는 `main`의 짧은 커밋 해시를 쓴다.
+**자동 배포(CD)**: `main`에 머지되면 `.github/workflows/deploy.yml`이 이미지 3개를 arm64로 빌드해 ECR에 올리고
+(태그: 커밋 해시), SSM으로 EC2에 배포 파일을 올린 뒤 `deploy.sh <태그>`를 돌린다. 실패하면 Actions가 실패로 남고
+운영은 이전 컨테이너 그대로다. AWS는 OIDC 역할 `soine-github-deploy`(이 저장소 `main`에서만)로 인증하며,
+저장소 변수 `AWS_DEPLOY_ROLE_ARN`, `SOINE_EC2_INSTANCE_ID`, `SOINE_WEB_HOST`를 쓴다. Actions 화면에서 수동 실행도 된다.
+아래는 같은 일을 손으로 할 때의 순서다.
+
+1. 이미지 빌드(저장소 루트에서, arm64)와 ECR push. 태그는 `main`의 커밋 해시를 쓴다.
 
    ```bash
    TAG=$(git rev-parse --short HEAD)
