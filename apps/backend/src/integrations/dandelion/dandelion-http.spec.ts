@@ -16,6 +16,9 @@ import { DANDELION_KEY_CONFIG } from './dandelion-signature.guard';
 const CHOIDOLSANG_SECRET = '5'.repeat(64);
 const GOODPLACE_SECRET = '6'.repeat(64);
 const CONCEPT_ID = '33333333-3333-4333-8333-333333333333';
+const ADMIN_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const RUN_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const ACTION_REQUEST_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
 function createFakePrisma() {
   const concept = {
@@ -39,6 +42,18 @@ function createFakePrisma() {
 
   return {
     $executeRaw: jest.fn(() => Promise.resolve(0)),
+    // 초이돌상 권한이 있는 직원은 ADMIN_ID 한 명
+    adminServiceAccess: {
+      findUnique: jest.fn(
+        ({ where }: { where: { adminId_service: { adminId: string; service: string } } }) =>
+          Promise.resolve(
+            where.adminId_service.adminId === ADMIN_ID &&
+              where.adminId_service.service === 'choidolsang'
+              ? { admin: { name: '홍길동' } }
+              : null,
+          ),
+      ),
+    },
     $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
     dandelionAuditLog: { create: jest.fn(() => Promise.resolve({})) },
     dandelionIdempotencyRecord: { createMany: jest.fn(() => Promise.resolve({ count: 1 })) },
@@ -245,6 +260,149 @@ describe('dandelion HTTP flow', () => {
       code: 'NOT_FOUND',
       details: { resource: 'route' },
       message: '대상을 찾을 수 없습니다.',
+    });
+  });
+
+  describe('actor and context (ADR-0021 7)', () => {
+    const path = '/integrations/dandelion/v1/concepts';
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+    });
+
+    it('C10 accepts actor and context without an unknown-field 400 and audits the soine name', async () => {
+      const body = JSON.stringify({
+        actor: { id: ADMIN_ID, name: '본문 이름' },
+        context: { action_request_id: ACTION_REQUEST_ID, run_id: RUN_ID },
+        name: '한복',
+        price: 1000,
+      });
+
+      await request(app.getHttpServer())
+        .post(path)
+        .set(signed('POST', path, body, { idempotencyKey: 'key-actor-0001' }))
+        .send(body)
+        .expect(201);
+
+      expect(prisma.tx.choidolsangConcept.create).toHaveBeenCalled();
+      expect(prisma.tx.dandelionAuditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actionRequestId: ACTION_REQUEST_ID,
+          actorId: ADMIN_ID,
+          actorName: '홍길동',
+          outcome: 'succeeded',
+          runId: RUN_ID,
+        }),
+      });
+    });
+
+    it('replays the same result for the same key and body, actor included', async () => {
+      const body = JSON.stringify({ actor: { id: ADMIN_ID }, name: '한복', price: 1000 });
+      const headers = signed('POST', path, body, { idempotencyKey: 'key-actor-0002' });
+      const first = await request(app.getHttpServer())
+        .post(path)
+        .set(headers)
+        .send(body)
+        .expect(201);
+      const stored = (
+        prisma.tx.dandelionIdempotencyRecord.create.mock.calls as unknown as [
+          { data: Record<string, unknown> },
+        ][]
+      )[0]![0].data;
+      prisma.tx.dandelionIdempotencyRecord.findUnique.mockImplementationOnce(() =>
+        Promise.resolve({ ...stored, expiresAt: new Date(Date.now() + 60_000) } as never),
+      );
+      const second = await request(app.getHttpServer())
+        .post(path)
+        .set(headers)
+        .send(body)
+        .expect(201);
+
+      expect(second.body).toEqual(first.body);
+      expect(second.headers['idempotent-replayed']).toBe('true');
+      expect(prisma.tx.choidolsangConcept.create).toHaveBeenCalledTimes(1);
+      expect(prisma.dandelionAuditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ actorId: ADMIN_ID, outcome: 'replayed' }),
+      });
+    });
+
+    it('answers 422 when the same key is reused with a different actor', async () => {
+      const body = JSON.stringify({ actor: { id: ADMIN_ID }, name: '한복', price: 1000 });
+      await request(app.getHttpServer())
+        .post(path)
+        .set(signed('POST', path, body, { idempotencyKey: 'key-actor-0003' }))
+        .send(body)
+        .expect(201);
+      const stored = (
+        prisma.tx.dandelionIdempotencyRecord.create.mock.calls as unknown as [
+          { data: Record<string, unknown> },
+        ][]
+      )[0]![0].data;
+      prisma.tx.dandelionIdempotencyRecord.findUnique.mockImplementationOnce(() =>
+        Promise.resolve({ ...stored, expiresAt: new Date(Date.now() + 60_000) } as never),
+      );
+      const changed = JSON.stringify({
+        actor: { id: ADMIN_ID, name: '홍길동' },
+        name: '한복',
+        price: 1000,
+      });
+
+      const response = await request(app.getHttpServer())
+        .post(path)
+        .set(signed('POST', path, changed, { idempotencyKey: 'key-actor-0003' }))
+        .send(changed)
+        .expect(422);
+
+      expect(response.body.error.code).toBe('IDEMPOTENCY_MISMATCH');
+    });
+
+    it('answers 403 actor_not_allowed for an admin without the service and audits the id', async () => {
+      const otherId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+      const body = JSON.stringify({ actor: { id: otherId }, name: '한복', price: 1000 });
+      const response = await request(app.getHttpServer())
+        .post(path)
+        .set(signed('POST', path, body))
+        .send(body)
+        .expect(403);
+
+      expect(response.body.error).toEqual({
+        code: 'FORBIDDEN',
+        details: { reason: 'actor_not_allowed' },
+        message: '이 작업을 할 권한이 없습니다.',
+      });
+      expect(prisma.tx.choidolsangConcept.create).not.toHaveBeenCalled();
+      expect(prisma.dandelionAuditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ actorId: otherId, actorName: null, outcome: 'rejected' }),
+      });
+    });
+
+    it('answers 400 for a malformed actor before the DTO and leaves actor_id empty', async () => {
+      const body = JSON.stringify({ actor: { id: 'admin-1' }, name: '한복', price: 1000 });
+      const response = await request(app.getHttpServer())
+        .post(path)
+        .set(signed('POST', path, body))
+        .send(body)
+        .expect(400);
+
+      expect(response.body.error.details).toEqual({ fields: ['actor.id'] });
+      expect(prisma.dandelionAuditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ actorId: null, statusCode: 400 }),
+      });
+    });
+
+    it('P1 ping accepts an actor and audits it', async () => {
+      const ping = '/integrations/dandelion/v1/ping';
+      const body = JSON.stringify({ actor: { id: ADMIN_ID } });
+
+      await request(app.getHttpServer())
+        .post(ping)
+        .set(signed('POST', ping, body))
+        .send(body)
+        .expect(200);
+
+      expect(prisma.dandelionAuditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ actorId: ADMIN_ID, actorName: '홍길동', action: 'ping' }),
+      });
     });
   });
 

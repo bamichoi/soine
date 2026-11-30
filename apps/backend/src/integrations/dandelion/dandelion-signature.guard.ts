@@ -11,6 +11,7 @@
 //  7. 키가 꺼져 있음 → 403 key_disabled
 //  8. 키의 서비스 ≠ 엔드포인트 서비스 → 403 service_not_allowed
 //  9. 키별 한도 → 429
+//  (다음 가드 DandelionActorGuard: actor·context 형식 → 400, 없는 직원·권한 없음 → 403 (ADR-0021 7))
 //  (10. DTO 검증은 전역 ValidationPipe → 400, 11. 멱등·업무는 DandelionIdempotencyService)
 // 누구인지 확인 못 하면 401, 누구인지는 맞지만 허락되지 않으면 403.
 import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';

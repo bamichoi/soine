@@ -575,28 +575,38 @@ model DandelionIdempotencyRecord {
 
 /// 단델리온 연동 감사 로그 (ADR-0020). 인증을 통과한 요청마다 한 줄. 요청·응답 본문은 넣지 않는다. 1년 보관.
 model DandelionAuditLog {
-  id             String   @id @default(uuid()) @db.Uuid
-  requestId      String   @db.Uuid
-  keyId          String   @db.VarChar(64)
-  service        String   @db.VarChar(20)
-  secretSlot     Int
-  clientIp       String?  @db.VarChar(45)
-  action         String   @db.VarChar(60)
-  method         String   @db.VarChar(10)
-  path           String   @db.VarChar(500)
-  idempotencyKey String?  @db.VarChar(200)
-  requestHash    String?  @db.Char(64)
-  targetType     String?  @db.VarChar(40)
-  targetId       String?  @db.Uuid
-  statusCode     Int
-  errorCode      String?  @db.VarChar(40)
+  id              String   @id @default(uuid()) @db.Uuid
+  requestId       String   @db.Uuid
+  keyId           String   @db.VarChar(64)
+  service         String   @db.VarChar(20)
+  secretSlot      Int
+  clientIp        String?  @db.VarChar(45)
+  action          String   @db.VarChar(60)
+  method          String   @db.VarChar(10)
+  path            String   @db.VarChar(500)
+  idempotencyKey  String?  @db.VarChar(200)
+  requestHash     String?  @db.Char(64)
+  targetType      String?  @db.VarChar(40)
+  targetId        String?  @db.Uuid
+  statusCode      Int
+  errorCode       String?  @db.VarChar(40)
   /// succeeded | rejected | replayed | failed
-  outcome        String   @db.VarChar(20)
-  durationMs     Int
-  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  outcome         String   @db.VarChar(20)
+  durationMs      Int
+  /// 단델리온에서 실행한 직원(admin.admins.id, ADR-0021 7-5). 외래키 없음(integration 스키마 규칙).
+  /// actor가 없거나(전환 기간·ping) 형식이 틀리면 NULL
+  actorId         String?  @db.Uuid
+  /// 받을 때의 soine 직원 이름(admin.admins.name). 본문 actor.name이 아니다. 이름이 바뀌어도 그때 값을 남긴다
+  actorName       String?  @db.VarChar(100)
+  /// 단델리온 실행 id(본문 context.run_id, 선택). 형식만 검증한다
+  runId           String?  @db.Uuid
+  /// 단델리온 승인 요청 id(본문 context.action_request_id, 선택). 대화창 승인 기록과 잇는 데 쓴다
+  actionRequestId String?  @db.Uuid
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([createdAt], map: "dandelion_audit_logs_created_at_idx")
   @@index([keyId, createdAt(sort: Desc)], map: "dandelion_audit_logs_key_id_idx")
+  @@index([actorId, createdAt(sort: Desc)], map: "dandelion_audit_logs_actor_id_idx")
   @@index([targetId], map: "dandelion_audit_logs_target_id_idx")
   @@map("dandelion_audit_logs")
   @@schema("integration")

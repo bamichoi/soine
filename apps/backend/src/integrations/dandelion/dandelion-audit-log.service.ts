@@ -41,6 +41,9 @@ export class DandelionAuditLogService {
   ): Prisma.DandelionAuditLogCreateManyInput {
     return {
       action: (ctx.action ?? 'unknown').slice(0, 60),
+      actionRequestId: ctx.runContext?.actionRequestId ?? null,
+      actorId: ctx.actor?.id ?? null,
+      actorName: ctx.actor?.name ?? null,
       clientIp: ctx.clientIp,
       durationMs: Math.max(0, Date.now() - ctx.startedAt),
       errorCode: entry.errorCode ?? null,
@@ -51,6 +54,7 @@ export class DandelionAuditLogService {
       path: ctx.path.slice(0, 500),
       requestHash: ctx.auth.requestHash,
       requestId: ctx.requestId,
+      runId: ctx.runContext?.runId ?? null,
       secretSlot: ctx.auth.secretSlot,
       service: ctx.auth.service,
       statusCode: entry.statusCode,
