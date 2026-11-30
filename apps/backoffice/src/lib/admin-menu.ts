@@ -17,6 +17,8 @@ export const ADMIN_MENUS: Record<AdminService, AdminMenuItem[]> = {
     { href: '/choidolsang/concepts', icon: 'sparkles', label: '돌상 컨셉' },
     { href: '/choidolsang/marketing', icon: 'megaphone', label: '마케팅' },
     { href: '/choidolsang/sales', icon: 'chart-bar', label: '매출' },
+    { href: '/choidolsang/agent', icon: 'bot', label: '에이전트' },
+    { href: '/choidolsang/follow-up', icon: 'gavel', label: '후속 평가' },
     { href: '/choidolsang/accounts', icon: 'user-cog', label: '계정' },
   ],
   goodplace: [
@@ -27,6 +29,8 @@ export const ADMIN_MENUS: Record<AdminService, AdminMenuItem[]> = {
     { href: '/goodplace/customers', icon: 'users', label: '고객' },
     { href: '/goodplace/ads', icon: 'megaphone', label: '광고' },
     { href: '/goodplace/income', icon: 'wallet', label: '수입' },
+    { href: '/goodplace/agent', icon: 'bot', label: '에이전트' },
+    { href: '/goodplace/follow-up', icon: 'gavel', label: '후속 평가' },
     { href: '/goodplace/accounts', icon: 'user-cog', label: '계정' },
   ],
 };
