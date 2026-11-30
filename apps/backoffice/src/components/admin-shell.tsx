@@ -4,14 +4,17 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { AdminNameMenu } from '@/components/admin-name-menu';
+import { GuideHelpPanel } from '@/components/guide-help';
 import { Icon } from '@/components/icon';
 import { MyPasswordDialog } from '@/components/my-password-dialog';
 import { NotificationBell } from '@/components/notification-bell';
 import { ServiceSwitchMenu } from '@/components/service-switch-menu';
 import { ThemeMenu, ThemeSegment } from '@/components/theme-menu';
+import { GUIDE_FIRST_SLUG, guideHref, isGuidePath } from '@/content/guide/registry';
 import { ADMIN_SERVICE_LABELS, type AdminService } from '@/lib/admin-auth-api';
 import type { AdminMenuItem } from '@/lib/admin-menu';
 import { ADMIN_NOTIFICATION_SERVICES } from '@/lib/admin-notifications';
+import { GuideHelpContext, useGuideHelpState } from '@/lib/guide-help-state';
 import { FOCUS_CLASS_NAME, SMALL_BUTTON_CLASS_NAME, TEXT_BUTTON_CLASS_NAME } from '@/lib/ui';
 
 type AdminShellProps = {
@@ -44,7 +47,9 @@ const ui = {
   drawerHead: 'flex h-14 items-center justify-between pr-2 pl-5 md:hidden',
   drawerBrand: 'text-lg font-extrabold tracking-[-0.02em] text-[var(--brand)]',
   closeButton: `grid size-10 shrink-0 cursor-pointer place-items-center rounded-[10px] text-[var(--muted)] transition hover:bg-[var(--surface)] hover:text-[var(--foreground)] active:bg-[var(--line)]/70 ${FOCUS_CLASS_NAME}`,
-  nav: 'flex-1 overflow-y-auto px-3 py-1 md:py-2',
+  // 사용 설명서 입구를 데스크톱에서는 맨 아래로 민다(docs/design/backoffice-guide.md 5절).
+  nav: 'flex flex-1 flex-col overflow-y-auto px-3 py-1 md:pt-2 md:pb-4',
+  guideEntry: 'mt-3 md:mt-auto',
   menuList: 'flex flex-col gap-0.5',
   // 서랍에서는 48px, 데스크톱에서는 44px.
   menuLink: `group flex h-12 cursor-pointer items-center gap-3 rounded-xl px-3 text-[15px] transition md:h-11 ${FOCUS_CLASS_NAME}`,
@@ -74,6 +79,9 @@ export function AdminShell({
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isPasswordOpen, setIsPasswordOpen] = useState(false);
+  // 화면 도움말 패널 (docs/design/backoffice-guide.md 3절). 열림 상태는 주소에 남기지 않는다.
+  const help = useGuideHelpState(service, pathname);
+  const isGuideActive = isGuidePath(service, pathname);
 
   // 메뉴가 열려 있는 동안: Esc로 닫기, 본문 스크롤 잠금, 닫기 버튼으로 포커스 이동.
   useEffect(() => {
@@ -199,6 +207,24 @@ export function AdminShell({
                 );
               })}
             </ul>
+
+            {/* 사용 설명서 입구. 업무 메뉴(ADMIN_MENUS)와 따로 두고, 계정 권한과 상관없이 보인다. */}
+            <ul className={ui.guideEntry}>
+              <li>
+                <Link
+                  aria-current={isGuideActive ? 'page' : undefined}
+                  className={`${ui.menuLink} ${isGuideActive ? ui.menuLinkActive : ui.menuLinkInactive}`}
+                  href={guideHref(service, GUIDE_FIRST_SLUG)}
+                  onClick={() => setIsMenuOpen(false)}
+                >
+                  <Icon
+                    className={isGuideActive ? ui.menuIconActive : ui.menuIconInactive}
+                    name="book-open"
+                  />
+                  사용 설명서
+                </Link>
+              </li>
+            </ul>
           </nav>
 
           {/* 좁은 화면 전용: 메뉴 맨 아래에 관리자 이름과 로그아웃, 그 아래 화면 모드. */}
@@ -231,7 +257,11 @@ export function AdminShell({
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1">{children}</main>
+        <main className="min-w-0 flex-1">
+          <GuideHelpContext value={help}>{children}</GuideHelpContext>
+        </main>
+
+        <GuideHelpPanel help={help} />
       </div>
 
       <MyPasswordDialog isOpen={isPasswordOpen} onClose={() => setIsPasswordOpen(false)} />
