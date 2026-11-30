@@ -97,6 +97,9 @@ EC2 한 대에서 Docker Compose로 앱 3개와 Caddy(자동 HTTPS)를 띄우고
    지운 다음 '내 비밀번호 바꾸기'로 비밀번호를 바꾼다.
 
 - 최초 관리자 명령(`pnpm --filter @soine/backend admin:bootstrap`)은 관리자가 한 명이라도 있으면 아무것도 하지 않는다.
+- 시연용 임시 데이터(`pnpm --filter @soine/backend seed:demo`)는 배포 때 돌지 않는다. EC2에서 한 번만 돌리며,
+  업무 데이터가 이미 있으면 아무것도 하지 않는다(관리자 계정은 건드리지 않음):
+  `cd /opt/soine && sudo SOINE_IMAGE_REGISTRY=<ECR 주소> SOINE_IMAGE_TAG=$(cat current-tag) docker compose -f compose.prod.yml run --rm --no-deps seed-demo`
 - 도메인을 사면 SSM의 주소 값을 바꾸고 `choidolsang-web` 이미지를 다시 빌드한다(ADR-0017 3절).
 
 ## 검증
