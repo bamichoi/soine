@@ -134,7 +134,16 @@ rm -f "${ENV_DIR}/bootstrap.env"
 log "5/6 docker compose up"
 compose up -d --remove-orphans --wait --wait-timeout 180 backend backoffice choidolsang-web
 compose up -d caddy
-compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null
+# Caddy가 막 새로 떴으면 관리 API(2019)가 아직 안 열려 reload가 실패한다. 잠깐씩 기다리며 다시 시도한다.
+reloaded=''
+for _ in $(seq 1 15); do
+  if compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1; then
+    reloaded=1
+    break
+  fi
+  sleep 2
+done
+[[ -n "$reloaded" ]] || die "caddy reload failed"
 
 # 6. 확인. 첫 배포는 Caddy가 인증서를 받는 동안 잠깐 실패할 수 있어 몇 번 다시 시도한다.
 log "6/6 health check https://${api_host}/health"
