@@ -3,7 +3,7 @@ name: Deploy
 # main에 들어온 커밋을 운영(AWS 서울 EC2)에 배포한다 (ADR-0017, Issue #37).
 # AWS는 OIDC로 인증한다. 역할 soine-github-deploy는 이 저장소 main 브랜치에서만 맡을 수 있고,
 # ECR soine/* push와 운영 EC2 한 대에 배포 명령(AWS-RunShellScript)을 보내는 권한만 있다.
-# 저장소 변수: AWS_DEPLOY_ROLE_ARN, SOINE_EC2_INSTANCE_ID, SOINE_WEB_HOST
+# 저장소 시크릿: AWS_DEPLOY_ROLE_ARN (로그에 계정 번호가 찍히지 않게 시크릿으로 둔다) · 변수: SOINE_EC2_INSTANCE_ID, SOINE_WEB_HOST
 on:
   push:
     branches: [main]
@@ -36,7 +36,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           # 공개 저장소라 로그에 AWS 계정 번호(ECR 주소 등)가 찍히지 않게 *** 로 가린다.
           mask-aws-account-id: true
@@ -69,7 +69,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           # 공개 저장소라 로그에 AWS 계정 번호(ECR 주소 등)가 찍히지 않게 *** 로 가린다.
           mask-aws-account-id: true
