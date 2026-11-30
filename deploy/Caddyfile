@@ -10,7 +10,10 @@
 }
 
 {$ADMIN_HOST} {
-	encode zstd gzip
+	# 에이전트 실행 이벤트(SSE, ADR-0021 4-2)는 압축하지 않는다. encode가 응답을 모아 두었다 보내면 이벤트가 늦게 온다.
+	# reverse_proxy는 text/event-stream 응답을 받는 즉시 흘려보낸다(flush). 경로는 backoffice Route Handler(S-A)다.
+	@compressible not path_regexp ^/api/admin/[a-z]+/agent/runs/[^/]+/events$
+	encode @compressible zstd gzip
 	reverse_proxy backoffice:4002
 }
 

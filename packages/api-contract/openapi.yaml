@@ -19,3 +19,658 @@ paths:
                   status:
                     type: string
                     enum: [ok]
+  # ── 단델리온 에이전트 대화창·후속 평가 (ADR-0021) ─────────────────────────────
+  # 백오피스 브라우저는 /api/admin/... 로 부르고 Next가 백엔드 /admin/... 로 넘긴다(이벤트 SSE는 Route Handler로 중계).
+  # 모두 관리자 세션(쿠키) + 그 서비스 권한이 필요하다(AdminSessionGuard + RequireAdminService).
+  # soine 백엔드가 서비스별 키로 단델리온 외부 API를 부르고, 응답·이벤트는 허용 필드만 camelCase로 다시 만든다.
+  # 오류는 { error: { code, message } } (AgentError). 429·503은 Retry-After(초).
+  /admin/{service}/agent/me:
+    get:
+      operationId: getAgentMe
+      summary: 단델리온 연결 확인(키·직원 프로필·한도)
+      tags: [agent]
+      parameters:
+        - $ref: '#/components/parameters/AgentService'
+      responses:
+        '200':
+          description: 연결 정보
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentMe' }
+        default: { $ref: '#/components/responses/AgentError' }
+  /admin/{service}/agent/conversations:
+    post:
+      operationId: createAgentConversation
+      summary: 첫 질문과 함께 새 대화 만들기
+      tags: [agent]
+      parameters:
+        - $ref: '#/components/parameters/AgentService'
+        - $ref: '#/components/parameters/AgentIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [message]
+              properties:
+                message: { type: string, minLength: 1, maxLength: 4000, description: 앞뒤 공백을 지운 뒤 검사 }
+                title: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        '201':
+          description: 대화와 실행
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversation, run, message]
+                properties:
+                  conversation:
+                    type: object
+                    required: [id, title, createdAt]
+                    properties:
+                      id: { type: [string, 'null'], format: uuid }
+                      title: { type: string }
+                      createdAt: { type: [string, 'null'], format: date-time }
+                  run: { $ref: '#/components/schemas/AgentRunStarted' }
+                  message: { $ref: '#/components/schemas/AgentMessageRef' }
+        default: { $ref: '#/components/responses/AgentError' }
+    get:
+      operationId: listAgentConversations
+      summary: 내 대화 목록(최근 바뀐 순, 그 직원의 대화만)
+      tags: [agent]
+      parameters:
+        - $ref: '#/components/parameters/AgentService'
+        - $ref: '#/components/parameters/AgentCursor'
+        - $ref: '#/components/parameters/AgentLimit'
+      responses:
+        '200':
+          description: 대화 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AgentConversationSummary' }
+                  nextCursor: { type: [string, 'null'] }
+        default: { $ref: '#/components/responses/AgentError' }
+  /admin/{service}/agent/conversations/{conversationId}:
+    get:
+      operationId: getAgentConversation
+      summary: 대화와 메시지 전체(남의 대화는 404)
+      tags: [agent]
+      parameters:
+        - $ref: '#/components/parameters/AgentService'
+        - { name: conversationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 대화
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversation, messages]
+                properties:
+                  conversation:
+                    oneOf:
+                      - $ref: '#/components/schemas/AgentConversationSummary'
+                      - type: 'null'
+                  messages:
+                    type: array
+                    items: { $ref: '#/components/schemas/AgentMessage' }
+        default: { $ref: '#/components/responses/AgentError' }
+  /admin/{service}/agent/conversations/{conversationId}/messages:
+    post:
+      operationId: addAgentMessage
+      summary: 다음 질문(앞 실행이 끝나기 전이면 409 run_in_progress)
+      description: 단델리온이 직후 409 run_in_progress를 주면 soine이 1.5초 뒤 같은 멱등 키로 한 번 다시 보낸다.
+      tags: [agent]
+      parameters:
+        - $ref: '#/components/parameters/AgentService'
+        - { name: conversationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/AgentIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [message]
+              properties:
+                message: { type: string, minLength: 1, maxLength: 4000 }
+      responses:
+        '202':
+          description: 실행을 시작함
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [run, message]
+                properties:
+                  run: { $ref: '#/components/schemas/AgentRunStarted' }
+                  message: { $ref: '#/components/schemas/AgentMessageRef' }
+        default: { $ref: '#/components/responses/AgentError' }
+  /admin/{service}/agent/runs/{runId}:
+    get:
+      operationId: getAgentRun
+      summary: 실행 상태(폴링용)
+      tags: [agent]
+      parameters:
+        - $ref: '#/components/parameters/AgentService'
+        - $ref: '#/components/parameters/AgentRunId'
+      responses:
+        '200':
+          description: 실행
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentRun' }
+        default: { $ref: '#/components/responses/AgentError' }
+  /admin/{service}/agent/runs/{runId}/events:
+    get:
+      operationId: streamAgentRunEvents
+      summary: 실행 이벤트(Server-Sent Events) 중계
+      description: |
+        연결이 안 되면(404·429·503 등) SSE 헤더 없이 JSON 오류로 끝난다.
+        붙으면 `snapshot`부터 오고, 끝나면 `done` 뒤 서버가 닫는다. 10초마다 주석 `: ping`.
+        `data`는 JSON 한 줄이고 필드는 camelCase다(허용 필드만).
+
+        | event | data |
+        |---|---|
+        | snapshot | `{status, progress, actionRequests: AgentActionRequest[]}` (화면 상태를 통째로 바꾼다) |
+        | status | `{progress}` |
+        | query | `AgentQuery` (rows 최대 500행, `truncated`) |
+        | action_request | `AgentActionRequest` |
+        | clarification | `{question, options: string[]}` (답은 다음 질문으로) |
+        | answer | `{messageId, answer(마크다운), clarification, actionRequests, queries}` |
+        | error | `AgentStreamError` |
+        | done | `{status: completed or failed}` |
+
+        브라우저 다시 붙기: `done` 없이 닫히거나 30초 넘게 아무것도(ping 포함) 안 오면 같은 주소로 다시 붙는다.
+        `error.reconnect`가 true면 바로 다시 붙고, false면 다시 붙지 않는다.
+      tags: [agent]
+      parameters:
+        - $ref: '#/components/parameters/AgentService'
+        - $ref: '#/components/parameters/AgentRunId'
+      responses:
+        '200':
+          description: 이벤트 스트림
+          headers:
+            Cache-Control: { schema: { type: string, enum: ['no-store, no-transform'] } }
+            X-Accel-Buffering: { schema: { type: string, enum: ['no'] } }
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: |
+                  event: snapshot
+                  data: {"actionRequests":[],"progress":"데이터 조회 중","status":"running"}
+
+                  : ping
+
+                  event: done
+                  data: {"status":"completed"}
+        default: { $ref: '#/components/responses/AgentError' }
+  /admin/{service}/agent/runs/{runId}/cancel:
+    post:
+      operationId: cancelAgentRun
+      summary: 중지(이미 실행된 액션은 되돌리지 않음)
+      tags: [agent]
+      parameters:
+        - $ref: '#/components/parameters/AgentService'
+        - $ref: '#/components/parameters/AgentRunId'
+      responses:
+        '200':
+          description: 중지했거나 이미 끝난 실행
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, error]
+                properties:
+                  id: { type: [string, 'null'], format: uuid }
+                  status: { $ref: '#/components/schemas/AgentRunStatusOrNull' }
+                  error: { type: [string, 'null'] }
+        default: { $ref: '#/components/responses/AgentError' }
+  /admin/{service}/agent/action-requests/{actionRequestId}/approve:
+    post:
+      operationId: approveAgentActionRequest
+      summary: 승인 카드 승인 → 바로 실행(사람이 확정해야 함)
+      description: |
+        본문 없음. 실행이 실패해도 200 + `error`(사용자용 문장). 자동 재시도하지 않는다.
+        soine은 승인 요청마다 integration.dandelion_agent_decisions에 한 줄 남긴다.
+      tags: [agent]
+      parameters:
+        - $ref: '#/components/parameters/AgentService'
+        - $ref: '#/components/parameters/AgentActionRequestId'
+        - $ref: '#/components/parameters/AgentIdempotencyKey'
+      responses:
+        '200':
+          description: 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, summary, error, target, changes, irreversible]
+                properties:
+                  id: { type: [string, 'null'], format: uuid }
+                  status: { $ref: '#/components/schemas/AgentActionRequestStatus' }
+                  summary: { type: [string, 'null'] }
+                  error: { type: [string, 'null'] }
+                  target: { $ref: '#/components/schemas/AgentActionTarget' }
+                  changes:
+                    type: array
+                    items: { $ref: '#/components/schemas/AgentActionChange' }
+                  irreversible: { type: boolean }
+        default: { $ref: '#/components/responses/AgentError' }
+  /admin/{service}/agent/action-requests/{actionRequestId}/reject:
+    post:
+      operationId: rejectAgentActionRequest
+      summary: 승인 카드 거절(사유는 보내지 않음, 사람이 확정해야 함)
+      tags: [agent]
+      parameters:
+        - $ref: '#/components/parameters/AgentService'
+        - $ref: '#/components/parameters/AgentActionRequestId'
+        - $ref: '#/components/parameters/AgentIdempotencyKey'
+      responses:
+        '200':
+          description: 거절함
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, target, changes, irreversible]
+                properties:
+                  id: { type: [string, 'null'], format: uuid }
+                  status: { $ref: '#/components/schemas/AgentActionRequestStatus' }
+                  target: { $ref: '#/components/schemas/AgentActionTarget' }
+                  changes:
+                    type: array
+                    items: { $ref: '#/components/schemas/AgentActionChange' }
+                  irreversible: { type: boolean }
+        default: { $ref: '#/components/responses/AgentError' }
+  /admin/{service}/follow-ups:
+    get:
+      operationId: listFollowUps
+      summary: 후속 평가 목록(사업체 전체, 만든 순 최근 먼저). 결과별 거르기는 화면이 한다
+      tags: [follow-ups]
+      parameters:
+        - $ref: '#/components/parameters/AgentService'
+        - $ref: '#/components/parameters/AgentCursor'
+        - $ref: '#/components/parameters/AgentLimit'
+      responses:
+        '200':
+          description: 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/FollowUpSummary' }
+                  nextCursor: { type: [string, 'null'] }
+        default: { $ref: '#/components/responses/AgentError' }
+  /admin/{service}/follow-ups/{followUpId}:
+    get:
+      operationId: getFollowUp
+      summary: 후속 평가 상세
+      tags: [follow-ups]
+      parameters:
+        - $ref: '#/components/parameters/AgentService'
+        - { name: followUpId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 상세
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FollowUpDetail' }
+        default: { $ref: '#/components/responses/AgentError' }
+components:
+  parameters:
+    AgentService:
+      name: service
+      in: path
+      required: true
+      description: 백엔드에는 서비스마다 컨트롤러가 따로 있고 서비스 권한을 확인한다. 키도 이 서비스 것만 쓴다
+      schema: { type: string, enum: [choidolsang, goodplace] }
+    AgentIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 클릭마다 crypto.randomUUID(), 같은 클릭의 재시도엔 같은 값. soine이 그대로 단델리온에 넘긴다
+      schema: { type: string, format: uuid }
+    AgentRunId:
+      name: runId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AgentActionRequestId:
+      name: actionRequestId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AgentCursor:
+      name: cursor
+      in: query
+      required: false
+      schema: { type: string, maxLength: 500, pattern: '^[\x21-\x7e]+$' }
+    AgentLimit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+  responses:
+    AgentError:
+      description: |
+        오류. code 목록과 상태:
+        login_required(401, soine 로그인 만료), service_forbidden(403, 그 서비스 권한 없음),
+        agent_invalid_request(400), agent_forbidden(403), agent_not_found(404),
+        run_in_progress·request_in_progress·agent_conflict(409),
+        agent_rate_limited·agent_quota_exceeded(429, Retry-After),
+        internal_error(500), agent_upstream_error(502),
+        agent_unavailable(503, 키 설정 없음), agent_auth_failed(503, 단델리온 키 거절), agent_busy(503, Retry-After),
+        agent_timeout(504). message는 soine 한국어 문구다.
+      headers:
+        Retry-After:
+          description: 429·503·409 request_in_progress일 때 기다릴 초
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AgentError' }
+  schemas:
+    AgentError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - login_required
+                - service_forbidden
+                - agent_invalid_request
+                - agent_forbidden
+                - agent_not_found
+                - run_in_progress
+                - request_in_progress
+                - agent_conflict
+                - agent_rate_limited
+                - agent_quota_exceeded
+                - internal_error
+                - agent_upstream_error
+                - agent_unavailable
+                - agent_auth_failed
+                - agent_busy
+                - agent_timeout
+            message: { type: string }
+    AgentStreamError:
+      type: object
+      description: |
+        SSE `error` 이벤트 data. reconnect가 true면 같은 주소로 바로 다시 붙는다.
+        agent_failed(실행 실패, 뒤에 done, message는 단델리온의 사용자용 문장), stream_closed(연결만 닫힘, 다시 붙기),
+        agent_auth_failed(키 거절, 다시 붙지 않음), stream_replaced(같은 직원의 연결이 3개를 넘어 이 연결을 닫음),
+        event_too_large(이벤트 하나를 버림, 연결은 계속).
+      required: [code, message, reconnect]
+      properties:
+        code: { type: string, enum: [agent_failed, stream_closed, agent_auth_failed, stream_replaced, event_too_large] }
+        message: { type: string }
+        reconnect: { type: boolean }
+    AgentRunStatus:
+      type: string
+      enum: [queued, running, completed, failed]
+    AgentRunStatusOrNull:
+      oneOf:
+        - $ref: '#/components/schemas/AgentRunStatus'
+        - type: 'null'
+    AgentRunStarted:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: [string, 'null'], format: uuid }
+        status: { $ref: '#/components/schemas/AgentRunStatusOrNull' }
+    AgentMessageRef:
+      type: object
+      required: [id, seq]
+      properties:
+        id: { type: [string, 'null'], format: uuid }
+        seq: { type: [integer, 'null'] }
+    AgentConversationSummary:
+      type: object
+      required: [id, title, createdAt, updatedAt, lastRunStatus]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        createdAt: { type: [string, 'null'], format: date-time }
+        updatedAt: { type: [string, 'null'], format: date-time }
+        lastRunStatus: { $ref: '#/components/schemas/AgentRunStatusOrNull' }
+    AgentClarification:
+      type: [object, 'null']
+      required: [question, options]
+      properties:
+        question: { type: string }
+        options: { type: array, items: { type: string } }
+    AgentQuery:
+      type: object
+      description: 에이전트가 조회한 결과(SQL·테이블 실명 없음). rows·truncated는 SSE query 이벤트에만
+      required: [queryId, purpose, columns, rowCount, hasMore]
+      properties:
+        queryId: { type: string }
+        purpose: { type: string }
+        columns: { type: array, items: { type: string }, description: 표시 이름("객체 · 속성") }
+        rowCount: { type: [integer, 'null'] }
+        hasMore: { type: boolean }
+        rows:
+          type: array
+          maxItems: 500
+          items: { type: array, items: { type: [string, number, boolean, 'null'] } }
+        truncated: { type: boolean, description: soine이 500행에서 잘랐는지 }
+    AgentActionRequestStatus:
+      oneOf:
+        - type: string
+          enum: [pending, completed, rejected]
+        - type: 'null'
+    AgentActionTarget:
+      type: [object, 'null']
+      description: 액션이 다루는 대상. 대상 입력이 없는 액션·오래된 카드는 null
+      required: [object, key, label]
+      properties:
+        object: { type: string, example: 예약 }
+        key: { type: string, example: R-2026-0012 }
+        label: { type: string, example: 김민지 · 12월 7일 돌상 }
+    AgentActionChange:
+      type: object
+      description: 바뀌는 값 하나(카드를 만든 때 값). before는 없으면 키가 없다. 삭제는 field "<객체> 삭제", after null
+      required: [field, after]
+      properties:
+        field: { type: string }
+        before: {}
+        after: {}
+    AgentActionRequest:
+      type: object
+      description: 승인 카드. source=recommendation이고 status=pending이면 [승인]/[거절]
+      required:
+        - id
+        - actionName
+        - source
+        - recommendation
+        - parameters
+        - target
+        - changes
+        - irreversible
+        - status
+        - resultSummary
+        - error
+        - createdAt
+        - completedAt
+      properties:
+        id: { type: string, format: uuid }
+        actionName: { type: string }
+        source:
+          oneOf:
+            - type: string
+              enum: [direct, recommendation]
+            - type: 'null'
+        recommendation: { type: string }
+        parameters: { type: object, additionalProperties: true, description: 표시 이름 그대로(크기 제한) }
+        target: { $ref: '#/components/schemas/AgentActionTarget' }
+        changes:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/AgentActionChange' }
+          description: 오래된 카드는 빈 배열
+        irreversible: { type: boolean, description: 되돌릴 수 없는 액션. 오래된 카드는 false }
+        status: { $ref: '#/components/schemas/AgentActionRequestStatus' }
+        resultSummary: { type: [string, 'null'] }
+        error: { type: [string, 'null'] }
+        createdAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+    AgentMessage:
+      type: object
+      required: [id, seq, role, content, createdAt, runId, actorName, kind, clarification, queries, actionRequests]
+      properties:
+        id: { type: string, format: uuid }
+        seq: { type: [integer, 'null'] }
+        role:
+          oneOf:
+            - type: string
+              enum: [user, assistant]
+            - type: 'null'
+        content: { type: string, description: user는 질문, assistant는 답(마크다운) 또는 승인·거절 결과 한 줄 }
+        createdAt: { type: [string, 'null'], format: date-time }
+        runId: { type: [string, 'null'], format: uuid }
+        actorName: { type: [string, 'null'] }
+        kind:
+          oneOf:
+            - type: string
+              enum: [answer, clarification, action_result]
+            - type: 'null'
+        clarification: { $ref: '#/components/schemas/AgentClarification' }
+        queries: { type: array, items: { $ref: '#/components/schemas/AgentQuery' } }
+        actionRequests: { type: array, items: { $ref: '#/components/schemas/AgentActionRequest' } }
+    AgentRun:
+      type: object
+      required: [id, conversationId, status, progress, answer, clarification, actionRequests, queries, error, startedAt, updatedAt]
+      properties:
+        id: { type: [string, 'null'], format: uuid }
+        conversationId: { type: [string, 'null'], format: uuid }
+        status: { $ref: '#/components/schemas/AgentRunStatusOrNull' }
+        progress: { type: string }
+        answer: { type: [string, 'null'] }
+        clarification: { $ref: '#/components/schemas/AgentClarification' }
+        actionRequests: { type: array, items: { $ref: '#/components/schemas/AgentActionRequest' } }
+        queries: { type: array, items: { $ref: '#/components/schemas/AgentQuery' } }
+        error: { type: [string, 'null'] }
+        startedAt: { type: [string, 'null'], format: date-time }
+        updatedAt: { type: [string, 'null'], format: date-time }
+    AgentMe:
+      type: object
+      required: [actor, limits, scopes, todayTokensUsed]
+      properties:
+        actor:
+          type: object
+          properties:
+            name: { type: [string, 'null'] }
+            profile:
+              oneOf:
+                - type: string
+                  enum: [viewer, operator, approver]
+                - type: 'null'
+        limits:
+          type: object
+          properties:
+            requestsPerMinute: { type: [integer, 'null'] }
+            messagesPerMinute: { type: [integer, 'null'] }
+            actorMessagesPerMinute: { type: [integer, 'null'] }
+            concurrentRuns: { type: [integer, 'null'] }
+            dailyTokens: { type: [integer, 'null'] }
+        scopes:
+          type: array
+          items: { type: string, enum: [agent.chat, agent.actions, follow_ups.read] }
+        todayTokensUsed: { type: [integer, 'null'] }
+    FollowUpStatus:
+      oneOf:
+        - type: string
+          enum: [registered, observing, evaluating, completed, failed]
+        - type: 'null'
+    FollowUpSummary:
+      type: object
+      required: [id, status, goal, metricSummary, observeDays, observeUntil, action, evaluatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/FollowUpStatus' }
+        goal: { type: string }
+        metricSummary: { type: string }
+        observeDays: { type: [integer, 'null'] }
+        observeUntil: { type: [string, 'null'], format: date-time }
+        action:
+          type: [object, 'null']
+          properties:
+            type: { type: string, description: 액션 이름 }
+            summary: { type: [string, 'null'] }
+            executedAt: { type: [string, 'null'], format: date-time }
+            actorName: { type: [string, 'null'] }
+        evaluatedAt: { type: [string, 'null'], format: date-time }
+    FollowUpDetail:
+      type: object
+      description: 단델리온 내부 id(액션 로그 id, 추천 id, 자동화 정보, 직원 외부 id)는 넘기지 않는다
+      required: [target, actionLog, observations, result]
+      properties:
+        target:
+          type: object
+          properties:
+            id: { type: [string, 'null'], format: uuid }
+            goal: { type: string }
+            background: { type: [string, 'null'] }
+            metric: { type: [object, 'null'], additionalProperties: true }
+            targetValue: { type: [number, 'null'] }
+            observationDays: { type: [integer, 'null'] }
+            observationInterval:
+              oneOf:
+                - type: string
+                  enum: [none, daily, weekly]
+                - type: 'null'
+            baseline: { type: [number, 'null'] }
+            status: { type: [string, 'null'] }
+            observeUntil: { type: [string, 'null'], format: date-time }
+            error: { type: [string, 'null'] }
+            createdAt: { type: [string, 'null'], format: date-time }
+            updatedAt: { type: [string, 'null'], format: date-time }
+        actionLog:
+          type: [object, 'null']
+          properties:
+            actionType: { type: string }
+            executedAt: { type: [string, 'null'], format: date-time }
+            parameters: { type: object, additionalProperties: true }
+            affectedObjects: { type: array, items: {} }
+            summary: { type: [string, 'null'] }
+            keyDecision: { type: [boolean, 'null'] }
+            actorName: { type: [string, 'null'] }
+            actorKind:
+              oneOf:
+                - type: string
+                  enum: [account, external, system]
+                - type: 'null'
+        observations:
+          type: array
+          items:
+            type: object
+            properties:
+              observedAt: { type: [string, 'null'], format: date-time }
+              value: { type: [number, 'null'] }
+        result:
+          type: [object, 'null']
+          properties:
+            evaluatedAt: { type: [string, 'null'], format: date-time }
+            data: { type: object, additionalProperties: true }
+            factors: { type: array, items: {} }
+            briefing: { type: [string, 'null'], description: 요약 브리핑(마크다운) }
+            verdict: { type: [string, 'null'] }

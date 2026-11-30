@@ -1,0 +1,886 @@
+# 단델리온 외부 에이전트 API 명세 사본 (ADR-0021 U-10 A). soine 백엔드가 부르는 쪽이다.
+# 원본: project-dandelion packages/api-contract/openapi-external.yaml (v1.0.0, 2026-12-01 받은 판, target·changes·irreversible 포함).
+# 이 파일은 고치지 않는다. 단델리온이 명세를 바꾸면 원본을 다시 복사하고 soine 허용 필드(dandelion-agent-sanitize.ts)를 맞춘다.
+# 브라우저용 soine API는 openapi.yaml의 /admin/{service}/agent, /admin/{service}/follow-ups 다.
+openapi: 3.1.0
+info:
+  title: Dandelion External Agent API
+  version: 1.0.0
+  description: |
+    고객사 백오피스(서버)가 단델리온 업무 에이전트를 부르는 API (ADR-0033).
+    이 파일만 고객사에 준다. 단델리온 내부 API(/api)는 이 계약에 없다.
+
+    ## 부르는 쪽 약속
+    - **서버에서만 부른다.** 브라우저에서 부르면 `Origin` 헤더 때문에 403 `browser_not_allowed`.
+      CORS 헤더는 내지 않는다. 쿠키는 읽지 않는다.
+    - 키는 `Authorization: Bearer dek_<키 id 12자>_<비밀 43자>`. 고객사 백엔드의 비밀 저장소에만 둔다.
+      키 하나 = 고객사(사업체) 하나. 사업체마다 키가 따로다.
+    - 모든 요청(GET·SSE 포함)에 묻는 사람 헤더:
+      - `X-Dandelion-Actor-Id` (필수) `^[A-Za-z0-9._:@-]{1,128}$`, 바뀌지 않는 직원 id
+      - `X-Dandelion-Actor-Name` (필수) UTF-8 퍼센트 인코딩(예: `encodeURIComponent('홍길동')`), 디코딩 후 1~100자
+      - `X-Dandelion-Actor-Role` (선택) `^[a-z0-9_.-]{1,64}$`. 보내지 않으면 연동의 기본 프로필(기본 approver).
+        보내면 연동의 역할 매핑에 있어야 하고, 없으면 403 `role_not_allowed`. 기본 매핑은 `admin` → approver.
+      이 값은 고객사 로그인 세션에서 꺼내 붙인다(브라우저가 보낸 값을 그대로 넘기지 않는다).
+      이름·역할은 기록·표시용이며 AI 모델에 넘기지 않는다.
+    - 쓰기 요청(`POST /conversations`, `POST /conversations/{id}/messages`,
+      `POST /action-requests/{id}/approve|reject`)은 `Idempotency-Key`(1~100자, 공백 없는 ASCII) 필수.
+      24시간 안에 같은 키 → 같은 응답(`Idempotent-Replayed: true`), 다른 본문 → 422 `idempotency_mismatch`,
+      처리 중 → 409 `request_in_progress`. 버튼 클릭마다 새 UUID, 재시도엔 같은 값.
+    - 응답은 JSON, `Cache-Control: no-store`, 응답마다 `X-Request-Id`(문의할 때 알려 주세요).
+
+    ## 프로필 (서버가 도구로 지킨다)
+    - viewer: 조회·분석만(액션 없음). 키에 `agent.actions` 범위가 없으면 모두 viewer.
+    - operator: 액션을 권고(승인 카드)로만 만든다. 승인·거절 API 403.
+    - approver: 직접 요청하면 바로 실행(AI 판정 뒤), 권고 승인·거절, 대화로 승인.
+
+    ## 흐름
+    1. `POST /conversations` (첫 질문과 함께) → 201 `{conversation, run, message}`
+    2. `GET /runs/{run_id}/events` (SSE)로 진행·조회·승인 카드·답을 받는다. 끊기면 같은 주소로 다시
+       붙으면 `snapshot`부터 온다. 실행은 연결과 상관없이 계속된다.
+    3. 다음 질문은 `POST /conversations/{id}/messages` → 202 `{run, message}`. 대화 기록은 단델리온이
+       보관한다(history를 보내지 않는다, 보내면 400). 앞 실행이 끝나기 전에는 409 `run_in_progress`.
+       실행이 `completed`로 보이면(SSE `done` 또는 `GET /runs/{id}`) 그 답은 이미 대화에 저장됐고
+       자리도 돌려준 뒤다. 그래도 그 직후 409 `run_in_progress`가 오면(다른 서버·드문 경합)
+       1~2초 뒤 같은 `Idempotency-Key`로 다시 보낸다.
+    4. 승인 카드(`status=pending`)의 [승인]/[거절]은 `POST /action-requests/{id}/approve|reject`.
+       자기 대화에서 나온 권고만 된다. 승인하면 웹훅으로 고객사 시스템이 바뀐다.
+
+    ## 한도 (연동마다 관리자 앱에서 바꿈, 넘으면 429 + Retry-After)
+    키당 분당 요청 120, 키당 분당 새 질문 20, 직원당 분당 새 질문 6, 같은 대화·같은 직원 동시 실행 1(409),
+    연동 동시 실행 2, 고객사 동시 실행 3(내부 화면 1자리 남김), 서버 전체 6(503 busy),
+    연동 하루 AI 토큰 2,000,000(Asia/Seoul 자정 기준, 429 daily_quota_exceeded),
+    인증 실패 IP당 1분 10회(넘으면 10분 429), 질문 4,000자, 본문 32 KiB,
+    SSE 실행당 3·키당 30·연결당 정확히 10분(붙은 때부터, 10분이 되면 `error` `stream_closed` 뒤 닫음).
+servers:
+  - url: https://api.example.invalid/external/v1
+    description: 운영(배포 뒤 단델리온이 알려 줌)
+  - url: https://example.trycloudflare.com/external/v1
+    description: 시험(임시 터널, 실행할 때마다 주소가 바뀜)
+security:
+  - bearer: []
+tags:
+  - name: 연결 확인
+  - name: 대화
+  - name: 실행
+  - name: 액션 권고
+  - name: 후속평가
+paths:
+  /me:
+    get:
+      tags: [연결 확인]
+      summary: 키·연동·묻는 사람·한도 확인 (아무것도 바꾸지 않음)
+      operationId: getMe
+      parameters:
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/ActorName'
+        - $ref: '#/components/parameters/ActorRole'
+      responses:
+        '200':
+          description: 연결 정보
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        default:
+          $ref: '#/components/responses/Error'
+  /conversations:
+    post:
+      tags: [대화]
+      summary: 첫 질문과 함께 대화 만들기 (scope agent.chat)
+      operationId: createConversation
+      parameters:
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/ActorName'
+        - $ref: '#/components/parameters/ActorRole'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [message]
+              properties:
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 4000
+                  example: 이번 달 예약 취소가 늘었나요?
+                title:
+                  type: string
+                  maxLength: 100
+                  description: 없으면 첫 질문 앞 40자
+      responses:
+        '201':
+          description: 대화와 실행
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversation, run, message]
+                properties:
+                  conversation:
+                    type: object
+                    required: [id, title, created_at]
+                    properties:
+                      id: { type: string, format: uuid }
+                      title: { type: string }
+                      created_at: { type: string, format: date-time }
+                  run:
+                    $ref: '#/components/schemas/RunStarted'
+                  message:
+                    $ref: '#/components/schemas/MessageRef'
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      tags: [대화]
+      summary: 이 직원의 대화 목록 (최근 바뀐 순)
+      operationId: listConversations
+      parameters:
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/ActorName'
+        - $ref: '#/components/parameters/ActorRole'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 대화 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ConversationSummary'
+                  next_cursor:
+                    type: [string, 'null']
+        default:
+          $ref: '#/components/responses/Error'
+  /conversations/{id}:
+    get:
+      tags: [대화]
+      summary: 대화와 메시지 전체 (남의 대화는 404)
+      operationId: getConversation
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/ActorName'
+        - $ref: '#/components/parameters/ActorRole'
+      responses:
+        '200':
+          description: 대화
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversation, messages]
+                properties:
+                  conversation:
+                    $ref: '#/components/schemas/ConversationSummary'
+                  messages:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Message'
+        default:
+          $ref: '#/components/responses/Error'
+  /conversations/{id}/messages:
+    post:
+      tags: [대화]
+      summary: 다음 질문 (앞 실행이 진행 중이면 409)
+      operationId: addMessage
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/ActorName'
+        - $ref: '#/components/parameters/ActorRole'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [message]
+              properties:
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 4000
+      responses:
+        '202':
+          description: 실행을 시작함
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [run, message]
+                properties:
+                  run:
+                    $ref: '#/components/schemas/RunStarted'
+                  message:
+                    $ref: '#/components/schemas/MessageRef'
+        default:
+          $ref: '#/components/responses/Error'
+  /runs/{id}:
+    get:
+      tags: [실행]
+      summary: 실행 상태 (폴링용)
+      operationId: getRun
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/ActorName'
+        - $ref: '#/components/parameters/ActorRole'
+      responses:
+        '200':
+          description: 실행
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        default:
+          $ref: '#/components/responses/Error'
+  /runs/{id}/events:
+    get:
+      tags: [실행]
+      summary: 실행 이벤트 (Server-Sent Events)
+      description: |
+        `text/event-stream`. 붙으면 먼저 `snapshot`, 그 뒤 일어나는 대로, 끝나면 `answer`(또는 `error`)와
+        `done`을 보내고 서버가 닫는다. 끊기면 같은 주소로 다시 붙는다(`Last-Event-ID`는 받지 않고
+        언제나 snapshot부터). 10초마다 주석 `: ping`. 클라이언트는 30초 넘게 아무것도 오지 않으면
+        끊긴 것으로 보고 다시 붙는다. 연결은 붙은 때부터 정확히 10분이 되면 서버가 닫는다(실행이 아직
+        진행 중이면 다시 붙어 이어 받는다). 키 폐기·연동 끄기·10분 경과·서버 재시작·스트림 오류면
+        `error` 뒤 닫는다(실행은 계속된다). 답은 글자 단위로 흐르지 않고 끝에 한 번 온다.
+
+        `error` 이벤트의 `code`:
+
+        | code | 뜻 | 할 일 |
+        |---|---|---|
+        | `agent_failed` | 실행이 실패했다(중지 포함). 뒤에 `done {status: failed}`가 온다 | message를 보여 주고, 필요하면 새 질문 |
+        | `stream_closed` | 실행과 상관없이 연결만 닫는다: 10분 경과, 서버 재시작, 스트림을 보내다 난 서버 오류 | 같은 주소로 다시 붙는다(snapshot부터) |
+        | `unauthenticated` | 키가 폐기됐거나 연동이 꺼졌다 | 다시 붙지 않는다. 키·연동을 확인 |
+
+        | event | data |
+        |---|---|
+        | snapshot | `{status, progress, action_requests: [ActionRequestCard]}` |
+        | status | `{progress}` |
+        | query | `QuerySummary` (rows 포함) |
+        | action_request | `ActionRequestCard` |
+        | clarification | `{question, options}` (되묻기: 답은 다음 질문으로) |
+        | answer | `{message_id, answer(마크다운), clarification, action_requests, queries}` |
+        | error | `{code, message}` |
+        | done | `{status: completed or failed}` |
+      operationId: runEvents
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/ActorName'
+        - $ref: '#/components/parameters/ActorRole'
+      responses:
+        '200':
+          description: 이벤트 스트림
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: |
+                  event: snapshot
+                  data: {"status":"running","progress":"온톨로지 확인 중","action_requests":[]}
+
+                  event: status
+                  data: {"progress":"데이터 조회 중"}
+
+                  event: action_request
+                  data: {"id":"…","action_name":"예약 상태 바꾸기","source":"recommendation","recommendation":"…","parameters":{…},"target":{"object":"예약","key":"R-2026-0012","label":"김민지 · 12월 7일 돌상"},"changes":[{"field":"예약 상태","before":"대기","after":"확정"},{"field":"처리 메모","after":"전화 확인"}],"irreversible":false,"status":"pending",…}
+
+                  event: answer
+                  data: {"message_id":"…","answer":"…","clarification":null,"action_requests":[],"queries":[]}
+
+                  event: done
+                  data: {"status":"completed"}
+        default:
+          $ref: '#/components/responses/Error'
+  /runs/{id}/cancel:
+    post:
+      tags: [실행]
+      summary: 중지 (이미 실행된 액션은 되돌리지 않음)
+      operationId: cancelRun
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/ActorName'
+        - $ref: '#/components/parameters/ActorRole'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: 중지했거나 이미 끝난 실행
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, error]
+                properties:
+                  id: { type: string, format: uuid }
+                  status: { $ref: '#/components/schemas/RunStatus' }
+                  error:
+                    type: [string, 'null']
+                    example: 분석을 중지했습니다.
+        default:
+          $ref: '#/components/responses/Error'
+  /action-requests/{id}/approve:
+    post:
+      tags: [액션 권고]
+      summary: 자기 대화의 권고 승인 → 바로 실행 (scope agent.actions, approver만)
+      description: AI 판정 없이 실행한다. 실패하면 200에 `error`(사용자용 문장)와 함께 돌려준다.
+      operationId: approveActionRequest
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/ActorName'
+        - $ref: '#/components/parameters/ActorRole'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, action_log_id, summary, error, target, changes, irreversible]
+                properties:
+                  id: { type: string, format: uuid }
+                  status: { $ref: '#/components/schemas/ActionRequestStatus' }
+                  action_log_id: { type: [string, 'null'] }
+                  summary:
+                    type: [string, 'null']
+                    description: 결과 한 줄(예 "예약 확정 완료. soine 시스템에 반영했습니다…")
+                  error: { type: [string, 'null'] }
+                  target: { $ref: '#/components/schemas/ActionTarget' }
+                  changes:
+                    type: array
+                    items: { $ref: '#/components/schemas/ActionChange' }
+                    description: 카드를 만든 때 계산해 둔 값(승인 때 다시 계산하지 않음)
+                  irreversible: { type: boolean }
+        default:
+          $ref: '#/components/responses/Error'
+  /action-requests/{id}/reject:
+    post:
+      tags: [액션 권고]
+      summary: 자기 대화의 권고 거절 (scope agent.actions, approver만)
+      operationId: rejectActionRequest
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/ActorName'
+        - $ref: '#/components/parameters/ActorRole'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: 거절함
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, target, changes, irreversible]
+                properties:
+                  id: { type: string, format: uuid }
+                  status:
+                    type: string
+                    enum: [rejected]
+                  target: { $ref: '#/components/schemas/ActionTarget' }
+                  changes:
+                    type: array
+                    items: { $ref: '#/components/schemas/ActionChange' }
+                  irreversible: { type: boolean }
+        default:
+          $ref: '#/components/responses/Error'
+  /follow-ups:
+    get:
+      tags: [후속평가]
+      summary: 고객사 전체 후속평가 목록 (scope follow_ups.read)
+      operationId: listFollowUps
+      parameters:
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/ActorName'
+        - $ref: '#/components/parameters/ActorRole'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 목록 (만든 순, 최근 먼저)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FollowUpSummary'
+                  next_cursor:
+                    type: [string, 'null']
+        default:
+          $ref: '#/components/responses/Error'
+  /follow-ups/{id}:
+    get:
+      tags: [후속평가]
+      summary: 후속평가 상세 (추이 그래프는 observations로)
+      operationId: getFollowUp
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/ActorName'
+        - $ref: '#/components/parameters/ActorRole'
+      responses:
+        '200':
+          description: 상세
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowUpDetail'
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: 'dek_<키 id 12자 [a-z0-9]>_<base64url 43자>. 해시만 저장되므로 잃으면 새로 발급.'
+  headers:
+    RequestId:
+      description: 요청마다 새 id
+      schema:
+        type: string
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ActorId:
+      name: X-Dandelion-Actor-Id
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9._:@-]{1,128}$'
+      example: staff_8f2c1a
+    ActorName:
+      name: X-Dandelion-Actor-Name
+      in: header
+      required: true
+      description: UTF-8 퍼센트 인코딩. 디코딩 후 1~100자, 제어 문자 없음
+      schema:
+        type: string
+      example: '%ED%99%8D%EA%B8%B8%EB%8F%99'
+    ActorRole:
+      name: X-Dandelion-Actor-Role
+      in: header
+      required: false
+      description: 없으면 연동의 기본 프로필(기본 approver). 있으면 연동 역할 매핑에 있어야 함(기본 매핑 admin → approver)
+      schema:
+        type: string
+        pattern: '^[a-z0-9_.-]{1,64}$'
+      example: admin
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
+      example: 2b0c6c4e-3c1f-4c55-9f58-5f2d7f0f6a10
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+  responses:
+    Error:
+      description: |
+        오류. code 목록: unauthenticated(401), actor_invalid(400), invalid_request(400·413·415),
+        scope_denied·role_not_allowed·forbidden·browser_not_allowed(403), not_found(404, 남의 것도 404),
+        method_not_allowed(405), run_in_progress·request_in_progress·conflict(409),
+        idempotency_mismatch(422), rate_limited·daily_quota_exceeded(429, Retry-After),
+        agent_unavailable·busy(503), internal_error(500)
+      headers:
+        Retry-After:
+          description: 429·503일 때 기다릴 초
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              example: run_in_progress
+            message:
+              type: string
+              description: 사람이 읽을 한국어 문장
+    Profile:
+      type: string
+      enum: [viewer, operator, approver]
+    Scope:
+      type: string
+      enum: [agent.chat, agent.actions, follow_ups.read]
+    Me:
+      type: object
+      required: [client, integration, scopes, actor, limits, today_tokens_used]
+      properties:
+        client:
+          type: object
+          properties:
+            name: { type: string }
+        integration:
+          type: object
+          properties:
+            name: { type: string }
+        scopes:
+          type: array
+          items: { $ref: '#/components/schemas/Scope' }
+        actor:
+          type: object
+          properties:
+            id: { type: string }
+            name: { type: string }
+            role: { type: [string, 'null'] }
+            profile: { $ref: '#/components/schemas/Profile' }
+        limits:
+          type: object
+          properties:
+            requests_per_minute: { type: integer }
+            messages_per_minute: { type: integer }
+            actor_messages_per_minute: { type: integer }
+            concurrent_runs: { type: integer }
+            daily_tokens: { type: integer }
+        today_tokens_used:
+          type: integer
+    RunStatus:
+      type: string
+      enum: [queued, running, completed, failed]
+    RunStarted:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/RunStatus' }
+    MessageRef:
+      type: object
+      required: [id, seq]
+      properties:
+        id: { type: string, format: uuid }
+        seq: { type: integer }
+    ConversationSummary:
+      type: object
+      required: [id, title, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        last_run_status:
+          oneOf:
+            - $ref: '#/components/schemas/RunStatus'
+            - type: 'null'
+    Message:
+      type: object
+      required: [id, seq, role, content, created_at, run_id]
+      properties:
+        id: { type: string, format: uuid }
+        seq: { type: integer }
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+          description: user는 질문, assistant는 답(마크다운) 또는 승인·거절 결과 한 줄
+        created_at: { type: string, format: date-time }
+        run_id: { type: [string, 'null'] }
+        actor_name:
+          type: [string, 'null']
+          description: user 메시지만. 그때의 직원 이름
+        kind:
+          type: string
+          enum: [answer, clarification, action_result]
+          description: assistant 메시지만
+        clarification:
+          $ref: '#/components/schemas/Clarification'
+        queries:
+          type: array
+          items: { $ref: '#/components/schemas/QuerySummary' }
+          description: 행 없이 요약만
+        action_requests:
+          type: array
+          items: { $ref: '#/components/schemas/ActionRequestCard' }
+          description: 지금 상태로 다시 읽은 카드
+    Clarification:
+      type: object
+      required: [question, options]
+      properties:
+        question: { type: string }
+        options:
+          type: array
+          items: { type: string }
+    QuerySummary:
+      type: object
+      description: 에이전트가 조회한 결과. SQL·테이블 실명은 없다.
+      required: [query_id, purpose, columns, row_count, has_more]
+      properties:
+        query_id: { type: string, example: Q1 }
+        purpose: { type: string }
+        columns:
+          type: array
+          items: { type: string }
+          description: 온톨로지 표시 이름("객체 · 속성")
+        row_count: { type: integer }
+        has_more: { type: boolean }
+        rows:
+          type: array
+          description: SSE query 이벤트에만. 행마다 columns 순서의 값
+          items:
+            type: array
+            items: {}
+    ActionRequestStatus:
+      type: string
+      enum: [pending, completed, rejected]
+    ActionTarget:
+      type: [object, 'null']
+      description: |
+        액션이 다루는 대상 객체. 대상 객체 입력이 없는 액션(새로 만들기만 하는 액션 등)은 null.
+        대상은 바꾸는 규칙(수정·삭제)의 객체 → 웹훅의 입력 객체 → 연결 규칙의 객체 → 다른 객체 입력 순으로 고른다.
+      required: [object, key, label]
+      properties:
+        object:
+          type: string
+          description: 대상 객체 타입의 표시 이름(예 "예약")
+          example: 예약
+        key:
+          type: string
+          description: 대상 객체의 키(기본 키 값)
+          example: R-2026-0012
+        label:
+          type: string
+          description: 사람이 읽을 이름(온톨로지 제목 속성의 값, 없으면 key). 여러 개면 "… 외 N건"
+          example: 김민지 · 12월 7일 돌상
+    ActionChange:
+      type: object
+      description: |
+        바뀌는 값 하나. 카드를 만든 때(권고가 생긴 때) 계산해 저장한 값이라, 뒤에 원본이 바뀌어도 그대로다.
+        - 규칙 편집(객체 수정): `before` = 그때 현재 값, `after` = 바뀔 값.
+        - 웹훅 입력 중 이름(속성 이름 또는 API 이름)이 대상 객체의 속성과 같은 입력: `before` = 그때 대상의 그 속성 값, `after` = 보낼 값. 기본 키 이름인 입력, 대상 속성 값을 그대로 보내는 입력은 `after`만.
+        - 그 밖의 웹훅 입력·새로 만드는 객체의 값: `before` 없음, `after`만.
+        - 객체 삭제: `field` = "<객체> 삭제", `before` = 그 객체 이름, `after` = null.
+        - 연결 추가·삭제: `field` = "연결 추가 · <연결 이름>" / "연결 삭제 · <연결 이름>", 값은 "A → B".
+        - 여러 객체를 바꾸면 최대 50개까지, 값이 500자를 넘으면 "…"로 자른다.
+        - 실행할 때만 알 수 있는 값은 글로 온다: "실행 시각", "실행한 사람", "원본 시스템 응답 값".
+        `field`는 표시 이름(속성 표시 이름, 웹훅 입력 설명, 새 객체면 "새 객체 · 속성", 다른 객체면 "객체(이름) · 속성").
+        스키마·테이블 실명은 없다. 대상의 키를 그대로 보내는 웹훅 입력은 target에 있으므로 뺀다.
+      required: [field, after]
+      properties:
+        field: { type: string, example: 예약 상태 }
+        before:
+          description: 카드를 만든 때의 값(없으면 이 칸이 없다)
+          example: 대기
+        after:
+          description: 바뀔 값
+          example: 확정
+    ActionRequestCard:
+      type: object
+      required: [id, action_name, source, recommendation, parameters, target, changes, irreversible, status]
+      properties:
+        id: { type: string, format: uuid }
+        action_name: { type: string }
+        source:
+          type: string
+          enum: [direct, recommendation]
+          description: recommendation이고 status=pending이면 승인 카드
+        recommendation: { type: string }
+        parameters:
+          type: object
+          additionalProperties: true
+        target: { $ref: '#/components/schemas/ActionTarget' }
+        changes:
+          type: array
+          items: { $ref: '#/components/schemas/ActionChange' }
+          description: 무엇이 바뀌는지(최대 50개). 함수로 바꾸는 액션은 함수가 돌 때만 알 수 있어 비어 있을 수 있다
+        irreversible:
+          type: boolean
+          description: 액션 정의의 "되돌릴 수 없음" 표시(카드를 만든 때 값). 승인 전에 강하게 확인시키는 데 쓴다
+        status: { $ref: '#/components/schemas/ActionRequestStatus' }
+        result_summary: { type: [string, 'null'] }
+        action_log_id: { type: [string, 'null'] }
+        error:
+          type: [string, 'null']
+          description: 실패 때 사용자용 문장
+        created_at: { type: [string, 'null'], format: date-time }
+        completed_at: { type: [string, 'null'], format: date-time }
+    Run:
+      type: object
+      required: [id, conversation_id, status, progress, action_requests, queries, started_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        conversation_id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/RunStatus' }
+        progress: { type: string }
+        answer: { type: [string, 'null'] }
+        clarification:
+          oneOf:
+            - $ref: '#/components/schemas/Clarification'
+            - type: 'null'
+        action_requests:
+          type: array
+          items: { $ref: '#/components/schemas/ActionRequestCard' }
+        queries:
+          type: array
+          items: { $ref: '#/components/schemas/QuerySummary' }
+        error: { type: [string, 'null'] }
+        started_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    FollowUpSummary:
+      type: object
+      required: [id, status, goal, metric_summary, observe_days, observe_until, action, evaluated_at]
+      properties:
+        id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [registered, observing, evaluating, completed, failed]
+        goal: { type: string }
+        metric_summary: { type: string }
+        observe_days: { type: integer }
+        observe_until: { type: [string, 'null'], format: date-time }
+        action:
+          type: object
+          properties:
+            type: { type: string, description: 액션 이름 }
+            summary: { type: [string, 'null'] }
+            executed_at: { type: string, format: date-time }
+            actor_name: { type: [string, 'null'] }
+        evaluated_at: { type: [string, 'null'], format: date-time }
+    FollowUpDetail:
+      type: object
+      required: [target, action_log, observations, result]
+      properties:
+        target:
+          type: object
+          description: 평가 대상의 모든 칸
+          properties:
+            id: { type: string, format: uuid }
+            action_log_id: { type: string, format: uuid }
+            goal: { type: string }
+            background: { type: string }
+            metric:
+              type: object
+              additionalProperties: true
+              description: |
+                '{label, object, aggregation, property, filters, time_property, compare_before}'.
+                `object`는 지표 객체의 온톨로지 표시 이름(없으면 null). 스키마·테이블 실명은 보내지 않는다.
+            target_value: { type: [number, 'null'] }
+            observation_days: { type: integer }
+            observation_interval:
+              type: string
+              enum: [none, daily, weekly]
+            baseline: { type: [number, 'null'] }
+            status: { type: string }
+            observe_until: { type: [string, 'null'], format: date-time }
+            error: { type: [string, 'null'] }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+        action_log:
+          type: [object, 'null']
+          description: 액션 로그(단델리온 내부 계정 id·자동화 id 제외)
+          properties:
+            id: { type: string, format: uuid }
+            action_type: { type: string }
+            executed_at: { type: string, format: date-time }
+            parameters: { type: object, additionalProperties: true }
+            affected_objects:
+              type: array
+              items: {}
+              description: 바뀐 객체 `{object, key, …}`. `object`는 온톨로지 표시 이름(테이블 실명 없음)
+            action_context:
+              type: object
+              properties:
+                request_id: { type: [string, 'null'] }
+                source: { type: [string, 'null'] }
+                recommendation_id: { type: string }
+                automation_name: { type: string }
+            summary: { type: [string, 'null'] }
+            key_decision: { type: boolean }
+            actor_name: { type: [string, 'null'] }
+            actor_kind: { type: [string, 'null'], enum: [account, external, system, null] }
+            actor_external_id: { type: [string, 'null'] }
+        observations:
+          type: array
+          items:
+            type: object
+            properties:
+              observed_at: { type: string, format: date-time }
+              value: { type: [number, 'null'] }
+        result:
+          type: [object, 'null']
+          properties:
+            evaluated_at: { type: string, format: date-time }
+            data:
+              type: object
+              additionalProperties: true
+              description: |
+                관찰 데이터(기준선, 최종값, 변화량·변화율, 달성률, 추이 등). 안의 `metric`·`data_range`도
+                테이블 대신 `object`(온톨로지 표시 이름)를 담는다.
+            factors: { type: array, items: {} }
+            briefing: { type: string, description: 요약 브리핑 }
+            verdict: { type: string, description: 최종 판정 }
