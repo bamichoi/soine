@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { ChoidolsangReservationTable } from '@/components/choidolsang-reservation-table';
 
 export const metadata: Metadata = {
-  title: '예약 | 초이돌상',
+  title: '예약',
 };
 
 export default function ChoidolsangReservationsPage() {

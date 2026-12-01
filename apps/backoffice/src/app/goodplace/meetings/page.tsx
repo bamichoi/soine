@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { GoodplaceMeetingTable } from '@/components/goodplace-meeting-pages';
 
 export const metadata: Metadata = {
-  title: '미팅 | 굿플레이스',
+  title: '미팅',
 };
 
 export default function GoodplaceMeetingsPage() {

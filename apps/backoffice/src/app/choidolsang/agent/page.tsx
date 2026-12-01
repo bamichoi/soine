@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { AgentChat } from '@/components/agent-chat';
 
 export const metadata: Metadata = {
-  title: '에이전트 | 초이돌상',
+  title: '에이전트',
 };
 
 // 에이전트 대화 (docs/design/agent-chat.md). 페이지는 스크롤되지 않고 화면 높이를 채운다(헤더 제외).

@@ -4,7 +4,7 @@ import { ThemeMenu } from '@/components/theme-menu';
 import { isAdminService } from '@/lib/admin-auth-api';
 
 export const metadata: Metadata = {
-  title: '로그인 | Backoffice',
+  title: '로그인 | Soine Backoffice',
 };
 
 type LoginPageProps = {
@@ -23,7 +23,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       </div>
       <section className="w-full max-w-sm rounded-xl border border-[var(--line)] bg-[var(--surface)] p-8 shadow-(--shadow-xs)">
         <header className="mb-6">
-          <h1 className="text-2xl font-semibold">관리자 로그인</h1>
+          <p className="mb-3 text-3xl font-bold tracking-tight text-[var(--brand)]">소이네</p>
+          <h1 className="text-xl font-semibold">관리자 로그인</h1>
           <p className="mt-2 text-sm text-[var(--muted)]">
             비즈니스를 선택하고 관리자 계정으로 로그인해 주세요.
           </p>

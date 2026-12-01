@@ -5,7 +5,7 @@ import { GoodplaceNewContract } from '@/components/goodplace-contract-pages';
 import { PageHead } from '@/components/page-parts';
 
 export const metadata: Metadata = {
-  title: '계약 진행 | 굿플레이스',
+  title: '계약 진행',
 };
 
 export default function GoodplaceNewContractPage() {

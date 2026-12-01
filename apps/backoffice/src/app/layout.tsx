@@ -4,7 +4,7 @@ import { THEME_INIT_SCRIPT } from '@/lib/theme-script';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Backoffice',
+  title: 'Soine Backoffice',
   description: '초이돌상·굿플레이스 운영 관리 시스템',
 };
 

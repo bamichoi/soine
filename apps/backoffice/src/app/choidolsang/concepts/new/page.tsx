@@ -5,7 +5,7 @@ import { ChoidolsangConceptForm } from '@/components/choidolsang-concept-form';
 import { PageHead } from '@/components/page-parts';
 
 export const metadata: Metadata = {
-  title: '돌상 컨셉 추가 | 초이돌상',
+  title: '돌상 컨셉 추가',
 };
 
 export default function ChoidolsangNewConceptPage() {

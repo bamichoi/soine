@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { ChoidolsangConceptTable } from '@/components/choidolsang-concept-table';
 
 export const metadata: Metadata = {
-  title: '돌상 컨셉 | 초이돌상',
+  title: '돌상 컨셉',
 };
 
 export default function ChoidolsangConceptsPage() {

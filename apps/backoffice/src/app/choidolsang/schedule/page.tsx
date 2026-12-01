@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { MonthCalendar } from '@/components/month-calendar';
 
 export const metadata: Metadata = {
-  title: '일정 | 초이돌상',
+  title: '일정',
 };
 
 export default function ChoidolsangSchedulePage() {

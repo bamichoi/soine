@@ -6,7 +6,7 @@ import { GoodplaceMeetingDetailView } from '@/components/goodplace-meeting-detai
 import { parseRouteCode } from '@/lib/goodplace-route';
 
 export const metadata: Metadata = {
-  title: '미팅 상세 | 굿플레이스',
+  title: '미팅 상세',
 };
 
 export default async function GoodplaceMeetingDetailPage({

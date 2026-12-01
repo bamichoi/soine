@@ -4,7 +4,7 @@ import { GoodplaceListingForm } from '@/components/goodplace-listing-form';
 import { PageHead } from '@/components/page-parts';
 
 export const metadata: Metadata = {
-  title: '새 매물 | 굿플레이스',
+  title: '새 매물',
 };
 
 export default function GoodplaceNewListingPage() {

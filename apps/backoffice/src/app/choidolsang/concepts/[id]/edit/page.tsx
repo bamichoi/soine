@@ -7,7 +7,7 @@ import { PageHead } from '@/components/page-parts';
 import { parseConceptId } from '@/lib/choidolsang-concepts-api';
 
 export const metadata: Metadata = {
-  title: '돌상 컨셉 수정 | 초이돌상',
+  title: '돌상 컨셉 수정',
 };
 
 type ConceptEditPageProps = {
