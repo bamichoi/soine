@@ -4,6 +4,7 @@ import {
   formatDate,
   GoodplaceNotificationsService,
   toContractOverdueDraft,
+  toMeetingIdleDraft,
 } from './notifications.service';
 
 // 2026-11-29 12:00 (한국 시각)
@@ -26,6 +27,25 @@ const OVERDUE_CONTRACT: Contract = {
   status: 'contracting',
 };
 
+type Meeting = {
+  id: string;
+  code: string;
+  title: string;
+  status: string;
+  /** 미팅 기록 날짜들 (DATE 컬럼, UTC 자정) */
+  recordedOns: Date[];
+};
+
+// 마지막 기록 2026-11-20 → 2026-11-27 00:00(한국 시각)부터 알림 대상
+const IDLE_MEETING: Meeting = {
+  code: 'M3ETING1',
+  id: 'meeting-1',
+  recordedOns: [new Date('2026-11-10T00:00:00.000Z'), new Date('2026-11-20T00:00:00.000Z')],
+  status: 'meeting',
+  title: '성수동 카페 창업',
+};
+const IDLE_SOURCE_KEY = 'meeting-idle:meeting-1:2026-11-20';
+
 type Row = {
   id: string;
   kind: string;
@@ -41,7 +61,8 @@ type Row = {
 
 // 알림 테이블을 메모리 배열로 흉내 낸다. 쓰는 조건(where)만 해석한다.
 // 계약 조회는 실제 조건(status, balanceDueOn < 오늘)대로 걸러 경계를 함께 확인한다.
-function createPrismaMock(contracts: Contract[], rows: Row[] = []) {
+// 미팅 기록 묶기(groupBy)도 실제 조건(미팅 상태, 최근 기록 날짜 ≤ 기준)대로 흉내 낸다.
+function createPrismaMock(contracts: Contract[], rows: Row[] = [], meetings: Meeting[] = []) {
   type Where = {
     id?: string;
     kind?: string;
@@ -114,13 +135,53 @@ function createPrismaMock(contracts: Contract[], rows: Row[] = []) {
       ),
     ),
   };
+  type StatusWhere = { status: { in: string[] } };
+  const latest = (meeting: Meeting) =>
+    meeting.recordedOns.reduce<Date | null>(
+      (max, date) => (max === null || date > max ? date : max),
+      null,
+    );
+  const meetingRecord = {
+    groupBy: jest.fn(
+      ({
+        having,
+        where,
+      }: {
+        having: { recordedOn: { _max: { lte: Date } } };
+        where: { meeting: StatusWhere };
+      }) =>
+        Promise.resolve(
+          meetings
+            .filter((meeting) => where.meeting.status.in.includes(meeting.status))
+            .map((meeting) => ({ _max: { recordedOn: latest(meeting) }, meetingId: meeting.id }))
+            .filter(
+              (group) =>
+                group._max.recordedOn !== null &&
+                group._max.recordedOn.getTime() <= having.recordedOn._max.lte.getTime(),
+            ),
+        ),
+    ),
+  };
+  const meeting = {
+    findMany: jest.fn(({ where }: { where: StatusWhere & { id: { in: string[] } } }) =>
+      Promise.resolve(
+        meetings
+          .filter((item) => where.status.in.includes(item.status) && where.id.in.includes(item.id))
+          .map(({ code, id, title }) => ({ code, id, title })),
+      ),
+    ),
+  };
   const prisma = {
     $transaction: jest.fn((operations: Promise<unknown>[]) => Promise.all(operations)),
     goodplaceContract: contract,
+    goodplaceMeeting: meeting,
+    goodplaceMeetingRecord: meetingRecord,
     goodplaceNotification: notification,
   };
 
   return {
+    meeting,
+    meetingRecord,
     notification,
     rows,
     service: new GoodplaceNotificationsService(prisma as unknown as PrismaService),
@@ -294,5 +355,155 @@ describe('GoodplaceNotificationsService', () => {
     await expect(
       mock.service.read('00000000-0000-4000-8000-000000000000', NOW),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('toMeetingIdleDraft', () => {
+  it('names the meeting and links to its detail, from Seoul midnight 7 days after the last record', () => {
+    expect(
+      toMeetingIdleDraft({
+        ...IDLE_MEETING,
+        lastRecordedOn: new Date('2026-11-20T00:00:00.000Z'),
+      }),
+    ).toEqual({
+      body: '확인이 필요할 것 같아요.',
+      // 2026-11-27 00:00 (한국 시각)
+      createdAt: new Date('2026-11-26T15:00:00.000Z'),
+      linkPath: '/goodplace/meetings/M3ETING1',
+      refCode: 'M3ETING1',
+      sourceKey: IDLE_SOURCE_KEY,
+      title: '「성수동 카페 창업」 미팅을 한 지 7일이 지났어요',
+    });
+  });
+});
+
+describe('GoodplaceNotificationsService meeting idle', () => {
+  const idleItems = (result: { items: { kind: string }[] }) =>
+    result.items.filter((item) => item.kind === 'meeting_idle');
+
+  it('waits until Seoul midnight 7 days after the last record', async () => {
+    const mock = createPrismaMock([], [], [IDLE_MEETING]);
+
+    // 2026-11-26 23:59 (한국 시각): 아직 아니다.
+    expect(idleItems(await mock.service.list(new Date('2026-11-26T14:59:59.999Z')))).toEqual([]);
+
+    // 2026-11-27 00:00 (한국 시각): 알림이 생기고, 알림 시각도 그때다.
+    const result = await mock.service.list(new Date('2026-11-26T15:00:00.000Z'));
+    expect(result.items).toEqual([
+      {
+        body: '확인이 필요할 것 같아요.',
+        createdAt: '2026-11-26T15:00:00.000Z',
+        id: 'notification-1',
+        kind: 'meeting_idle',
+        linkPath: '/goodplace/meetings/M3ETING1',
+        readAt: null,
+        refCode: 'M3ETING1',
+        title: '「성수동 카페 창업」 미팅을 한 지 7일이 지났어요',
+      },
+    ]);
+    expect(mock.rows[0]?.sourceKey).toBe(IDLE_SOURCE_KEY);
+  });
+
+  it('creates one notification per base date, even when listed again', async () => {
+    const mock = createPrismaMock([], [], [IDLE_MEETING]);
+
+    await mock.service.list(NOW);
+    await mock.service.list(NOW);
+    const result = await mock.service.list(NOW);
+
+    expect(mock.rows).toHaveLength(1);
+    expect(mock.notification.createMany).toHaveBeenCalledTimes(1);
+    expect(result.unreadCount).toBe(1);
+  });
+
+  it('resolves the notification on a new record and notifies again 7 days later', async () => {
+    const meetings = [IDLE_MEETING];
+    const mock = createPrismaMock([], [], meetings);
+    await mock.service.list(NOW);
+
+    // 2026-11-28에 새 기록 → 기존 알림은 처리됨, 아직 7일이 안 됐다.
+    meetings[0] = {
+      ...IDLE_MEETING,
+      recordedOns: [...IDLE_MEETING.recordedOns, new Date('2026-11-28T00:00:00.000Z')],
+    };
+    expect(await mock.service.list(NOW)).toEqual({ items: [], unreadCount: 0 });
+    expect(mock.rows[0]?.resolvedAt).toEqual(NOW);
+
+    // 2026-12-05 00:00 (한국 시각): 새 기준일로 알림이 한 번 더 생긴다.
+    const later = new Date('2026-12-04T15:00:00.000Z');
+    const result = await mock.service.list(later);
+    expect(result.items.map((item) => item.createdAt)).toEqual(['2026-12-04T15:00:00.000Z']);
+    expect(mock.rows.map((row) => row.sourceKey)).toEqual([
+      IDLE_SOURCE_KEY,
+      'meeting-idle:meeting-1:2026-11-28',
+    ]);
+  });
+
+  it.each([
+    'contracting',
+    'contracted',
+    'stopped',
+  ])('resolves the notification when the meeting becomes %s', async (status) => {
+    const meetings = [IDLE_MEETING];
+    const mock = createPrismaMock([], [], meetings);
+    expect((await mock.service.list(NOW)).unreadCount).toBe(1);
+
+    meetings[0] = { ...IDLE_MEETING, status };
+    expect(await mock.service.list(NOW)).toEqual({ items: [], unreadCount: 0 });
+    expect(mock.rows[0]?.resolvedAt).toEqual(NOW);
+  });
+
+  it('treats a meeting back from a cancelled contract as a target', async () => {
+    const mock = createPrismaMock([], [], [{ ...IDLE_MEETING, status: 'contract_cancelled' }]);
+
+    expect(idleItems(await mock.service.list(NOW))).toHaveLength(1);
+  });
+
+  it('skips a meeting without any record', async () => {
+    const mock = createPrismaMock([], [], [{ ...IDLE_MEETING, recordedOns: [] }]);
+
+    expect((await mock.service.list(NOW)).items).toEqual([]);
+    expect(mock.meeting.findMany).not.toHaveBeenCalled();
+  });
+
+  it('follows a renamed meeting in the title', async () => {
+    const meetings = [IDLE_MEETING];
+    const mock = createPrismaMock([], [], meetings);
+    await mock.service.list(NOW);
+    await mock.service.read('notification-1', NOW);
+
+    meetings[0] = { ...IDLE_MEETING, title: '성수동 베이커리 창업' };
+    const result = await mock.service.list(NOW);
+
+    expect(mock.rows).toHaveLength(1);
+    expect(result.items.map((item) => item.title)).toEqual([
+      '「성수동 베이커리 창업」 미팅을 한 지 7일이 지났어요',
+    ]);
+    // 열린 알림의 이름만 바뀌면 읽음은 그대로 둔다.
+    expect(result.unreadCount).toBe(0);
+  });
+
+  it('keeps contract overdue notifications apart from meeting idle notifications', async () => {
+    const contracts = [OVERDUE_CONTRACT];
+    const meetings = [IDLE_MEETING];
+    const mock = createPrismaMock(contracts, [], meetings);
+    const both = await mock.service.list(NOW);
+    expect(both.items.map((item) => item.kind).sort()).toEqual([
+      'contract_overdue',
+      'meeting_idle',
+    ]);
+
+    // 미팅만 대상에서 빠지면 잔금일 알림은 그대로다.
+    meetings[0] = { ...IDLE_MEETING, status: 'stopped' };
+    expect((await mock.service.list(NOW)).items.map((item) => item.kind)).toEqual([
+      'contract_overdue',
+    ]);
+
+    // 계약만 처리되면 미팅 알림은 그대로다.
+    meetings[0] = IDLE_MEETING;
+    contracts[0] = { ...OVERDUE_CONTRACT, status: 'completed' };
+    const result = await mock.service.list(NOW);
+    expect(result.items.map((item) => item.kind)).toEqual(['meeting_idle']);
+    expect(mock.rows.find((row) => row.kind === 'contract_overdue')?.resolvedAt).toEqual(NOW);
   });
 });

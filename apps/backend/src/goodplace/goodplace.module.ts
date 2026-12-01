@@ -4,6 +4,8 @@ import { GoodplaceContractsController } from './contracts/contracts.controller';
 import { GoodplaceContractsService } from './contracts/contracts.service';
 import { GoodplaceCustomersController } from './customers/customers.controller';
 import { GoodplaceCustomersService } from './customers/customers.service';
+import { GoodplaceDashboardController } from './dashboard/dashboard.controller';
+import { GoodplaceDashboardService } from './dashboard/dashboard.service';
 import { GoodplaceIncomeController } from './income/income.controller';
 import { GoodplaceIncomeService } from './income/income.service';
 import { GoodplaceListingsController } from './listings/listings.controller';
@@ -20,6 +22,7 @@ import { GoodplaceScheduleService } from './schedule/schedule.service';
   controllers: [
     GoodplaceContractsController,
     GoodplaceCustomersController,
+    GoodplaceDashboardController,
     GoodplaceIncomeController,
     GoodplaceListingsController,
     GoodplaceMeetingsController,
@@ -37,6 +40,7 @@ import { GoodplaceScheduleService } from './schedule/schedule.service';
   providers: [
     GoodplaceContractsService,
     GoodplaceCustomersService,
+    GoodplaceDashboardService,
     GoodplaceIncomeService,
     GoodplaceListingsService,
     GoodplaceMeetingsService,

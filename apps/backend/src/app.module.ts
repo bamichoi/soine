@@ -13,6 +13,7 @@ import { AdminSessionModule } from './admin-session/admin-session.module';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { AdminSessionStoreService } from './admin-session/admin-session-store.service';
 import { ChoidolsangConceptsModule } from './choidolsang/concepts/concepts.module';
+import { ChoidolsangDashboardModule } from './choidolsang/dashboard/dashboard.module';
 import { ChoidolsangInquiriesModule } from './choidolsang/inquiries/inquiries.module';
 import { ChoidolsangNotificationsModule } from './choidolsang/notifications/notifications.module';
 import { ChoidolsangReservationsModule } from './choidolsang/reservations/reservations.module';
@@ -37,6 +38,7 @@ import { PrismaModule } from './prisma/prisma.module';
     ChoidolsangReservationsModule,
     ChoidolsangSalesModule,
     ChoidolsangNotificationsModule,
+    ChoidolsangDashboardModule,
     // 단델리온 연동 API /integrations/dandelion/v1 (ADR-0020). 세션 미들웨어(admin/*)는 붙지 않는다.
     DandelionModule,
     // 단델리온 에이전트 대화창·후속 평가 /admin/<service>/agent, /admin/<service>/follow-ups (ADR-0021).

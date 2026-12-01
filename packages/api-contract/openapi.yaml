@@ -331,6 +331,35 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/FollowUpDetail' }
         default: { $ref: '#/components/responses/AgentError' }
+  # ── 대시보드 (Issue #67) ─────────────────────────────────────────────────────
+  # 관리자 세션(쿠키) + 그 서비스 권한이 필요하다(AdminSessionGuard + RequireAdminService).
+  # 비율은 건수만 내려 주고 %는 화면이 계산한다. year·month는 서버의 한국 시각(Asia/Seoul) 오늘이다.
+  /admin/choidolsang/dashboard:
+    get:
+      operationId: getChoidolsangDashboard
+      summary: 초이돌상 대시보드(올해 달별 상담 대비 예약 전환)
+      tags: [dashboard]
+      responses:
+        '200':
+          description: 대시보드 지표
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChoidolsangDashboard' }
+        '401': { description: 로그인하지 않음 }
+        '403': { description: 초이돌상 권한 없음 }
+  /admin/goodplace/dashboard:
+    get:
+      operationId: getGoodplaceDashboard
+      summary: 굿플레이스 대시보드(올해 달별 미팅 대비 계약 성사, 전체 미팅 유입 경로)
+      tags: [dashboard]
+      responses:
+        '200':
+          description: 대시보드 지표
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GoodplaceDashboard' }
+        '401': { description: 로그인하지 않음 }
+        '403': { description: 굿플레이스 권한 없음 }
 components:
   parameters:
     AgentService:
@@ -384,6 +413,56 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/AgentError' }
   schemas:
+    DashboardMonth:
+      type: object
+      description: 비율 지표의 한 달. 분모(total)가 0이면 화면은 '-'로 보인다
+      required: [month, total, converted]
+      properties:
+        month: { type: integer, minimum: 1, maximum: 12 }
+        total: { type: integer, minimum: 0, description: 분모 건수 }
+        converted: { type: integer, minimum: 0, description: 분자 건수 }
+    ChoidolsangDashboard:
+      type: object
+      required: [year, month, conversion]
+      properties:
+        year: { type: integer, description: 한국 시각 기준 오늘의 해 }
+        month: { type: integer, minimum: 1, maximum: 12, description: 한국 시각 기준 오늘의 달 }
+        conversion:
+          type: object
+          description: |
+            상담 대비 예약 전환. 달 기준은 문의 날짜(inquiredOn). 숨김 삭제된 문의는 뺀다.
+            예약이 만들어진 문의를 전환으로 센다(나중에 취소환불된 예약도 전환).
+          required: [months]
+          properties:
+            months:
+              type: array
+              description: 1월부터 이번 달까지 순서대로. 이번 달 뒤의 달은 없다
+              items: { $ref: '#/components/schemas/DashboardMonth' }
+    GoodplaceDashboard:
+      type: object
+      required: [year, month, closing, inflow]
+      properties:
+        year: { type: integer, description: 한국 시각 기준 오늘의 해 }
+        month: { type: integer, minimum: 1, maximum: 12, description: 한국 시각 기준 오늘의 달 }
+        closing:
+          type: object
+          description: |
+            미팅 대비 계약 성사. 달 기준은 미팅 일시(meetAt)의 한국 시각 달.
+            계약완료(completed) 계약이 있는 미팅을 성사로 센다(계약중·계약취소는 성사가 아니다).
+          required: [months]
+          properties:
+            months:
+              type: array
+              description: 1월부터 이번 달까지 순서대로. 이번 달 뒤의 달은 없다
+              items: { $ref: '#/components/schemas/DashboardMonth' }
+        inflow:
+          type: object
+          description: 유입 경로별 전체 미팅 수(기간 제한 없음, 미팅 상태와 상관없음)
+          required: [naverLand, instagram, other]
+          properties:
+            naverLand: { type: integer, minimum: 0 }
+            instagram: { type: integer, minimum: 0 }
+            other: { type: integer, minimum: 0 }
     AgentError:
       type: object
       required: [error]

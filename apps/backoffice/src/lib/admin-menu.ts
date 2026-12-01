@@ -11,6 +11,7 @@ export type AdminMenuItem = {
 // '계정'은 두 서비스 모두 맨 아래에 두고 같은 화면(전체 관리자 계정)을 보여 준다 (ADR-0015).
 export const ADMIN_MENUS: Record<AdminService, AdminMenuItem[]> = {
   choidolsang: [
+    { href: '/choidolsang/dashboard', icon: 'layout-dashboard', label: '대시보드' },
     { href: '/choidolsang/schedule', icon: 'calendar', label: '일정' },
     { href: '/choidolsang/inquiries', icon: 'message', label: '문의' },
     { href: '/choidolsang/reservations', icon: 'clipboard-check', label: '예약' },
@@ -22,6 +23,7 @@ export const ADMIN_MENUS: Record<AdminService, AdminMenuItem[]> = {
     { href: '/choidolsang/accounts', icon: 'user-cog', label: '계정' },
   ],
   goodplace: [
+    { href: '/goodplace/dashboard', icon: 'layout-dashboard', label: '대시보드' },
     { href: '/goodplace/schedule', icon: 'calendar', label: '일정' },
     { href: '/goodplace/listings', icon: 'home', label: '매물' },
     { href: '/goodplace/meetings', icon: 'handshake', label: '미팅' },
