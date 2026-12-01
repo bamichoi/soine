@@ -13,7 +13,8 @@ const EXAMPLE = {
   ),
   idempotencyKey: '9f1c2d3e-4b5a-4c6d-8e7f-001122334455',
   method: 'POST',
-  pathWithQuery: '/integrations/dandelion/v1/inquiries/11111111-1111-4111-8111-111111111111/status',
+  pathWithQuery:
+    '/integrations/dandelion/v1/choidolsang/inquiries/11111111-1111-4111-8111-111111111111/status',
   timestamp: '1796000000',
 };
 
@@ -21,7 +22,7 @@ describe('dandelion-sign', () => {
   it('produces the ADR example signature', () => {
     assert.equal(
       signRequest('test-secret-0123456789abcdef0123456789abcdef', EXAMPLE),
-      'v1=9698aa807677e3101cd2adf8dd9f0a1684d9f406cb40dedb25ef49504c1841a3',
+      'v1=b0d6fb64c88029f356ba9240196a93bca0ddfe8528cb973bcc111996b4aa8a19',
     );
   });
 
@@ -47,19 +48,26 @@ describe('dandelion-sign', () => {
   it('prints a curl command without the secret', () => {
     const secret = 'e'.repeat(64);
     const built = buildRequest(
-      { body: '{"name":"it\'s"}', path: '/integrations/dandelion/v1/concepts' },
+      { body: '{"name":"it\'s"}', path: '/integrations/dandelion/v1/choidolsang/concepts' },
       { DANDELION_SIGN_SECRET: secret },
     );
     const command = formatCurl('http://127.0.0.1:4001/', built);
 
     assert.ok(!command.includes(secret));
     assert.match(command, /--data-binary '\{"name":"it'\\''s"\}'/);
-    assert.match(command, /'http:\/\/127\.0\.0\.1:4001\/integrations\/dandelion\/v1\/concepts'$/);
+    assert.match(
+      command,
+      /'http:\/\/127\.0\.0\.1:4001\/integrations\/dandelion\/v1\/choidolsang\/concepts'$/,
+    );
   });
 
   it('signs a GET with the empty body hash and no Content-Type (openapi.json)', () => {
     const built = buildRequest(
-      { method: 'get', path: '/integrations/dandelion/v1/openapi.json', timestamp: '1796000000' },
+      {
+        method: 'get',
+        path: '/integrations/dandelion/v1/choidolsang/openapi.json',
+        timestamp: '1796000000',
+      },
       { DANDELION_SIGN_SECRET: 'd'.repeat(64) },
     );
     const command = formatCurl('http://127.0.0.1:4001', built);

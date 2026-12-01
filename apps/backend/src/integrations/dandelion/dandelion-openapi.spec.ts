@@ -1,13 +1,13 @@
 import { RequestMethod, type Type } from '@nestjs/common';
 import { METHOD_METADATA, MODULE_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { DandelionModule } from './dandelion.module';
-import { DANDELION_V1_ROUTE } from './dandelion-constants';
+import { DANDELION_SERVICES, DANDELION_V1_ROUTE } from './dandelion-constants';
 import {
   buildDandelionOpenApi,
   DANDELION_OPENAPI_SOURCE,
   OPENAPI_SELF_PATH,
-  OPENAPI_SERVICE_FIELD,
   type OpenApiDocument,
+  openApiPathService,
 } from './dandelion-openapi';
 import { DANDELION_SERVICE_KEY } from './dandelion-request';
 
@@ -43,8 +43,15 @@ function operationsOf(document: OpenApiDocument): [string, string, Operation][] 
   );
 }
 
-function hasServiceField(document: OpenApiDocument): boolean {
-  return operationsOf(document).some(([, , operation]) => OPENAPI_SERVICE_FIELD in operation);
+/** `{service}` 경로 인자는 서비스마다 하나씩 펼친다(명세 문서 자신). 서비스는 펼친 경로로 정한다. */
+function documentedRoutes(document: OpenApiDocument): string[] {
+  return operationsOf(document).flatMap(([path, method]) => {
+    const paths = path.includes('{service}')
+      ? DANDELION_SERVICES.map((service) => path.replace('{service}', service))
+      : [path];
+
+    return paths.map((expanded) => `${method} ${expanded} ${openApiPathService(expanded)}`);
+  });
 }
 
 function collectRefs(node: unknown, found: string[] = []): string[] {
@@ -101,15 +108,30 @@ const choidolsang = buildDandelionOpenApi('choidolsang');
 const goodplace = buildDandelionOpenApi('goodplace');
 
 describe('dandelion OpenAPI document', () => {
-  it('is OpenAPI 3.1 with a service on every operation', () => {
+  it('is OpenAPI 3.1 with every path under a service prefix, shared, or the document itself', () => {
     expect(DANDELION_OPENAPI_SOURCE.openapi).toBe('3.1.0');
+    // 단델리온은 servers를 보지 않고 기본 URL(/integrations/dandelion/v1) + paths 키로 요청을 만든다.
+    const servers = DANDELION_OPENAPI_SOURCE.servers as { url: string }[];
 
-    for (const [path, method, operation] of operationsOf(DANDELION_OPENAPI_SOURCE)) {
-      expect([path, method, operation[OPENAPI_SERVICE_FIELD]]).toEqual([
+    expect(servers.length).toBeGreaterThan(0);
+    for (const server of servers) {
+      expect(server.url).toMatch(/\/integrations\/dandelion\/v1$/);
+    }
+
+    for (const path of Object.keys(DANDELION_OPENAPI_SOURCE.paths)) {
+      expect([path, path === OPENAPI_SELF_PATH || openApiPathService(path) !== null]).toEqual([
         path,
-        method,
-        expect.stringMatching(/^(any|choidolsang)$/),
+        true,
       ]);
+    }
+  });
+
+  it.each([
+    ['choidolsang', choidolsang],
+    ['goodplace', goodplace],
+  ])('keys every %s path as /ping or /<service>/... (full path after /v1)', (service, document) => {
+    for (const path of Object.keys(document.paths)) {
+      expect([path, path === '/ping' || path.startsWith(`/${service}/`)]).toEqual([path, true]);
     }
   });
 
@@ -132,11 +154,8 @@ describe('dandelion OpenAPI document', () => {
           return `${method.toLowerCase()} ${path} ${service}`;
         });
     });
-    const documented = operationsOf(DANDELION_OPENAPI_SOURCE).map(
-      ([path, method, operation]) => `${method} ${path} ${operation[OPENAPI_SERVICE_FIELD]}`,
-    );
 
-    expect(documented.sort()).toEqual(routes.sort());
+    expect(documentedRoutes(DANDELION_OPENAPI_SOURCE).sort()).toEqual(routes.sort());
   });
 
   it('gives every operation a unique id, a Korean summary and a description', () => {
@@ -159,20 +178,52 @@ describe('dandelion OpenAPI document', () => {
     const ids = operationsOf(choidolsang).map(([, , operation]) => operation.operationId);
 
     expect(ids.sort()).toEqual([...CHOIDOLSANG_OPERATIONS].sort());
-    expect(choidolsang.paths[OPENAPI_SELF_PATH]).toBeUndefined();
-    expect(hasServiceField(choidolsang)).toBe(false);
+    expect(Object.keys(choidolsang.paths).some((path) => path.endsWith('/openapi.json'))).toBe(
+      false,
+    );
+    expect(Object.keys(choidolsang.paths).filter((path) => path !== '/ping')).toEqual(
+      expect.arrayContaining(['/choidolsang/inquiries', '/choidolsang/concepts/{conceptId}']),
+    );
   });
 
   it('serves only ping to a goodplace key', () => {
     expect(operationsOf(goodplace).map(([path, method]) => `${method} ${path}`)).toEqual([
       'post /ping',
     ]);
-    expect(hasServiceField(goodplace)).toBe(false);
+  });
+
+  it('hides paths that are neither shared nor under the key service', () => {
+    const source = {
+      ...DANDELION_OPENAPI_SOURCE,
+      paths: {
+        '/choidolsang/x': { post: { operationId: 'a' } },
+        '/goodplace/x': { post: { operationId: 'b' } },
+        '/unknown': { post: { operationId: 'c' } },
+        '/choidolsangx/y': { post: { operationId: 'd' } },
+        '/ping': { post: { operationId: 'ping' } },
+        [OPENAPI_SELF_PATH]: { get: { operationId: 'getOpenApiDocument' } },
+      },
+    } as OpenApiDocument;
+
+    expect(Object.keys(buildDandelionOpenApi('choidolsang', source).paths).sort()).toEqual([
+      '/choidolsang/x',
+      '/ping',
+    ]);
+    expect(Object.keys(buildDandelionOpenApi('goodplace', source).paths).sort()).toEqual([
+      '/goodplace/x',
+      '/ping',
+    ]);
   });
 
   it('does not change the source document when filtering', () => {
     expect(DANDELION_OPENAPI_SOURCE.paths[OPENAPI_SELF_PATH]).toBeDefined();
-    expect(hasServiceField(DANDELION_OPENAPI_SOURCE)).toBe(true);
+    expect(DANDELION_OPENAPI_SOURCE.paths['/choidolsang/inquiries']).toBeDefined();
+  });
+
+  it('keeps operationId and the x-dandelion-context marks unchanged after filtering', () => {
+    expect(choidolsang.paths['/ping']).toEqual(DANDELION_OPENAPI_SOURCE.paths['/ping']);
+    expect(choidolsang.components).toEqual(DANDELION_OPENAPI_SOURCE.components);
+    expect(goodplace.components).toEqual(DANDELION_OPENAPI_SOURCE.components);
   });
 
   it.each([

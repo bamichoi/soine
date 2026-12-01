@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Param, Post, Put, Res, UseGuards } from '@nes
 import type { Response } from 'express';
 // biome-ignore lint/style/useImportType: ValidationPipe needs the runtime DTO class.
 import { ConceptDto } from '../../../choidolsang/concepts/dto/concept.dto';
-import { DANDELION_V1_ROUTE } from '../dandelion-constants';
+import { DANDELION_SERVICE_ROUTES } from '../dandelion-constants';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { DandelionIdempotencyService } from '../dandelion-idempotency.service';
 import { sendDandelionReply } from '../dandelion-reply';
@@ -20,7 +20,7 @@ import { DandelionDeleteConceptDto, DandelionUpdateConceptDto } from '../dto/dan
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { DandelionChoidolsangActions } from './dandelion-choidolsang.actions';
 
-@Controller(`${DANDELION_V1_ROUTE}/concepts`)
+@Controller(`${DANDELION_SERVICE_ROUTES.choidolsang}/concepts`)
 @DandelionService('choidolsang')
 @UseGuards(DandelionSignatureGuard, DandelionActorGuard)
 export class DandelionConceptsController {

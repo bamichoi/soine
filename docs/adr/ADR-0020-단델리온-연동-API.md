@@ -3,6 +3,8 @@
 - 날짜: 2026-11-30
 - 상태: 제안
 - 작성자: soine 기획 (AI 초안, 사람이 확정)
+- 변경 기록
+  - 2026-12-01 경로를 서비스별로 나눔(Issue #57). 서비스 작업은 `/v1/<서비스>/...`, 명세는 `/v1/<서비스>/openapi.json`, `ping`만 공용. 옛 경로는 404(호환 경로 없음). 이유(사용자 결정): 경로만 보고 어느 서비스 데이터를 바꾸는지 알 수 있게 하고, 굿플레이스 작업이 생길 때 이름이 겹치지 않게 하려고. 단델리온이 액션 웹훅을 등록하기 전이라 지금 바꿨다. 서비스는 여전히 키로 정하고, 경로의 서비스가 키와 같아야 통과한다
 
 > **사람이 확정해야 함**: 인증(결정 3), 멱등 저장(결정 4), 데이터를 바꾸는 엔드포인트 목록(결정 2)은
 > 보안·돈·데이터 변경이 걸린 결정이다. AI 초안이며, 사용자가 확정한 뒤에만 구현한다.
@@ -102,11 +104,13 @@ ADR-0003·ADR-0014(서비스 분리, 관리자 세션)와 ADR-0017(운영 배포
 
 - 각 엔드포인트는 서비스 하나에 속한다(아래 표의 "서비스" 열). 자원 이름이 서비스끼리 겹치지 않게 정했다
   (초이돌상 `inquiries`·`reservations`·`concepts`, 굿플레이스 `customers`·`listings`·`meetings`·`contracts`).
-- 경로에 서비스 이름을 넣지 않는다. 서명이 맞은 뒤 **키의 서비스와 엔드포인트의 서비스가 다르면 403** `FORBIDDEN`
-  (`details.reason: "service_not_allowed"`).
-- `ping`은 두 서비스 키 모두 쓸 수 있다.
+- 서비스 엔드포인트는 경로에 서비스 이름을 넣는다: `/integrations/dandelion/v1/<서비스>/...`(Issue #57, 2026-12-01).
+  예: `/v1/choidolsang/inquiries`, `/v1/choidolsang/openapi.json`, `/v1/goodplace/openapi.json`.
+  서비스는 여전히 키 id로 정하며, 서명이 맞은 뒤 **키의 서비스와 경로(엔드포인트)의 서비스가 다르면 403** `FORBIDDEN`
+  (`details.reason: "service_not_allowed"`). 컨트롤러 경로의 서비스와 `@DandelionService` 값이 같은지는 테스트가 확인한다.
+- `ping`(`/v1/ping`)만 서비스 이름 없이 두 서비스 키 모두 쓸 수 있다.
 - 이 구조(가드, 서비스 데코레이터, 키 설정의 `service` 필드)는 1차부터 `choidolsang`·`goodplace` 두 값을 모두 지원한다.
-  1차에는 굿플레이스 엔드포인트가 없으므로, 403 `service_not_allowed`는 테스트용 컨트롤러로 확인한다.
+  굿플레이스 키는 `GET /v1/goodplace/openapi.json`으로, 다른 서비스 키의 403 `service_not_allowed`는 `/v1/choidolsang/...`로 확인한다.
 
 #### 1-4. 낙관적 잠금
 
@@ -160,15 +164,17 @@ ADR-0003·ADR-0014(서비스 분리, 관리자 세션)와 ADR-0017(운영 배포
 ### 2. 엔드포인트 목록
 
 접두사 `/integrations/dandelion/v1`는 생략한다. "되돌림"은 기존 API로 되돌릴 수 있는지다.
+2-1의 초이돌상 경로는 모두 `/choidolsang` 아래다(예: C1 = `POST /integrations/dandelion/v1/choidolsang/inquiries`, Issue #57).
 
 #### 2-0. 공통
 
 | # | 메서드·경로 | 서비스 | 하는 일 | 1차 |
 | --- | --- | --- | --- | --- |
 | P1 | `POST /ping` | 둘 다 | 아무것도 바꾸지 않는다. 서명·멱등 키 헤더를 검사하고 `{ data: { keyId, service, serverTime, secretSlot } }`를 돌려준다. 멱등 결과는 저장하지 않는다. | 연다 |
-| - | `GET /openapi.json` | 둘 다 | 연동 명세(OpenAPI 3.1 JSON)를 돌려준다. 아래 2-0-1. | 연다 (Issue #54) |
+| - | `GET /choidolsang/openapi.json` | 초이돌상 | 초이돌상 연동 명세(OpenAPI 3.1 JSON)를 돌려준다. 아래 2-0-1. | 연다 (Issue #54·#57) |
+| - | `GET /goodplace/openapi.json` | 굿플레이스 | 굿플레이스 연동 명세. 1차에는 P1만 든다. 아래 2-0-1. | 연다 (Issue #57) |
 
-#### 2-0-1. 명세 문서 `GET /openapi.json` (Issue #54 추가)
+#### 2-0-1. 명세 문서 `GET /<서비스>/openapi.json` (Issue #54 추가, Issue #57에서 서비스별로 나눔)
 
 단델리온이 웹훅(액션)을 자동 등록하려고 읽는 명세다. 저장소 `packages/api-contract/dandelion.openapi.yaml`을 그대로 JSON으로 바꾼
 문서(OpenAPI 3.1)를 `application/json`, `Cache-Control: no-store`로 돌려준다(1MB 이하, 리다이렉트 없음).
@@ -177,8 +183,12 @@ JSON은 빌드 전에 `apps/backend/scripts/dandelion-openapi.mjs`가 만들어 
 (런타임에 YAML 파서를 쓰지 않는다). YAML과 JSON이 다르면 `pnpm test`(CI 포함)가 실패한다.
 보호는 웹훅과 같은 HMAC 서명(3-1)이다. 단델리온은 GET을 본문·`Content-Type` 없이 보내므로 서명 문자열의 본문 해시는 빈 본문 해시이고,
 요청마다 새 `Idempotency-Key`를 붙인다. 가드는 바꾸지 않았다(GET·빈 본문이 기존 검사 순서대로 통과한다). 읽기라 멱등 결과는 저장하지 않고,
-감사 로그는 ping처럼 `openapi.get`으로 따로 남긴다. 돌려주는 작업은 서명 키의 서비스로 거른다. 작업마다 `x-soine-service`(`any` 또는 서비스)를 달고,
-초이돌상 키는 P1·C1~C12, 굿플레이스 키는 P1만 받는다. 명세 문서 자신은 액션이 아니므로 목록에서 빼고, `x-soine-service`는 응답에서 지운다.
+감사 로그는 ping처럼 `openapi.get`으로 따로 남긴다(서비스는 감사 로그 `service` 열에 남는다). 문서는 서비스마다 따로다.
+경로의 서비스와 서명 키의 서비스가 다르면 403 `service_not_allowed`다. 거르기는 경로 접두사로 한다: `/<그 서비스>/`로 시작하는 작업과
+공용 경로(`/ping`)만 남기고, 다른 서비스 경로와 접두사도 공용도 아닌 경로는 뺀다(모르면 숨긴다). 그래서 초이돌상 문서는 P1·C1~C12,
+굿플레이스 문서는 P1만 담는다. 명세 문서 자신(YAML의 `/{service}/openapi.json`)은 액션이 아니므로 목록에서 뺀다.
+단델리온은 `servers`를 보지 않고 기본 URL(`https://<API_HOST>/integrations/dandelion/v1`) + `paths` 키로 요청을 만든다.
+그래서 `paths` 키는 기본 URL 뒤 전체 경로다(`/choidolsang/inquiries`, 공용은 `/ping`). `servers.url`은 `.../integrations/dandelion/v1`로 둔다.
 components는 거르지 않는다(남은 작업의 `$ref`가 깨지지 않게). `$ref`는 같은 문서 안(`#/components/...`)만 쓴다.
 단델리온이 채우는 실행자·실행 정보는 공용 스키마 `Actor.id`·`Actor.name`·`RunContext.run_id`·`RunContext.action_request_id`에
 `x-dandelion-context`(`actor.id`, `actor.name`, `run_id`, `action_request_id`)로 표시한다.
@@ -270,11 +280,12 @@ components는 거르지 않는다(남은 작업의 `$ref`가 깨지지 않게). 
 - 맞춰 보기용 예시(테스트 전용 값, 운영에 쓰지 않는다). 단위 테스트와 단델리온 구현이 같은 결과를 내야 한다.
   - 비밀: `test-secret-0123456789abcdef0123456789abcdef` (형식 검사를 받지 않는 서명 계산 예시. 운영 비밀은 hex 64자)
   - Timestamp `1796000000`, 메서드 `POST`,
-    경로 `/integrations/dandelion/v1/inquiries/11111111-1111-4111-8111-111111111111/status`,
+    경로 `/integrations/dandelion/v1/choidolsang/inquiries/11111111-1111-4111-8111-111111111111/status`,
     Idempotency-Key `9f1c2d3e-4b5a-4c6d-8e7f-001122334455`
   - 본문(UTF-8, 공백 없음): `{"status":"rejected","expectedStatus":"pending","reason":"일정이 맞지 않습니다."}`
   - 본문 SHA-256: `6c4c35ffb523eba8c85189600e9511e11c316493c72c3f273953af1e72da218a`
-  - 서명 헤더: `v1=9698aa807677e3101cd2adf8dd9f0a1684d9f406cb40dedb25ef49504c1841a3`
+  - 서명 헤더: `v1=b0d6fb64c88029f356ba9240196a93bca0ddfe8528cb973bcc111996b4aa8a19`
+    (Issue #57에서 경로가 바뀌어 서명도 바뀌었다. 옛 경로의 예시 서명은 `v1=9698aa80…c1841a3`)
 
 #### 3-2. 키 id와 서비스 매핑
 
@@ -283,8 +294,8 @@ components는 거르지 않는다(남은 작업의 `$ref`가 깨지지 않게). 
   - `dnd-choidolsang-*` → `choidolsang`, `dnd-goodplace-*` → `goodplace`.
   - 이 형식에 맞지 않는 키 id가 설정에 있으면 백엔드가 시작하지 않는다.
 - 키 하나 = 서비스 하나.
-- 굿플레이스 키는 이미 만들어 두었다. 1차에는 굿플레이스 엔드포인트가 없으므로 이 키로는 `ping`만 통과한다.
-  나머지 연동 경로는 403 `service_not_allowed`다.
+- 굿플레이스 키는 이미 만들어 두었다. 1차에는 굿플레이스 엔드포인트가 없으므로 이 키로는 `ping`과
+  `GET /goodplace/openapi.json`만 통과한다. `/choidolsang/...` 경로는 403 `service_not_allowed`다.
 - 키 id는 비밀 교체(3-4) 때 그대로 두고, 유출 같은 사고 때만 새 번호(`-02`)로 바꾼다.
 
 #### 3-3. SSM과 설정 (사용자 결정 D-10)
@@ -607,6 +618,7 @@ model DandelionAuditLog {
 6. `admin`은 사람 관리자 계정·세션 경계다(ADR-0014). 기계 연동 기록을 섞으면 권한·정리 정책이 흐려진다.
 7. 백엔드 컨테이너가 하나라 과하다. 컨테이너가 늘면 재검토한다.
 8. 사용자 요구(키로 구분)에 어긋난다. 키와 경로가 어긋나는 경우를 따로 처리해야 한다.
+   → 2026-12-01 채택으로 바꿨다(Issue #57). 서비스는 계속 키로 정하고, 경로의 서비스는 키 서비스와 같아야 한다(다르면 403).
 9. 계약·컨셉·기록은 code가 없고, 문의·예약 번호가 같아 헷갈린다. CDC 기본 키와도 다르다.
 
 ## 영향 (Consequences)
