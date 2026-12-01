@@ -30,10 +30,9 @@ import {
   getDandelionContext,
 } from './dandelion-request';
 
-/** 전환 설정 이름(7-3). 'true' | 'false'. 없으면 DANDELION_ACTOR_REQUIRED_DEFAULT */
+/** 설정 이름(7-3). 운영은 false 유지(actor 영구 선택). 'true' | 'false'. 없으면 DANDELION_ACTOR_REQUIRED_DEFAULT */
 export const DANDELION_ACTOR_REQUIRED_ENV = 'DANDELION_ACTOR_REQUIRED';
-// 사람이 확정해야 함: ADR-0021 7-3은 코드 기본값 true(빠뜨리면 거절)를 권하지만,
-// 단델리온이 actor를 붙이기 전 배포에서 웹훅이 모두 400이 되지 않도록 이번 단계는 기본값을 false로 둔다(팀장 지시).
+// 사람이 확정해야 함: actor는 영구 선택이다(ADR-0021 7-3, 2026-12-01 사용자 결정). 단델리온 화면·자동화 웹훅은 actor 없이 온다.
 export const DANDELION_ACTOR_REQUIRED_DEFAULT = false;
 
 export const DANDELION_ACTOR_CONFIG = Symbol('DANDELION_ACTOR_CONFIG');
@@ -247,7 +246,7 @@ export class DandelionActorGuard implements CanActivate {
     return true;
   }
 
-  // 사람이 확정해야 함: 전환 기간(DANDELION_ACTOR_REQUIRED=false)에는 실행자 없는 변경을 받아 준다(7-3 2단계).
+  // 사람이 확정해야 함: DANDELION_ACTOR_REQUIRED=false(운영 값)면 실행자 없는 변경을 단델리온 화면·자동화 실행으로 받아 준다(7-3).
   private handleMissing(context: ExecutionContext, ctx: AuthenticatedDandelionContext): void {
     const optional = this.reflector.getAllAndOverride<boolean | undefined>(
       DANDELION_ACTOR_OPTIONAL_KEY,

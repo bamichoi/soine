@@ -126,7 +126,7 @@ EC2 한 대에서 Docker Compose로 앱 3개와 Caddy(자동 HTTPS)를 띄우고
 - 멱등 기록(7일)과 감사 로그(1년)는 `integration` 스키마에 남는다. 감사 로그 화면은 없고 DB에서 조회한다.
 - 데이터를 바꾸는 요청은 본문 맨 위 `actor: { id, name? }`(실행한 직원, soine 관리자 id)와 선택 `context: { run_id?, action_request_id? }`를
   받아 감사 로그 `actorId`·`actorName`(soine DB 이름)·`runId`·`actionRequestId`에 남긴다(ADR-0021 결정 7). 없는 직원·서비스 권한 없는 직원은 403.
-  전환 설정 `/soine/prod/backend/DANDELION_ACTOR_REQUIRED`(없으면 `false`)가 `true`면 `actor`가 없을 때 400이다.
+  `actor`는 선택이다. 없으면 단델리온 화면·자동화 실행으로 받고 `actorId`는 비운다(설정 `DANDELION_ACTOR_REQUIRED`는 `false` 유지).
 
 **로컬에서 시험하기**: `apps/backend/.env`에 개발용 비밀(`openssl rand -hex 32`)을 넣고 서명 스크립트로 curl 명령을 만든다.
 비밀은 환경변수에서만 읽고 출력하지 않는다.
