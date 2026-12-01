@@ -12,6 +12,7 @@ import {
   DandelionContext,
   DandelionService,
 } from '../dandelion-request';
+import { DandelionActorGuard } from '../dandelion-actor';
 import { DandelionSignatureGuard } from '../dandelion-signature.guard';
 import { DandelionUuidPipe } from '../dandelion-uuid.pipe';
 // biome-ignore lint/style/useImportType: ValidationPipe needs the runtime DTO class.
@@ -21,7 +22,7 @@ import { DandelionChoidolsangActions } from './dandelion-choidolsang.actions';
 
 @Controller(`${DANDELION_V1_ROUTE}/concepts`)
 @DandelionService('choidolsang')
-@UseGuards(DandelionSignatureGuard)
+@UseGuards(DandelionSignatureGuard, DandelionActorGuard)
 export class DandelionConceptsController {
   constructor(
     private readonly idempotency: DandelionIdempotencyService,

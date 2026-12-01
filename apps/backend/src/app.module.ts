@@ -21,6 +21,7 @@ import { AppValidationPipe } from './common/validation-pipe';
 import { GoodplaceModule } from './goodplace/goodplace.module';
 import { HealthController } from './health.controller';
 import { DandelionModule } from './integrations/dandelion/dandelion.module';
+import { DandelionAgentModule } from './integrations/dandelion-agent/dandelion-agent.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -38,6 +39,8 @@ import { PrismaModule } from './prisma/prisma.module';
     ChoidolsangNotificationsModule,
     // 단델리온 연동 API /integrations/dandelion/v1 (ADR-0020). 세션 미들웨어(admin/*)는 붙지 않는다.
     DandelionModule,
+    // 단델리온 에이전트 대화창·후속 평가 /admin/<service>/agent, /admin/<service>/follow-ups (ADR-0021).
+    DandelionAgentModule,
   ],
   controllers: [HealthController],
   providers: [

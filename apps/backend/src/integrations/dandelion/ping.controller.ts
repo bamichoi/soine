@@ -12,6 +12,7 @@ import {
   DandelionContext,
   DandelionService,
 } from './dandelion-request';
+import { DandelionActorGuard, DandelionActorOptional } from './dandelion-actor';
 import { DandelionSignatureGuard } from './dandelion-signature.guard';
 
 /**
@@ -20,7 +21,9 @@ import { DandelionSignatureGuard } from './dandelion-signature.guard';
  */
 @Controller(DANDELION_V1_ROUTE)
 @DandelionService('any')
-@UseGuards(DandelionSignatureGuard)
+@UseGuards(DandelionSignatureGuard, DandelionActorGuard)
+// ping은 actor를 요구하지 않는다. 보내면 검증하고 감사 로그에 남긴다(ADR-0021 7-2).
+@DandelionActorOptional()
 export class DandelionPingController {
   constructor(
     private readonly audit: DandelionAuditLogService,

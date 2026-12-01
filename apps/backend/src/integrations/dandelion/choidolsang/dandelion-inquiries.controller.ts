@@ -12,6 +12,7 @@ import {
   DandelionContext,
   DandelionService,
 } from '../dandelion-request';
+import { DandelionActorGuard } from '../dandelion-actor';
 import { DandelionSignatureGuard } from '../dandelion-signature.guard';
 import { DandelionUuidPipe } from '../dandelion-uuid.pipe';
 // biome-ignore lint/style/useImportType: ValidationPipe needs the runtime DTO class.
@@ -26,7 +27,7 @@ import { DandelionChoidolsangActions } from './dandelion-choidolsang.actions';
 // 문의 삭제는 만들지 않는다(서비스에 없는 동작, D-5).
 @Controller(`${DANDELION_V1_ROUTE}/inquiries`)
 @DandelionService('choidolsang')
-@UseGuards(DandelionSignatureGuard)
+@UseGuards(DandelionSignatureGuard, DandelionActorGuard)
 export class DandelionInquiriesController {
   constructor(
     private readonly idempotency: DandelionIdempotencyService,

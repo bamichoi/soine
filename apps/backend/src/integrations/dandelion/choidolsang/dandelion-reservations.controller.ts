@@ -10,6 +10,7 @@ import {
   DandelionContext,
   DandelionService,
 } from '../dandelion-request';
+import { DandelionActorGuard } from '../dandelion-actor';
 import { DandelionSignatureGuard } from '../dandelion-signature.guard';
 import { DandelionUuidPipe } from '../dandelion-uuid.pipe';
 // biome-ignore lint/style/useImportType: ValidationPipe needs the runtime DTO class.
@@ -25,7 +26,7 @@ import { DandelionChoidolsangActions } from './dandelion-choidolsang.actions';
 // 감사 로그 action 값으로 따로 찾을 수 있다.
 @Controller(`${DANDELION_V1_ROUTE}/reservations`)
 @DandelionService('choidolsang')
-@UseGuards(DandelionSignatureGuard)
+@UseGuards(DandelionSignatureGuard, DandelionActorGuard)
 export class DandelionReservationsController {
   constructor(
     private readonly idempotency: DandelionIdempotencyService,
