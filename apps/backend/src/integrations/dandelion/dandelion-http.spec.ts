@@ -156,7 +156,7 @@ describe('dandelion HTTP flow', () => {
 
   it('P1 ping accepts the goodplace key, which is forbidden elsewhere', async () => {
     const ping = '/integrations/dandelion/v1/ping';
-    const concepts = '/integrations/dandelion/v1/concepts';
+    const concepts = '/integrations/dandelion/v1/choidolsang/concepts';
     const body = '{"name":"x","price":1}';
     const goodplace = { keyId: 'dnd-goodplace-01', secret: GOODPLACE_SECRET };
 
@@ -180,8 +180,22 @@ describe('dandelion HTTP flow', () => {
     });
   });
 
-  it('C10 creates a concept with 201 using the raw body signature', async () => {
+  it('answers 404 route for an old path even with a valid signature', async () => {
     const path = '/integrations/dandelion/v1/concepts';
+    const body = '{"name":"x","price":1}';
+    const before = prisma.tx.dandelionIdempotencyRecord.create.mock.calls.length;
+    const response = await request(app.getHttpServer())
+      .post(path)
+      .set(signed('POST', path, body))
+      .send(body)
+      .expect(404);
+
+    expect(response.body.error.details).toEqual({ resource: 'route' });
+    expect(prisma.tx.dandelionIdempotencyRecord.create.mock.calls.length).toBe(before);
+  });
+
+  it('C10 creates a concept with 201 using the raw body signature', async () => {
+    const path = '/integrations/dandelion/v1/choidolsang/concepts';
     // 공백·키 순서가 그대로 서명된다(다시 직렬화하지 않는다).
     const body = '{ "price": 1000, "name": "한복" }';
     const response = await request(app.getHttpServer())
@@ -209,7 +223,7 @@ describe('dandelion HTTP flow', () => {
   });
 
   it('answers 400 with field names for a DTO validation error', async () => {
-    const path = '/integrations/dandelion/v1/concepts';
+    const path = '/integrations/dandelion/v1/choidolsang/concepts';
     const body = '{"name":"x","price":-1,"extra":true}';
     const response = await request(app.getHttpServer())
       .post(path)
@@ -226,7 +240,7 @@ describe('dandelion HTTP flow', () => {
 
   it('answers 400 for broken JSON before authentication', async () => {
     const response = await request(app.getHttpServer())
-      .post('/integrations/dandelion/v1/concepts')
+      .post('/integrations/dandelion/v1/choidolsang/concepts')
       .set('Content-Type', 'application/json')
       .send('{broken')
       .expect(400);
@@ -236,7 +250,7 @@ describe('dandelion HTTP flow', () => {
   });
 
   it('answers 400 for a non-UUID path id', async () => {
-    const path = '/integrations/dandelion/v1/concepts/not-a-uuid';
+    const path = '/integrations/dandelion/v1/choidolsang/concepts/not-a-uuid';
     const body = '{"name":"x","price":1,"expectedUpdatedAt":"2026-11-30T00:00:00.000Z"}';
     const response = await request(app.getHttpServer())
       .put(path)
@@ -251,6 +265,13 @@ describe('dandelion HTTP flow', () => {
     ['POST', '/integrations/dandelion/v1/customers'],
     ['GET', '/integrations/dandelion/v1/ping'],
     ['POST', '/integrations/dandelion/v2/ping'],
+    ['POST', '/integrations/dandelion/v1/choidolsang/ping'],
+    ['POST', '/integrations/dandelion/v1/goodplace/concepts'],
+    // 서비스별로 나누기 전 경로(Issue #57). 호환 경로를 두지 않는다.
+    ['POST', '/integrations/dandelion/v1/concepts'],
+    ['POST', '/integrations/dandelion/v1/inquiries'],
+    ['POST', '/integrations/dandelion/v1/reservations'],
+    ['GET', '/integrations/dandelion/v1/openapi.json'],
   ])('answers 404 route for %s %s without redirecting', async (method, path) => {
     const response = await request(app.getHttpServer())
       [method.toLowerCase() as 'get' | 'post'](path)
@@ -264,7 +285,7 @@ describe('dandelion HTTP flow', () => {
   });
 
   describe('actor and context (ADR-0021 7)', () => {
-    const path = '/integrations/dandelion/v1/concepts';
+    const path = '/integrations/dandelion/v1/choidolsang/concepts';
 
     beforeEach(() => {
       jest.clearAllMocks();

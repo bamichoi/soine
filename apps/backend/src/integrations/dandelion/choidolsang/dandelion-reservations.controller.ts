@@ -1,6 +1,6 @@
 import { Body, Controller, Param, Post, Put, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
-import { DANDELION_V1_ROUTE } from '../dandelion-constants';
+import { DANDELION_SERVICE_ROUTES } from '../dandelion-constants';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { DandelionIdempotencyService } from '../dandelion-idempotency.service';
 import { sendDandelionReply } from '../dandelion-reply';
@@ -24,7 +24,7 @@ import { DandelionChoidolsangActions } from './dandelion-choidolsang.actions';
 
 // 되돌릴 수 없는 동작: reservation.create(문의 확정), reservation.complete(매출), reservation.cancel(환불·취소 수익).
 // 감사 로그 action 값으로 따로 찾을 수 있다.
-@Controller(`${DANDELION_V1_ROUTE}/reservations`)
+@Controller(`${DANDELION_SERVICE_ROUTES.choidolsang}/reservations`)
 @DandelionService('choidolsang')
 @UseGuards(DandelionSignatureGuard, DandelionActorGuard)
 export class DandelionReservationsController {

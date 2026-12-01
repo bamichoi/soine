@@ -8,9 +8,9 @@
 //
 // 사용법 (apps/backend에서):
 //   node scripts/dandelion-sign.mjs --method POST --path /integrations/dandelion/v1/ping
-//   node scripts/dandelion-sign.mjs --method POST --path /integrations/dandelion/v1/inquiries \
+//   node scripts/dandelion-sign.mjs --method POST --path /integrations/dandelion/v1/choidolsang/inquiries \
 //     --body '{"inquiredOn":"2026-11-30","content":"문의"}' --curl http://127.0.0.1:4001
-//   node scripts/dandelion-sign.mjs --method GET --path /integrations/dandelion/v1/openapi.json \
+//   node scripts/dandelion-sign.mjs --method GET --path /integrations/dandelion/v1/choidolsang/openapi.json \
 //     --curl http://127.0.0.1:4001   # GET은 본문 없이(빈 본문 해시) 서명하고 Content-Type을 붙이지 않는다
 //
 // 옵션

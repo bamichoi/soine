@@ -2,7 +2,7 @@ import { Body, Controller, Param, Post, Put, Res, UseGuards } from '@nestjs/comm
 import type { Response } from 'express';
 // biome-ignore lint/style/useImportType: ValidationPipe needs the runtime DTO class.
 import { InquiryRecordDto } from '../../../choidolsang/inquiries/dto/inquiry-record.dto';
-import { DANDELION_V1_ROUTE } from '../dandelion-constants';
+import { DANDELION_SERVICE_ROUTES } from '../dandelion-constants';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { DandelionIdempotencyService } from '../dandelion-idempotency.service';
 import { sendDandelionReply } from '../dandelion-reply';
@@ -25,7 +25,7 @@ import {
 import { DandelionChoidolsangActions } from './dandelion-choidolsang.actions';
 
 // 문의 삭제는 만들지 않는다(서비스에 없는 동작, D-5).
-@Controller(`${DANDELION_V1_ROUTE}/inquiries`)
+@Controller(`${DANDELION_SERVICE_ROUTES.choidolsang}/inquiries`)
 @DandelionService('choidolsang')
 @UseGuards(DandelionSignatureGuard, DandelionActorGuard)
 export class DandelionInquiriesController {

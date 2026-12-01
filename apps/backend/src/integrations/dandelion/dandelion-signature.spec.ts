@@ -19,10 +19,11 @@ const EXAMPLE: SignatureInput = {
   bodySha256: sha256Hex(Buffer.from(EXAMPLE_BODY, 'utf8')),
   idempotencyKey: '9f1c2d3e-4b5a-4c6d-8e7f-001122334455',
   method: 'POST',
-  pathWithQuery: '/integrations/dandelion/v1/inquiries/11111111-1111-4111-8111-111111111111/status',
+  pathWithQuery:
+    '/integrations/dandelion/v1/choidolsang/inquiries/11111111-1111-4111-8111-111111111111/status',
   timestamp: '1796000000',
 };
-const EXAMPLE_HEADER = 'v1=9698aa807677e3101cd2adf8dd9f0a1684d9f406cb40dedb25ef49504c1841a3';
+const EXAMPLE_HEADER = 'v1=b0d6fb64c88029f356ba9240196a93bca0ddfe8528cb973bcc111996b4aa8a19';
 
 // 운영 형식(hex 64자)의 가짜 비밀
 const SECRET = 'a'.repeat(64);

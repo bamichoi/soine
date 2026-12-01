@@ -113,10 +113,12 @@ EC2 한 대에서 Docker Compose로 앱 3개와 Caddy(자동 HTTPS)를 띄우고
 단델리온(외부 AI 에이전트 플랫폼)이 초이돌상 데이터를 바꿀 때 쓰는 전용 API다
 (`docs/adr/ADR-0020-단델리온-연동-API.md`). 읽기는 단델리온이 운영 RDS의 CDC로 하고, 쓰기만 이 API로 한다.
 
-- 주소: `https://<API_HOST>/integrations/dandelion/v1/...`. 계약은 `packages/api-contract/dandelion.openapi.yaml`.
-- 1차는 초이돌상만 연다: `POST /ping`, 문의(추가·수정·거절/재개·기록 추가/수정), 예약(만들기·수정·업무 완료·취소환불),
-  돌상 컨셉(추가·수정·숨김 삭제). 굿플레이스 엔드포인트는 아직 없다(굿플레이스 키는 `ping`만 통과).
-- 단델리온은 `GET /openapi.json`(같은 HMAC 서명, 키 서비스로 거른 OpenAPI 3.1 JSON)을 읽어 액션을 등록한다. 이 JSON은
+- 주소: `https://<API_HOST>/integrations/dandelion/v1/<서비스>/...`(공용 `ping`만 `/v1/ping`). 계약은 `packages/api-contract/dandelion.openapi.yaml`.
+  경로의 서비스와 서명 키의 서비스가 다르면 403 `service_not_allowed`다(Issue #57).
+- 1차는 초이돌상만 연다: `POST /ping`, `/choidolsang/` 아래 문의(추가·수정·거절/재개·기록 추가/수정), 예약(만들기·수정·업무 완료·취소환불),
+  돌상 컨셉(추가·수정·숨김 삭제). 굿플레이스 엔드포인트는 아직 없다(굿플레이스 키는 `ping`과 `/goodplace/openapi.json`만 통과).
+- 단델리온은 서비스별 명세 `GET /choidolsang/openapi.json`·`GET /goodplace/openapi.json`(같은 HMAC 서명, 그 서비스 작업과 ping만 든
+  OpenAPI 3.1 JSON)을 읽어 액션을 등록한다. 명세의 `paths` 키는 `/integrations/dandelion/v1` 뒤 전체 경로다. 이 JSON은
   YAML 계약에서 만든 `apps/backend/src/integrations/dandelion/openapi/dandelion-openapi.generated.json`이다.
   YAML을 고치면 `pnpm --filter @soine/backend openapi:dandelion`으로 다시 만든다(다르면 `pnpm test`가 실패한다).
 - 인증은 HMAC 서명(헤더 `X-Dandelion-Key-Id`, `X-Dandelion-Timestamp`, `X-Dandelion-Signature`)이고,
@@ -134,8 +136,8 @@ EC2 한 대에서 Docker Compose로 앱 3개와 Caddy(자동 HTTPS)를 띄우고
 cd apps/backend
 set -a && . ./.env && set +a
 eval "$(node scripts/dandelion-sign.mjs --method POST --path /integrations/dandelion/v1/ping --curl http://127.0.0.1:4001)"
-eval "$(node scripts/dandelion-sign.mjs --method GET --path /integrations/dandelion/v1/openapi.json --curl http://127.0.0.1:4001)"
-eval "$(node scripts/dandelion-sign.mjs --method POST --path /integrations/dandelion/v1/inquiries \
+eval "$(node scripts/dandelion-sign.mjs --method GET --path /integrations/dandelion/v1/choidolsang/openapi.json --curl http://127.0.0.1:4001)"
+eval "$(node scripts/dandelion-sign.mjs --method POST --path /integrations/dandelion/v1/choidolsang/inquiries \
   --body '{"inquiredOn":"2026-11-30","content":"돌상 문의"}' --curl http://127.0.0.1:4001)"
 ```
 

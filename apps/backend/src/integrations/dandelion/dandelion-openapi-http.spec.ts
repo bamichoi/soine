@@ -1,5 +1,6 @@
 // biome-ignore-all lint/style/useNamingConvention: 환경변수 이름(DANDELION_*)과 HTTP 헤더 이름을 그대로 키로 쓴다.
-// GET /openapi.json HTTP 시험(가짜 Prisma). 서명 가드가 GET·빈 본문을 받는지, 키 서비스로 거르는지 본다.
+// GET /<서비스>/openapi.json HTTP 시험(가짜 Prisma). 서명 가드가 GET·빈 본문을 받는지,
+// 경로 서비스와 키 서비스가 다르면 막는지, 서비스별로 거르는지 본다(Issue #54·#57).
 import { Global, type INestApplication, Module } from '@nestjs/common';
 import { APP_PIPE } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
@@ -14,7 +15,9 @@ import { DANDELION_KEY_CONFIG } from './dandelion-signature.guard';
 
 const CHOIDOLSANG_SECRET = '7'.repeat(64);
 const GOODPLACE_SECRET = '8'.repeat(64);
-const PATH = '/integrations/dandelion/v1/openapi.json';
+const PATH = '/integrations/dandelion/v1/choidolsang/openapi.json';
+const GOODPLACE_PATH = '/integrations/dandelion/v1/goodplace/openapi.json';
+const GOODPLACE_KEY = { keyId: 'dnd-goodplace-01', secret: GOODPLACE_SECRET };
 
 const prisma = {
   $executeRaw: jest.fn(() => Promise.resolve(0)),
@@ -31,6 +34,7 @@ let sequence = 0;
 /** 단델리온과 같이 GET도 본문 없이 서명하고, 요청마다 새 Idempotency-Key를 붙인다. */
 function signedGet({
   keyId = 'dnd-choidolsang-01',
+  path = PATH,
   secret = CHOIDOLSANG_SECRET,
   timestamp = String(Math.floor(Date.now() / 1000)),
 } = {}) {
@@ -44,7 +48,7 @@ function signedGet({
       bodySha256: EMPTY_BODY_SHA256,
       idempotencyKey,
       method: 'GET',
-      pathWithQuery: PATH,
+      pathWithQuery: path,
       timestamp,
     }),
     'X-Dandelion-Timestamp': timestamp,
@@ -61,7 +65,7 @@ function operationIds(document: Document): string[] {
     .sort();
 }
 
-describe('GET /integrations/dandelion/v1/openapi.json', () => {
+describe('GET /integrations/dandelion/v1/<service>/openapi.json', () => {
   let app: INestApplication;
   let write: jest.SpyInstance;
 
@@ -129,6 +133,10 @@ describe('GET /integrations/dandelion/v1/openapi.json', () => {
       ].sort(),
     );
     expect(response.text).not.toMatch(/"\$ref":\s*"(?!#\/components\/)/);
+    expect(response.text).toContain('"x-dandelion-context":"actor.id"');
+    for (const path of Object.keys(document.paths)) {
+      expect([path, path === '/ping' || path.startsWith('/choidolsang/')]).toEqual([path, true]);
+    }
     expect(prisma.dandelionAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: 'openapi.get',
@@ -140,15 +148,54 @@ describe('GET /integrations/dandelion/v1/openapi.json', () => {
     });
   });
 
-  it('returns only ping for a goodplace key', async () => {
+  it('returns only ping for a goodplace key on the goodplace path', async () => {
     const response = await request(app.getHttpServer())
-      .get(PATH)
-      .set(signedGet({ keyId: 'dnd-goodplace-01', secret: GOODPLACE_SECRET }))
+      .get(GOODPLACE_PATH)
+      .set(signedGet({ ...GOODPLACE_KEY, path: GOODPLACE_PATH }))
       .expect(200);
     const document = response.body as Document;
 
+    expect(response.headers['cache-control']).toBe('no-store');
     expect(Object.keys(document.paths)).toEqual(['/ping']);
     expect(operationIds(document)).toEqual(['ping']);
+    expect(prisma.dandelionAuditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'openapi.get',
+        keyId: 'dnd-goodplace-01',
+        service: 'goodplace',
+        statusCode: 200,
+      }),
+    });
+  });
+
+  it.each([
+    ['a goodplace key on the choidolsang path', PATH, GOODPLACE_KEY],
+    [
+      'a choidolsang key on the goodplace path',
+      GOODPLACE_PATH,
+      { keyId: 'dnd-choidolsang-01', secret: CHOIDOLSANG_SECRET },
+    ],
+  ])('answers 403 service_not_allowed for %s', async (_label, path, key) => {
+    const response = await request(app.getHttpServer())
+      .get(path)
+      .set(signedGet({ ...key, path }))
+      .expect(403);
+
+    expect(response.body.error).toEqual({
+      code: 'FORBIDDEN',
+      details: { reason: 'service_not_allowed' },
+      message: '이 작업을 할 권한이 없습니다.',
+    });
+  });
+
+  it('answers 404 route for the old shared document path', async () => {
+    const old = '/integrations/dandelion/v1/openapi.json';
+    const response = await request(app.getHttpServer())
+      .get(old)
+      .set(signedGet({ path: old }))
+      .expect(404);
+
+    expect(response.body.error.details).toEqual({ resource: 'route' });
   });
 
   it('answers 401 missing_headers without a signature', async () => {
