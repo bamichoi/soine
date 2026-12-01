@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DEFAULT_PAGE_SIZE, type Pagination, toPagination } from '../../common/page-size';
 import { generateRandomCode, normalizeRandomCode } from '../../common/random-code';
+import type { Transaction } from '../../common/transaction';
 import {
   type GoodplaceContractStatus,
   type GoodplaceListing,
@@ -213,17 +214,17 @@ export class GoodplaceListingsService {
     return listings.map(toListingOption);
   }
 
-  async findByCode(rawCode: string): Promise<ListingDetail> {
+  /** tx를 넘기면 그 트랜잭션 안에서 읽는다(연동 API, ADR-0022 4-1). */
+  async findByCode(rawCode: string, tx?: Transaction): Promise<ListingDetail> {
+    const db = tx ?? this.prisma;
     const code = normalizeRandomCode(rawCode);
-    const listing = code
-      ? await this.prisma.goodplaceListing.findUnique({ where: { code } })
-      : null;
+    const listing = code ? await db.goodplaceListing.findUnique({ where: { code } }) : null;
 
     if (!listing) {
       throw listingNotFound();
     }
 
-    const links = await this.prisma.goodplaceMeetingListing.findMany({
+    const links = await db.goodplaceMeetingListing.findMany({
       orderBy: [{ meeting: { meetAt: 'desc' } }, { meeting: { createdAt: 'desc' } }],
       select: {
         meeting: {
@@ -268,32 +269,39 @@ export class GoodplaceListingsService {
     };
   }
 
-  async create(input: ListingDto): Promise<Listing> {
+  /**
+   * 매물을 추가한다. tx를 넘기면 그 트랜잭션 안에서 쓰고, 코드가 겹쳐도 다시 시도하지 않는다
+   * (트랜잭션 안에서 오류가 나면 그 트랜잭션을 더 쓸 수 없다. ADR-0022 4-1).
+   */
+  async create(input: ListingDto, tx?: Transaction): Promise<Listing> {
+    const db = tx ?? this.prisma;
+
     for (let attempt = 1; ; attempt += 1) {
       try {
-        const listing = await this.prisma.goodplaceListing.create({
+        const listing = await db.goodplaceListing.create({
           data: { ...toData(input), code: generateRandomCode() },
         });
 
         return toListing(listing);
       } catch (error) {
-        if (!isUniqueCodeViolation(error) || attempt >= CODE_GENERATION_ATTEMPTS) {
+        if (tx || !isUniqueCodeViolation(error) || attempt >= CODE_GENERATION_ATTEMPTS) {
           throw error;
         }
       }
     }
   }
 
-  async update(rawCode: string, input: ListingDto): Promise<ListingDetail> {
+  async update(rawCode: string, input: ListingDto, tx?: Transaction): Promise<ListingDetail> {
+    const db = tx ?? this.prisma;
     const code = normalizeRandomCode(rawCode);
     const { count } = code
-      ? await this.prisma.goodplaceListing.updateMany({ data: toData(input), where: { code } })
+      ? await db.goodplaceListing.updateMany({ data: toData(input), where: { code } })
       : { count: 0 };
 
     if (count === 0) {
       throw listingNotFound();
     }
 
-    return this.findByCode(code as string);
+    return this.findByCode(code as string, tx);
   }
 }

@@ -26,6 +26,13 @@ import { GoodplaceScheduleService } from './schedule/schedule.service';
     GoodplaceNotificationsController,
     GoodplaceScheduleController,
   ],
+  // 단델리온 연동 API(ADR-0022 결정 4)가 같은 서비스 계층을 쓴다.
+  exports: [
+    GoodplaceContractsService,
+    GoodplaceCustomersService,
+    GoodplaceListingsService,
+    GoodplaceMeetingsService,
+  ],
   imports: [AdminAuthModule],
   providers: [
     GoodplaceContractsService,

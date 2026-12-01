@@ -110,13 +110,17 @@ EC2 한 대에서 Docker Compose로 앱 3개와 Caddy(자동 HTTPS)를 띄우고
 
 ## 단델리온 연동 API
 
-단델리온(외부 AI 에이전트 플랫폼)이 초이돌상 데이터를 바꿀 때 쓰는 전용 API다
-(`docs/adr/ADR-0020-단델리온-연동-API.md`). 읽기는 단델리온이 운영 RDS의 CDC로 하고, 쓰기만 이 API로 한다.
+단델리온(외부 AI 에이전트 플랫폼)이 초이돌상·굿플레이스 데이터를 바꿀 때 쓰는 전용 API다
+(`docs/adr/ADR-0020-단델리온-연동-API.md`, 굿플레이스는 `docs/adr/ADR-0022-단델리온-굿플레이스-연결.md`).
+읽기는 단델리온이 운영 RDS의 CDC로 하고, 쓰기만 이 API로 한다.
 
 - 주소: `https://<API_HOST>/integrations/dandelion/v1/<서비스>/...`(공용 `ping`만 `/v1/ping`). 계약은 `packages/api-contract/dandelion.openapi.yaml`.
   경로의 서비스와 서명 키의 서비스가 다르면 403 `service_not_allowed`다(Issue #57).
-- 1차는 초이돌상만 연다: `POST /ping`, `/choidolsang/` 아래 문의(추가·수정·거절/재개·기록 추가/수정), 예약(만들기·수정·업무 완료·취소환불),
-  돌상 컨셉(추가·수정·숨김 삭제). 굿플레이스 엔드포인트는 아직 없다(굿플레이스 키는 `ping`과 `/goodplace/openapi.json`만 통과).
+- 공용 `POST /ping`과 두 서비스 작업을 연다.
+  - 초이돌상(C1~C12) `/choidolsang/`: 문의(추가·수정·거절/재개·기록 추가/수정), 예약(만들기·수정·업무 완료·취소환불),
+    돌상 컨셉(추가·수정·숨김 삭제).
+  - 굿플레이스(G1~G16) `/goodplace/`: 고객(추가·수정), 매물(추가·수정), 미팅(추가·수정·기록 추가/수정·미팅 매물 더하기/빼기·중단/재개),
+    계약(진행·수정·계약완료·계약취소). 금액은 만원 단위다. 계약 진행·완료·취소는 수입 숫자를 바꾸고 되돌릴 수 없다.
 - 단델리온은 서비스별 명세 `GET /choidolsang/openapi.json`·`GET /goodplace/openapi.json`(같은 HMAC 서명, 그 서비스 작업과 ping만 든
   OpenAPI 3.1 JSON)을 읽어 액션을 등록한다. 명세의 `paths` 키는 `/integrations/dandelion/v1` 뒤 전체 경로다. 이 JSON은
   YAML 계약에서 만든 `apps/backend/src/integrations/dandelion/openapi/dandelion-openapi.generated.json`이다.
@@ -124,9 +128,11 @@ EC2 한 대에서 Docker Compose로 앱 3개와 Caddy(자동 HTTPS)를 띄우고
 - 인증은 HMAC 서명(헤더 `X-Dandelion-Key-Id`, `X-Dandelion-Timestamp`, `X-Dandelion-Signature`)이고,
   모든 요청에 `Idempotency-Key`가 필요하다. 키 id 접두사로 서비스가 정해진다(`dnd-choidolsang-*`, `dnd-goodplace-*`).
 - 멱등 기록(7일)과 감사 로그(1년)는 `integration` 스키마에 남는다. 감사 로그 화면은 없고 DB에서 조회한다.
+- 실제 DB 통합 시험(굿플레이스 정상·재전송·롤백)은 `DANDELION_INTEGRATION_DATABASE_URL`이 있을 때만 돈다
+  (`pnpm --filter @soine/backend test:integration`, 마이그레이션을 적용한 버리는 DB). CI는 DB 마이그레이션 작업에서 돌린다.
 - 데이터를 바꾸는 요청은 본문 맨 위 `actor: { id, name? }`(실행한 직원, soine 관리자 id)와 선택 `context: { run_id?, action_request_id? }`를
   받아 감사 로그 `actorId`·`actorName`(soine DB 이름)·`runId`·`actionRequestId`에 남긴다(ADR-0021 결정 7). 없는 직원·서비스 권한 없는 직원은 403.
-  전환 설정 `/soine/prod/backend/DANDELION_ACTOR_REQUIRED`(없으면 `false`)가 `true`면 `actor`가 없을 때 400이다.
+  `actor`는 선택이다. 없으면 단델리온 화면·자동화 실행으로 받고 `actorId`는 비운다(설정 `DANDELION_ACTOR_REQUIRED`는 `false` 유지).
 
 **로컬에서 시험하기**: `apps/backend/.env`에 개발용 비밀(`openssl rand -hex 32`)을 넣고 서명 스크립트로 curl 명령을 만든다.
 비밀은 환경변수에서만 읽고 출력하지 않는다.

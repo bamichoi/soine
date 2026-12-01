@@ -32,6 +32,39 @@ const CHOIDOLSANG_OPERATIONS = [
   'deleteConcept',
 ];
 
+/** P1, G1~G16 (G15·G16은 한 작업, ADR-0022 4-2). 초이돌상 operationId와 겹치지 않는다. */
+const GOODPLACE_OPERATIONS = [
+  'ping',
+  'createCustomer',
+  'updateCustomer',
+  'createListing',
+  'updateListing',
+  'createMeeting',
+  'updateMeeting',
+  'addMeetingRecord',
+  'updateMeetingRecord',
+  'addMeetingListing',
+  'removeMeetingListing',
+  'stopMeeting',
+  'resumeMeeting',
+  'createContract',
+  'updateContract',
+  'changeContractStatus',
+];
+
+/** 굿플레이스 금액 속성(만원 단위, ADR-0022 사실 1) */
+const MANWON_PROPERTIES = new Set([
+  'rent',
+  'deposit',
+  'premium',
+  'desiredRent',
+  'maxDeposit',
+  'maxPremium',
+  'downPayment',
+  'balance',
+  'commission',
+]);
+
 function operationsOf(document: OpenApiDocument): [string, string, Operation][] {
   return Object.entries(document.paths).flatMap(([path, item]) =>
     Object.entries(item)
@@ -186,10 +219,60 @@ describe('dandelion OpenAPI document', () => {
     );
   });
 
-  it('serves only ping to a goodplace key', () => {
-    expect(operationsOf(goodplace).map(([path, method]) => `${method} ${path}`)).toEqual([
-      'post /ping',
-    ]);
+  it('serves P1 and G1~G16 to a goodplace key without the document itself', () => {
+    const ids = operationsOf(goodplace).map(([, , operation]) => operation.operationId);
+
+    expect(ids.sort()).toEqual([...GOODPLACE_OPERATIONS].sort());
+    expect(Object.keys(goodplace.paths).some((path) => path.endsWith('/openapi.json'))).toBe(false);
+    expect(Object.keys(goodplace.paths).some((path) => path.startsWith('/choidolsang/'))).toBe(
+      false,
+    );
+    expect(Object.keys(choidolsang.paths).some((path) => path.startsWith('/goodplace/'))).toBe(
+      false,
+    );
+    expect(Object.keys(goodplace.paths)).toEqual(
+      expect.arrayContaining([
+        '/goodplace/customers',
+        '/goodplace/meetings/{meetingId}/listings/{listingId}',
+        '/goodplace/contracts/{contractId}/status',
+      ]),
+    );
+  });
+
+  it('marks G13, G15 and G16 as irreversible and G10 as a physical delete', () => {
+    const operation = (path: string, method: string) =>
+      goodplace.paths[path]![method] as Operation & { description: string };
+
+    expect(operation('/goodplace/contracts', 'post').description).toContain('되돌릴 수 없다');
+    expect(operation('/goodplace/contracts/{contractId}/status', 'post').description).toContain(
+      '되돌릴 수 없다',
+    );
+    expect(
+      operation('/goodplace/meetings/{meetingId}/listings/{listingId}', 'delete').description,
+    ).toContain('물리 삭제');
+  });
+
+  it('says 만원 단위 on every goodplace amount property', () => {
+    const found: string[] = [];
+
+    for (const [path, method, operation] of operationsOf(goodplace)) {
+      const schema = requestSchema(goodplace, operation);
+      const properties = (schema?.properties ?? {}) as Record<string, JsonObject>;
+
+      for (const [name, property] of Object.entries(properties)) {
+        if (MANWON_PROPERTIES.has(name)) {
+          found.push(`${method} ${path} ${name}`);
+          expect([path, name, property.description]).toEqual([
+            path,
+            name,
+            expect.stringContaining('만원 단위'),
+          ]);
+        }
+      }
+    }
+
+    // 매물(G3·G4) 3개 + 미팅(G5·G6) 3개 + 계약(G13·G14) 6개
+    expect(found).toHaveLength(2 * 3 + 2 * 3 + 2 * 6);
   });
 
   it('hides paths that are neither shared nor under the key service', () => {
@@ -251,9 +334,12 @@ describe('dandelion OpenAPI document', () => {
     expect(context.action_request_id!['x-dandelion-context']).toBe('action_request_id');
   });
 
-  it('gives every operation a flat JSON body with actor and context, and a JSON 2xx response', () => {
-    for (const [path, method, operation] of operationsOf(choidolsang)) {
-      const schema = requestSchema(choidolsang, operation);
+  it.each([
+    ['choidolsang', choidolsang],
+    ['goodplace', goodplace],
+  ])('gives every %s operation a flat JSON body with actor and context, and a JSON 2xx response', (_service, document) => {
+    for (const [path, method, operation] of operationsOf(document)) {
+      const schema = requestSchema(document, operation);
       const label = `${method} ${path}`;
 
       expect([label, schema?.type, schema?.allOf]).toEqual([label, 'object', undefined]);
@@ -274,7 +360,7 @@ describe('dandelion OpenAPI document', () => {
       expect([label, success.length]).toEqual([label, 1]);
 
       const content = responses[success[0]!]!.content as Record<string, JsonObject>;
-      expect([label, deref(choidolsang, content['application/json']!.schema).type]).toEqual([
+      expect([label, deref(document, content['application/json']!.schema).type]).toEqual([
         label,
         'object',
       ]);
@@ -299,7 +385,44 @@ describe('dandelion OpenAPI document', () => {
     expect(createRequired.sort()).toEqual(updateRequired.sort());
   });
 
-  it('stays well below 1MB', () => {
-    expect(Buffer.byteLength(JSON.stringify(choidolsang))).toBeLessThan(1024 * 1024);
+  it.each([
+    ['ListingCreateInput', 'ListingUpdateInput', [] as string[]],
+    ['MeetingCreateInput', 'MeetingUpdateInput', ['customerId', 'content']],
+    [
+      'ContractCreateInput',
+      'ContractUpdateInput',
+      ['meetingId', 'listingId', 'expectedMeetingStatus'],
+    ],
+  ])('keeps the goodplace fields the same for %s and %s', (createName, updateName, createOnly) => {
+    const schemas = (goodplace.components as { schemas: Record<string, JsonObject> }).schemas;
+    const create = { ...(schemas[createName]!.properties as JsonObject) };
+    const update = { ...(schemas[updateName]!.properties as JsonObject) };
+
+    for (const name of createOnly) {
+      delete create[name];
+    }
+    delete update.expectedUpdatedAt;
+
+    expect(create).toEqual(update);
+  });
+
+  it('requires the optional listing keys on update only (ADR-0022 G-7)', () => {
+    const schemas = (goodplace.components as { schemas: Record<string, JsonObject> }).schemas;
+    const createRequired = schemas.ListingCreateInput!.required as string[];
+    const updateRequired = schemas.ListingUpdateInput!.required as string[];
+
+    expect(updateRequired.filter((name) => !createRequired.includes(name)).sort()).toEqual([
+      'expectedUpdatedAt',
+      'features',
+      'hasParking',
+      'restroomCount',
+    ]);
+  });
+
+  it.each([
+    ['choidolsang', choidolsang],
+    ['goodplace', goodplace],
+  ])('keeps the %s document well below 1MB', (_service, document) => {
+    expect(Buffer.byteLength(JSON.stringify(document))).toBeLessThan(1024 * 1024);
   });
 });

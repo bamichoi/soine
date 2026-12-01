@@ -594,7 +594,7 @@ model DandelionAuditLog {
   outcome         String   @db.VarChar(20)
   durationMs      Int
   /// 단델리온에서 실행한 직원(admin.admins.id, ADR-0021 7-5). 외래키 없음(integration 스키마 규칙).
-  /// actor가 없거나(전환 기간·ping) 형식이 틀리면 NULL
+  /// actor가 없거나(단델리온 화면·자동화·ping) 형식이 틀리면 NULL
   actorId         String?  @db.Uuid
   /// 받을 때의 soine 직원 이름(admin.admins.name). 본문 actor.name이 아니다. 이름이 바뀌어도 그때 값을 남긴다
   actorName       String?  @db.VarChar(100)
