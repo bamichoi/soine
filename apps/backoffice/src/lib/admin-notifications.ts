@@ -38,6 +38,8 @@ export const NOTIFICATION_REF_LABELS: Record<string, string> = {
   // biome-ignore lint/style/useNamingConvention: 백엔드 enum 값(snake_case)을 키로 쓴다.
   contract_overdue: '케이스',
   // biome-ignore lint/style/useNamingConvention: 백엔드 enum 값(snake_case)을 키로 쓴다.
+  meeting_idle: '케이스',
+  // biome-ignore lint/style/useNamingConvention: 백엔드 enum 값(snake_case)을 키로 쓴다.
   reservation_overdue: '예약',
 };
 

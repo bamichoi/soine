@@ -2,7 +2,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 
 // 굿플레이스 알림 종류 (ADR-0016). 공통 알림 글(common/notifications.ts) 뒤에 이어 붙는다.
 export const goodplaceNotificationsGuide: GuideArticlePart = {
-  checkedOn: '2026-11-30',
+  checkedOn: '2026-12-01',
   intro: '굿플레이스에서 오는 알림 종류예요.',
   scope: 'goodplace',
   sections: [
@@ -23,6 +23,24 @@ export const goodplaceNotificationsGuide: GuideArticlePart = {
         },
       ],
       title: '계약 처리가 필요해요',
+    },
+    {
+      does: [
+        '미팅중이거나 계약취소 뒤 이어지는 미팅에서 마지막 기록 날짜로부터 7일이 지나면 알림이 하나 와요. 제목은 「미팅 이름」 미팅을 한 지 7일이 지났어요예요.',
+        '마지막 기록 날짜 7일 뒤 0시(한국 시각)부터 떠요. 새 기록을 남기거나 계약을 시작하거나 미팅을 중단하면 사라지고, 새 기록 뒤로 다시 7일이 지나면 한 번 더 와요.',
+      ],
+      related: ['meetings'],
+      tasks: [
+        {
+          steps: [
+            '알림을 눌러 그 미팅 상세로 가요.',
+            '고객과 이야기한 것이 있으면 `미팅 내용`의 `기록 추가`로 남겨요.',
+            '더 진행하지 않을 미팅이면 `미팅 중단`을 눌러요.',
+          ],
+          title: '미팅 7일 알림을 받았을 때',
+        },
+      ],
+      title: '미팅을 한 지 7일이 지났어요',
     },
   ],
   title: '알림',
