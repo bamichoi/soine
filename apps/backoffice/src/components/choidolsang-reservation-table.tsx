@@ -119,11 +119,9 @@ const HIDDEN_FILTERS: ListHiddenFilter[] = [
   { param: RESERVATION_NEEDS_PARAM, values: [RESERVATION_NEEDS_COMPLETION] },
 ];
 
-/** 업무 완료가 필요한 행: 왼쪽 warning 세로 막대 + 옅은 warning 바탕 */
+/** 업무 완료가 필요한 행: 옅은 warning 바탕 */
 function getRowClassName(r: Reservation): string {
-  return r.needsCompletion
-    ? 'bg-[var(--warning-soft)]/50 [&>td:first-child]:shadow-[inset_3px_0_0_var(--warning)]'
-    : '';
+  return r.needsCompletion ? 'bg-[var(--warning-soft)]/50' : '';
 }
 
 /** 표 위 안내 줄: 'N건 업무 완료 필요' + 그것만 보기 / 전체 보기 */

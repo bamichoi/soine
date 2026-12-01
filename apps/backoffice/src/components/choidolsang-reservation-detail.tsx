@@ -124,7 +124,7 @@ function NeedsCompletionBanner({ reservation }: { reservation: Reservation }) {
   }
 
   return (
-    <div className="mb-3 flex items-center gap-2.5 rounded-[14px] bg-[var(--warning-soft)] px-4 py-3 text-sm text-[var(--warning)] shadow-[inset_3px_0_0_var(--warning)]">
+    <div className="mb-3 flex items-center gap-2.5 rounded-[14px] bg-[var(--warning-soft)] px-4 py-3 text-sm text-[var(--warning)]">
       <Icon className="size-[18px] shrink-0" name="bell" />
       <p className="min-w-0">
         <strong className="font-bold">행사 일시가 지났습니다</strong>

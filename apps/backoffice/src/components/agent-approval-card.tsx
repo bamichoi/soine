@@ -269,7 +269,7 @@ export function AgentApprovalCard({
       aria-busy={phase === 'sending-approve' || phase === 'sending-reject'}
       aria-labelledby={headingId}
       className={`flex flex-col gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-3.5 md:px-[18px] md:pt-4 md:pb-[18px] ${
-        isWaiting ? 'shadow-[inset_3px_0_0_var(--warning),var(--shadow-xs)]' : ''
+        isWaiting ? 'shadow-[var(--shadow-xs)]' : ''
       }`}
     >
       <StatusLine card={card} phase={phase} />
