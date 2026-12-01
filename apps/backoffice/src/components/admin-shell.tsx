@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
@@ -50,6 +51,8 @@ const ui = {
   // 사용 설명서 입구를 데스크톱에서는 맨 아래로 민다(docs/design/backoffice-guide.md 5절).
   nav: 'flex flex-1 flex-col overflow-y-auto px-3 py-1 md:pt-2 md:pb-4',
   guideEntry: 'mt-3 md:mt-auto',
+  poweredBy: 'mt-3 items-center gap-1.5 px-6 text-xs font-medium text-[var(--muted)]/80 md:px-3',
+  poweredByLogo: 'h-5 w-auto [filter:var(--logo-on-background-filter)]',
   menuList: 'flex flex-col gap-0.5',
   // 서랍에서는 48px, 데스크톱에서는 44px.
   menuLink: `group flex h-12 cursor-pointer items-center gap-3 rounded-xl px-3 text-[15px] transition md:h-11 ${FOCUS_CLASS_NAME}`,
@@ -60,6 +63,22 @@ const ui = {
   menuIconInactive:
     'size-5 shrink-0 text-[var(--muted)]/70 transition group-hover:text-[var(--muted)]',
 };
+
+// 메뉴 아래 "powered by Dandelion" 표시. 보이는 위치는 className(hidden·md:flex 등)으로 정한다.
+function PoweredBy({ className }: { className: string }) {
+  return (
+    <p className={`${ui.poweredBy} ${className}`}>
+      <span>powered by</span>
+      <Image
+        alt="Dandelion"
+        className={ui.poweredByLogo}
+        height={128}
+        src="/images/dandelion-logo.png"
+        width={464}
+      />
+    </p>
+  );
+}
 
 // 백오피스 공통 레이아웃.
 // 맨 위 헤더가 전체 너비로 깔리고, 그 아래에 사이드 메뉴와 본문이 놓인다.
@@ -225,6 +244,9 @@ export function AdminShell({
                 </Link>
               </li>
             </ul>
+
+            {/* AI 에이전트 제공처 표시. 데스크톱은 메뉴 맨 아래. */}
+            <PoweredBy className="hidden md:flex" />
           </nav>
 
           {/* 좁은 화면 전용: 메뉴 맨 아래에 관리자 이름과 로그아웃, 그 아래 화면 모드. */}
@@ -255,6 +277,9 @@ export function AdminShell({
             </div>
             <ThemeSegment />
           </div>
+
+          {/* 좁은 화면: 화면 모드 아래에 제공처 표시. */}
+          <PoweredBy className="mb-4 flex md:hidden" />
         </aside>
 
         <main className="min-w-0 flex-1">

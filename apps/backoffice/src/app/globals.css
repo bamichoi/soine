@@ -27,6 +27,8 @@
   --shadow-fill-hover: 0 4px 12px rgba(9, 78, 163, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.16);
   --shadow-danger-hover: 0 4px 12px rgba(180, 35, 24, 0.28);
   --shadow-danger-sm: 0 2px 6px rgba(180, 35, 24, 0.12);
+  /* 파란 로고(단델리온)를 다크 바탕에서는 흰색으로 */
+  --logo-on-background-filter: none;
 }
 
 /* 다크 값 (docs/design/backoffice-theme.md 1절). 아래 두 블록은 같은 값이어야 한다. 하나를 고치면 다른 하나도 고친다.
@@ -58,6 +60,7 @@
   --shadow-fill-hover: 0 4px 12px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
   --shadow-danger-hover: 0 4px 12px rgba(0, 0, 0, 0.45);
   --shadow-danger-sm: 0 0 0 1px rgba(224, 133, 124, 0.25);
+  --logo-on-background-filter: brightness(0) invert(1);
 }
 
 /* 2) '시스템'(data-theme 없음)이고 기기가 다크인 경우 */
@@ -89,6 +92,7 @@
     --shadow-fill-hover: 0 4px 12px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
     --shadow-danger-hover: 0 4px 12px rgba(0, 0, 0, 0.45);
     --shadow-danger-sm: 0 0 0 1px rgba(224, 133, 124, 0.25);
+    --logo-on-background-filter: brightness(0) invert(1);
   }
 }
 
