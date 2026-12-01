@@ -23,17 +23,20 @@ import {
   DANDELION_RATE_LIMITER,
   DandelionSignatureGuard,
 } from './dandelion-signature.guard';
+import { DandelionOpenApiController } from './openapi.controller';
 import { DandelionPingController } from './ping.controller';
 
 /**
  * 단델리온 연동 API (ADR-0020). 접두사 /integrations/dandelion/v1.
  * 1차는 초이돌상(P1, C1~C12)만 연다. 서명·멱등·키별 서비스 구분은 두 서비스 공통이다.
+ * GET /openapi.json은 키 서비스로 거른 연동 명세를 돌려준다(Issue #54).
  * 데이터를 바꾸는 요청은 본문 actor(실행한 직원)를 검증해 감사 로그에 남긴다(ADR-0021 결정 7).
  * 연동 키 설정은 시작할 때 읽어 검증한다. 형식이 틀리면 앱이 시작하지 않는다.
  */
 @Module({
   controllers: [
     DandelionPingController,
+    DandelionOpenApiController,
     DandelionInquiriesController,
     DandelionReservationsController,
     DandelionConceptsController,

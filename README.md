@@ -116,6 +116,9 @@ EC2 한 대에서 Docker Compose로 앱 3개와 Caddy(자동 HTTPS)를 띄우고
 - 주소: `https://<API_HOST>/integrations/dandelion/v1/...`. 계약은 `packages/api-contract/dandelion.openapi.yaml`.
 - 1차는 초이돌상만 연다: `POST /ping`, 문의(추가·수정·거절/재개·기록 추가/수정), 예약(만들기·수정·업무 완료·취소환불),
   돌상 컨셉(추가·수정·숨김 삭제). 굿플레이스 엔드포인트는 아직 없다(굿플레이스 키는 `ping`만 통과).
+- 단델리온은 `GET /openapi.json`(같은 HMAC 서명, 키 서비스로 거른 OpenAPI 3.1 JSON)을 읽어 액션을 등록한다. 이 JSON은
+  YAML 계약에서 만든 `apps/backend/src/integrations/dandelion/openapi/dandelion-openapi.generated.json`이다.
+  YAML을 고치면 `pnpm --filter @soine/backend openapi:dandelion`으로 다시 만든다(다르면 `pnpm test`가 실패한다).
 - 인증은 HMAC 서명(헤더 `X-Dandelion-Key-Id`, `X-Dandelion-Timestamp`, `X-Dandelion-Signature`)이고,
   모든 요청에 `Idempotency-Key`가 필요하다. 키 id 접두사로 서비스가 정해진다(`dnd-choidolsang-*`, `dnd-goodplace-*`).
 - 멱등 기록(7일)과 감사 로그(1년)는 `integration` 스키마에 남는다. 감사 로그 화면은 없고 DB에서 조회한다.
@@ -131,6 +134,7 @@ EC2 한 대에서 Docker Compose로 앱 3개와 Caddy(자동 HTTPS)를 띄우고
 cd apps/backend
 set -a && . ./.env && set +a
 eval "$(node scripts/dandelion-sign.mjs --method POST --path /integrations/dandelion/v1/ping --curl http://127.0.0.1:4001)"
+eval "$(node scripts/dandelion-sign.mjs --method GET --path /integrations/dandelion/v1/openapi.json --curl http://127.0.0.1:4001)"
 eval "$(node scripts/dandelion-sign.mjs --method POST --path /integrations/dandelion/v1/inquiries \
   --body '{"inquiredOn":"2026-11-30","content":"돌상 문의"}' --curl http://127.0.0.1:4001)"
 ```

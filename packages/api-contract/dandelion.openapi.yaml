@@ -3,8 +3,8 @@ info:
   title: soine 단델리온 연동 API
   version: 1.0.0
   description: |
-    단델리온이 soine 초이돌상 데이터를 바꿀 때 쓰는 전용 API (ADR-0020). 읽기 API는 없다(CDC로 읽는다).
-    1차는 초이돌상(P1, C1~C12)만 연다. 굿플레이스 키는 `POST /ping`만 통과하고 나머지는 403이다.
+    단델리온이 soine 초이돌상 데이터를 바꿀 때 쓰는 전용 API (ADR-0020). 업무 데이터를 읽는 API는 없다(CDC로 읽는다).
+    1차는 초이돌상(P1, C1~C12)만 연다. 굿플레이스 키는 `POST /ping`과 `GET /openapi.json`만 통과하고 나머지는 403이다.
 
     ## 인증 (HMAC 서명)
     모든 요청에 아래 헤더가 필요하다.
@@ -36,6 +36,15 @@ info:
 
     쿼리 문자열은 쓰지 않는다(붙이면 400). 끝 `/`, `//`, `/./`는 404다. 리다이렉트는 없다.
 
+    ## 명세 문서 (`GET /openapi.json`)
+    단델리온이 웹훅(액션)을 자동 등록할 때 이 명세를 읽는다. 저장소의 이 YAML을 그대로 JSON으로 바꾼 문서(OpenAPI 3.1)를
+    `application/json`, `Cache-Control: no-store`로 돌려준다(1MB 이하, 리다이렉트 없음). 웹훅과 같은 HMAC 서명으로 보호한다.
+    GET이라 본문·`Content-Type`이 없고, 서명 문자열의 본문 해시는 빈 본문 해시다. `Idempotency-Key`는 요청마다 새 값을 붙인다
+    (읽기라 멱등 결과는 저장하지 않는다). 감사 로그에는 `openapi.get`으로 남는다.
+    돌려주는 작업은 서명 키의 서비스로 거른다. 초이돌상 키는 P1·C1~C12, 굿플레이스 키는 P1만 받는다.
+    명세 문서 자신(`GET /openapi.json`)은 액션이 아니므로 돌려주는 목록에서 뺀다. `x-soine-service`는 거를 때만 쓰고 응답에서 지운다.
+    문서 안 `$ref`는 모두 같은 문서 안(`#/components/...`)만 가리킨다.
+
     ## 멱등
     (키 id, Idempotency-Key)마다 첫 결과를 업무 변경과 같은 트랜잭션에 저장하고 7일 보관한다.
     - 같은 키·같은 요청(메서드·경로·본문 원본 바이트)을 다시 보내면 저장한 상태 코드·본문을
@@ -43,7 +52,7 @@ info:
     - 같은 키·다른 요청이면 422 `IDEMPOTENCY_MISMATCH`, 같은 키가 처리 중이면 409 `IDEMPOTENCY_IN_PROGRESS`(`Retry-After: 1`).
     - 업무 규칙 실패(404, 409 `STATE_CHANGED`·`ALREADY_EXISTS`, 422 `INVALID_TRANSITION`·`BUSINESS_RULE_VIOLATION`)도 저장한다.
       400·401·403·429·5xx와 `IDEMPOTENCY_*`는 저장하지 않으므로 고쳐서 같은 키로 다시 보낼 수 있다.
-    - `POST /ping`은 저장하지 않는다.
+    - `POST /ping`, `GET /openapi.json`은 저장하지 않는다.
 
     ## 실행자(actor)·실행 정보(context) (ADR-0021 결정 7)
     데이터를 바꾸는 요청(C1~C12) 본문 맨 위에 `actor: { id, name? }`와 선택 `context: { run_id?, action_request_id? }`를 둔다.
@@ -52,6 +61,7 @@ info:
     - 감사 로그의 직원 이름은 본문 `actor.name`이 아니라 받을 때의 soine 이름이다.
     - 전환 기간에는 `actor`가 없어도 받는다. 필수로 바뀐 뒤에는 없으면 400이다. 형식이 틀리면 언제나 400이다.
     - `POST /ping`은 `actor`가 없어도 된다.
+    - 단델리온이 채우는 값은 `x-dandelion-context`로 표시한다(`Actor`, `RunContext` 스키마).
 
     ## 낙관적 잠금
     - 상태 전환은 `expectedStatus`(다르면 409 `STATE_CHANGED`, `details.currentStatus`).
@@ -74,10 +84,46 @@ security:
     dandelionTimestamp: []
     dandelionSignature: []
 paths:
+  /openapi.json:
+    get:
+      operationId: getOpenApiDocument
+      summary: 연동 API 명세 받기
+      description: |
+        이 문서(OpenAPI 3.1)를 JSON으로 돌려준다. 서명 키의 서비스로 작업을 거르고, 이 작업 자신은 목록에서 뺀다.
+        본문 없이 서명한다(본문 해시는 빈 본문 해시). 멱등 결과는 저장하지 않는다.
+      x-soine-service: any
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: 명세 문서
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              description: 늘 no-store
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [openapi, info, paths]
+                properties:
+                  openapi: { type: string, enum: ['3.1.0'] }
+                  info: { type: object }
+                  paths: { type: object }
+                  components: { type: object }
+        default:
+          $ref: '#/components/responses/Error'
+
   /ping:
     post:
-      operationId: dandelionPing
-      summary: P1 서명 확인 (아무것도 바꾸지 않음, 두 서비스 키 모두)
+      operationId: ping
+      summary: 연결 확인
+      description: |
+        P1. 아무것도 바꾸지 않는다. 서명·멱등 키 헤더만 검사하고 키 id·서비스·서버 시각·비밀 슬롯을 돌려준다.
+        두 서비스 키 모두 쓸 수 있다. 멱등 결과는 저장하지 않는다.
+      x-soine-service: any
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -119,8 +165,12 @@ paths:
 
   /inquiries:
     post:
-      operationId: dandelionCreateInquiry
-      summary: C1 문의 추가 (항상 pending, 첫 기록이 함께 생김)
+      operationId: createInquiry
+      summary: 문의 추가
+      description: |
+        C1. 초이돌상 문의를 하나 추가한다. 상태는 늘 pending(대기)이고, 문의 날짜·내용으로 첫 기록이 함께 생긴다.
+        희망 예약 일시·장소·희망 컨셉은 선택이다.
+      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -135,13 +185,23 @@ paths:
                 actor: { $ref: '#/components/schemas/Actor' }
                 context: { $ref: '#/components/schemas/RunContext' }
                 inquiredOn: { $ref: '#/components/schemas/DateOnly' }
-                content: { type: string, minLength: 1, maxLength: 5000 }
+                content:
+                  type: string
+                  minLength: 1
+                  maxLength: 5000
+                  description: 문의 내용(첫 기록). 앞뒤 공백은 지운다.
                 desiredReservationAt:
                   type: [string, 'null']
                   format: date-time
-                  description: 시간대 포함
-                location: { type: [string, 'null'], maxLength: 200 }
-                desiredConceptId: { type: [string, 'null'], format: uuid }
+                  description: 희망 예약 일시(시간대 포함)
+                location:
+                  type: [string, 'null']
+                  maxLength: 200
+                  description: 희망 장소
+                desiredConceptId:
+                  type: [string, 'null']
+                  format: uuid
+                  description: 희망 돌상 컨셉 id
       responses:
         '201':
           description: 추가됨
@@ -154,9 +214,13 @@ paths:
 
   /inquiries/{inquiryId}:
     put:
-      operationId: dandelionUpdateInquiry
-      summary: C2 문의 선택 항목 전체 교체
-      description: 세 선택 항목 키를 모두 보내야 한다(값은 null 가능). 빠진 키는 400.
+      operationId: updateInquiry
+      summary: 문의 수정
+      description: |
+        C2. 문의의 선택 항목(희망 예약 일시·장소·희망 컨셉)을 전체 교체한다.
+        세 키를 모두 보내야 한다(값은 null 가능, 빠진 키는 400). 받은 updatedAt을 expectedUpdatedAt으로 보낸다.
+        rejectionReason은 거절된 문의일 때만 반영된다.
+      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/InquiryId'
@@ -171,14 +235,23 @@ paths:
               properties:
                 actor: { $ref: '#/components/schemas/Actor' }
                 context: { $ref: '#/components/schemas/RunContext' }
-                desiredReservationAt: { type: [string, 'null'], format: date-time }
-                location: { type: [string, 'null'], maxLength: 200 }
-                desiredConceptId: { type: [string, 'null'], format: uuid }
+                desiredReservationAt:
+                  type: [string, 'null']
+                  format: date-time
+                  description: 희망 예약 일시(시간대 포함)
+                location:
+                  type: [string, 'null']
+                  maxLength: 200
+                  description: 희망 장소
+                desiredConceptId:
+                  type: [string, 'null']
+                  format: uuid
+                  description: 희망 돌상 컨셉 id
                 rejectionReason:
                   type: string
                   minLength: 1
                   maxLength: 1000
-                  description: 거절된 문의일 때만 반영된다.
+                  description: 거절 사유. 거절된 문의일 때만 반영된다.
                 expectedUpdatedAt: { $ref: '#/components/schemas/ExpectedUpdatedAt' }
       responses:
         '200':
@@ -192,11 +265,13 @@ paths:
 
   /inquiries/{inquiryId}/status:
     post:
-      operationId: dandelionChangeInquiryStatus
-      summary: C3 문의 거절(pending → rejected) · 재개(rejected → pending)
+      operationId: changeInquiryStatus
+      summary: 문의 거절·재개
       description: |
+        C3. 문의를 거절(pending → rejected)하거나 재개(rejected → pending)한다.
         confirmed는 예약 만들기(C6), cancelled는 예약 취소(C9)로만 바뀐다.
         reason은 거절일 때 필수이고, 재개에 보내면 400이다.
+      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/InquiryId'
@@ -211,9 +286,16 @@ paths:
               properties:
                 actor: { $ref: '#/components/schemas/Actor' }
                 context: { $ref: '#/components/schemas/RunContext' }
-                status: { type: string, enum: [rejected, pending] }
+                status:
+                  type: string
+                  enum: [rejected, pending]
+                  description: 바꿀 상태
                 expectedStatus: { $ref: '#/components/schemas/InquiryStatus' }
-                reason: { type: string, minLength: 1, maxLength: 1000 }
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 1000
+                  description: 거절 사유(rejected일 때 필수, pending이면 보내지 않는다)
       responses:
         '200':
           description: 바뀜
@@ -237,8 +319,11 @@ paths:
 
   /inquiries/{inquiryId}/records:
     post:
-      operationId: dandelionAddInquiryRecord
-      summary: C4 문의 기록 추가 (문의 날짜는 첫 기록 날짜로 맞춰짐)
+      operationId: addInquiryRecord
+      summary: 문의 기록 추가
+      description: |
+        C4. 문의 내용 기록을 하나 추가한다. 문의 날짜는 가장 이른 기록 날짜로 맞춰진다.
+      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/InquiryId'
@@ -260,16 +345,16 @@ paths:
 
   /inquiries/{inquiryId}/records/{recordId}:
     put:
-      operationId: dandelionUpdateInquiryRecord
-      summary: C5 문의 기록 수정 (잠금 없이 전체 교체)
-      description: 다른 문의의 기록 id면 404 (`details.resource = inquiryRecord`).
+      operationId: updateInquiryRecord
+      summary: 문의 기록 수정
+      description: |
+        C5. 문의 기록의 날짜·내용을 전체 교체한다(잠금 없음).
+        다른 문의의 기록 id면 404(`details.resource = inquiryRecord`).
+      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/InquiryId'
-        - name: recordId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/RecordId'
       requestBody:
         required: true
         content:
@@ -288,11 +373,13 @@ paths:
 
   /reservations:
     post:
-      operationId: dandelionCreateReservation
-      summary: C6 문의에서 예약 만들기 (되돌릴 수 없음, 문의가 confirmed가 됨)
+      operationId: createReservation
+      summary: 예약 만들기
       description: |
+        C6. 문의에서 예약을 만든다. 되돌릴 수 없다(문의가 confirmed가 되고, 되돌리려면 예약 취소뿐).
         문의에 이미 예약이 있으면 409 `ALREADY_EXISTS`. 숨김 삭제된 컨셉이면 422 `concept_not_selectable`,
         예약금 > 결제 금액이면 422 `deposit_exceeds_total`.
+      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -300,13 +387,7 @@ paths:
         content:
           application/json:
             schema:
-              allOf:
-                - $ref: '#/components/schemas/ReservationFields'
-                - type: object
-                  required: [inquiryId, expectedInquiryStatus]
-                  properties:
-                    inquiryId: { type: string, format: uuid }
-                    expectedInquiryStatus: { type: string, enum: [pending, rejected] }
+              $ref: '#/components/schemas/ReservationCreateInput'
       responses:
         '201':
           description: 만들어짐
@@ -331,9 +412,12 @@ paths:
 
   /reservations/{reservationId}:
     put:
-      operationId: dandelionUpdateReservation
-      summary: C7 예약 수정 (예약중일 때만, 전체 교체)
-      description: 예약중이 아니면 422 `INVALID_TRANSITION`.
+      operationId: updateReservation
+      summary: 예약 수정
+      description: |
+        C7. 예약 항목을 전체 교체한다. 예약중(reserved)일 때만 되고, 아니면 422 `INVALID_TRANSITION`.
+        받은 updatedAt을 expectedUpdatedAt으로 보낸다.
+      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ReservationId'
@@ -342,12 +426,7 @@ paths:
         content:
           application/json:
             schema:
-              allOf:
-                - $ref: '#/components/schemas/ReservationFields'
-                - type: object
-                  required: [expectedUpdatedAt]
-                  properties:
-                    expectedUpdatedAt: { $ref: '#/components/schemas/ExpectedUpdatedAt' }
+              $ref: '#/components/schemas/ReservationUpdateInput'
       responses:
         '200':
           description: 수정됨
@@ -370,13 +449,15 @@ paths:
 
   /reservations/{reservationId}/status:
     post:
-      operationId: dandelionChangeReservationStatus
-      summary: C8 업무 완료 · C9 취소환불 (둘 다 되돌릴 수 없음)
+      operationId: changeReservationStatus
+      summary: 예약 업무 완료·취소환불
       description: |
+        C8 업무 완료(`completed`), C9 취소환불(`cancelled`). 둘 다 되돌릴 수 없다.
         - C8 `completed`: `refundAmount`를 보내면 400. 완료 시각이 매출 기준이 된다.
         - C9 `cancelled`: `refundAmount` 필수(0 ~ 예약금, 범위 밖이면 422 `refund_out_of_range`).
           서버가 규칙값으로 바꾸지 않는다. 취소 수익 = 예약금 - 환불액. 문의는 cancelled가 된다.
         - `reason`은 받지 않는다(보내면 400). 서비스에 저장할 곳이 없다.
+      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ReservationId'
@@ -391,9 +472,16 @@ paths:
               properties:
                 actor: { $ref: '#/components/schemas/Actor' }
                 context: { $ref: '#/components/schemas/RunContext' }
-                status: { type: string, enum: [completed, cancelled] }
+                status:
+                  type: string
+                  enum: [completed, cancelled]
+                  description: completed = 업무 완료, cancelled = 취소환불
                 expectedStatus: { $ref: '#/components/schemas/ReservationStatus' }
-                refundAmount: { type: integer, minimum: 0, maximum: 100000000 }
+                refundAmount:
+                  type: integer
+                  minimum: 0
+                  maximum: 100000000
+                  description: 돌려줄 예약금(원). cancelled일 때 필수, completed면 보내지 않는다.
       responses:
         '200':
           description: 바뀜
@@ -413,17 +501,29 @@ paths:
                       inquiryId: { type: string, format: uuid }
                       inquiryStatus: { $ref: '#/components/schemas/InquiryStatus' }
                       updatedAt: { type: string, format: date-time }
-                      completedAt: { type: string, format: date-time, description: C8만 }
-                      cancelledAt: { type: string, format: date-time, description: C9만 }
-                      refundAmount: { type: integer, description: C9만 }
-                      cancelRevenue: { type: integer, description: C9만 }
+                      completedAt:
+                        type: [string, 'null']
+                        format: date-time
+                        description: completed일 때만 온다
+                      cancelledAt:
+                        type: [string, 'null']
+                        format: date-time
+                        description: cancelled일 때만 온다
+                      refundAmount:
+                        type: [integer, 'null']
+                        description: cancelled일 때만 온다
+                      cancelRevenue:
+                        type: [integer, 'null']
+                        description: cancelled일 때만 온다
         default:
           $ref: '#/components/responses/Error'
 
   /concepts:
     post:
-      operationId: dandelionCreateConcept
-      summary: C10 돌상 컨셉 추가
+      operationId: createConcept
+      summary: 돌상 컨셉 추가
+      description: C10. 돌상 컨셉을 하나 추가한다.
+      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -431,7 +531,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ConceptFields'
+              $ref: '#/components/schemas/ConceptCreateInput'
       responses:
         '201':
           description: 추가됨
@@ -444,8 +544,11 @@ paths:
 
   /concepts/{conceptId}:
     put:
-      operationId: dandelionUpdateConcept
-      summary: C11 돌상 컨셉 수정 (전체 교체, 숨김 삭제된 컨셉은 404)
+      operationId: updateConcept
+      summary: 돌상 컨셉 수정
+      description: |
+        C11. 돌상 컨셉을 전체 교체한다. 숨김 삭제된 컨셉은 404. 받은 updatedAt을 expectedUpdatedAt으로 보낸다.
+      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ConceptId'
@@ -454,12 +557,7 @@ paths:
         content:
           application/json:
             schema:
-              allOf:
-                - $ref: '#/components/schemas/ConceptFields'
-                - type: object
-                  required: [expectedUpdatedAt]
-                  properties:
-                    expectedUpdatedAt: { $ref: '#/components/schemas/ExpectedUpdatedAt' }
+              $ref: '#/components/schemas/ConceptUpdateInput'
       responses:
         '200':
           description: 수정됨
@@ -470,9 +568,12 @@ paths:
         default:
           $ref: '#/components/responses/Error'
     delete:
-      operationId: dandelionDeleteConcept
-      summary: C12 돌상 컨셉 숨김 삭제 (되돌릴 수 없음, 행은 남음)
-      description: DELETE에 JSON 본문을 싣는다. 본문이 없으면 400. CDC에는 deletedAt UPDATE로 온다.
+      operationId: deleteConcept
+      summary: 돌상 컨셉 삭제
+      description: |
+        C12. 돌상 컨셉을 숨김 삭제한다. 되돌릴 수 없다(행은 남고 되살리기 API는 없다).
+        DELETE에 JSON 본문을 싣는다. 본문이 없으면 400. CDC에는 deletedAt UPDATE로 온다.
+      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ConceptId'
@@ -502,7 +603,7 @@ paths:
                     required: [conceptId, deletedAt]
                     properties:
                       conceptId: { type: string, format: uuid }
-                      deletedAt: { type: string, format: date-time }
+                      deletedAt: { type: [string, 'null'], format: date-time }
         default:
           $ref: '#/components/responses/Error'
 
@@ -532,16 +633,25 @@ components:
       name: inquiryId
       in: path
       required: true
+      description: 문의 id
+      schema: { type: string, format: uuid }
+    RecordId:
+      name: recordId
+      in: path
+      required: true
+      description: 문의 기록 id
       schema: { type: string, format: uuid }
     ReservationId:
       name: reservationId
       in: path
       required: true
+      description: 예약 id
       schema: { type: string, format: uuid }
     ConceptId:
       name: conceptId
       in: path
       required: true
+      description: 돌상 컨셉 id
       schema: { type: string, format: uuid }
 
   headers:
@@ -597,21 +707,33 @@ components:
           type: string
           format: uuid
           description: soine 관리자 id. 대화창 요청의 `X-Dandelion-Actor-Id`와 같은 값을 바꾸지 않고 넣는다.
+          x-dandelion-context: actor.id
         name:
           type: string
           minLength: 1
           maxLength: 100
           description: 표시 이름(원래 글자, 퍼센트 인코딩하지 않음). 검증만 하고 저장하지 않는다(soine DB 이름을 남긴다).
+          x-dandelion-context: actor.name
     RunContext:
       type: object
       additionalProperties: false
       description: 선택. 단델리온 실행 정보(ADR-0021 7). 형식만 검증하고 감사 로그에 남긴다.
       properties:
-        run_id: { type: string, format: uuid }
-        action_request_id: { type: string, format: uuid }
+        run_id:
+          type: string
+          format: uuid
+          description: 단델리온 실행 id
+          x-dandelion-context: run_id
+        action_request_id:
+          type: string
+          format: uuid
+          description: 단델리온 액션 요청 id(승인 없이 바로 실행한 액션은 없을 수 있다)
+          x-dandelion-context: action_request_id
     DateOnly:
       type: string
+      format: date
       pattern: '^\d{4}-\d{2}-\d{2}$'
+      description: 날짜(YYYY-MM-DD)
       example: '2026-11-30'
     ExpectedUpdatedAt:
       type: string
@@ -621,9 +743,11 @@ components:
     InquiryStatus:
       type: string
       enum: [pending, confirmed, rejected, cancelled]
+      description: 문의 상태(대기·예약확정·거절·취소)
     ReservationStatus:
       type: string
       enum: [reserved, completed, cancelled]
+      description: 예약 상태(예약중·업무완료·취소)
     InquiryResult:
       type: object
       required: [data]
@@ -647,7 +771,7 @@ components:
             inquiryId: { type: string, format: uuid }
             code: { type: string }
             status: { type: string, enum: [pending] }
-            recordId: { type: string, format: uuid }
+            recordId: { type: [string, 'null'], format: uuid }
             updatedAt: { type: string, format: date-time }
     InquiryRecordInput:
       type: object
@@ -657,7 +781,11 @@ components:
         actor: { $ref: '#/components/schemas/Actor' }
         context: { $ref: '#/components/schemas/RunContext' }
         recordedOn: { $ref: '#/components/schemas/DateOnly' }
-        content: { type: string, minLength: 1, maxLength: 5000 }
+        content:
+          type: string
+          minLength: 1
+          maxLength: 5000
+          description: 기록 내용. 앞뒤 공백은 지운다.
     InquiryRecordResult:
       type: object
       required: [data]
@@ -667,12 +795,17 @@ components:
           required: [inquiryId, recordId, inquiredOn, updatedAt]
           properties:
             inquiryId: { type: string, format: uuid }
-            recordId: { type: string, format: uuid }
+            recordId: { type: [string, 'null'], format: uuid }
             inquiredOn: { $ref: '#/components/schemas/DateOnly' }
             updatedAt: { type: string, format: date-time }
-    ReservationFields:
+    # 예약 만들기(C6)와 수정(C7)은 같은 예약 항목을 받는다. 단델리온이 최상위 속성을 입력으로 읽으므로
+    # allOf로 합치지 않고 두 스키마에 같은 항목을 그대로 적는다(시험이 두 스키마의 공통 항목이 같은지 확인한다).
+    ReservationCreateInput:
       type: object
+      additionalProperties: false
       required:
+        - inquiryId
+        - expectedInquiryStatus
         - customerName
         - customerPhone
         - eventAt
@@ -688,48 +821,138 @@ components:
       properties:
         actor: { $ref: '#/components/schemas/Actor' }
         context: { $ref: '#/components/schemas/RunContext' }
-        customerName: { type: string, minLength: 1, maxLength: 100 }
+        inquiryId:
+          type: string
+          format: uuid
+          description: 예약을 만들 문의 id
+        expectedInquiryStatus:
+          type: string
+          enum: [pending, rejected]
+          description: 문의의 지금 상태라고 알고 있는 값. 다르면 409 STATE_CHANGED
+        customerName: { type: string, minLength: 1, maxLength: 100, description: 예약자 성함 }
         customerPhone:
           type: string
+          pattern: '^010[ -]?\d{4}[ -]?\d{4}$'
           description: 010으로 시작하는 휴대폰 번호(하이픈·공백은 지운다)
           example: 010-1234-5678
-        eventAt: { type: string, format: date-time, description: 시간대 포함 }
-        eventLocation: { type: string, minLength: 1, maxLength: 200 }
-        babyName: { type: string, minLength: 1, maxLength: 100 }
-        babyGender: { type: string, enum: [boy, girl] }
-        conceptId: { type: string, format: uuid }
-        guestCount: { type: integer, minimum: 1, maximum: 10000 }
-        hasSnap: { type: boolean }
-        requests: { type: [string, 'null'], maxLength: 2000 }
+        eventAt: { type: string, format: date-time, description: 행사 일시(시간대 포함) }
+        eventLocation: { type: string, minLength: 1, maxLength: 200, description: 행사 장소 }
+        babyName: { type: string, minLength: 1, maxLength: 100, description: 아기 이름 }
+        babyGender: { type: string, enum: [boy, girl], description: 아기 성별 }
+        conceptId: { type: string, format: uuid, description: 돌상 컨셉 id }
+        guestCount: { type: integer, minimum: 1, maximum: 10000, description: 참석 인원 }
+        hasSnap: { type: boolean, description: 스냅 촬영 포함 여부 }
+        requests: { type: [string, 'null'], maxLength: 2000, description: 추가 요청 사항 }
         extraComponents:
           type: array
           maxItems: 50
+          description: 추가 요청 구성품 목록
           items: { type: string, maxLength: 200 }
-        totalAmount: { type: integer, minimum: 0, maximum: 100000000 }
+        totalAmount:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+          description: 최종 결제 금액(원)
         depositAmount:
           type: integer
           minimum: 0
           maximum: 100000000
-          description: 보내지 않으면 50000
+          description: 예약금(원). 보내지 않으면 50000
         confirmedOn: { $ref: '#/components/schemas/DateOnly' }
         assignees:
           type: array
           minItems: 1
           maxItems: 2
           uniqueItems: true
+          description: 담당자(한 명 이상, 겹치지 않게)
           items: { type: string, enum: [choi_gilwoo, jo_yura] }
-    ConceptFields:
+    ReservationUpdateInput:
       type: object
+      additionalProperties: false
+      required:
+        - customerName
+        - customerPhone
+        - eventAt
+        - eventLocation
+        - babyName
+        - babyGender
+        - conceptId
+        - guestCount
+        - hasSnap
+        - totalAmount
+        - confirmedOn
+        - assignees
+        - expectedUpdatedAt
+      properties:
+        actor: { $ref: '#/components/schemas/Actor' }
+        context: { $ref: '#/components/schemas/RunContext' }
+        customerName: { type: string, minLength: 1, maxLength: 100, description: 예약자 성함 }
+        customerPhone:
+          type: string
+          pattern: '^010[ -]?\d{4}[ -]?\d{4}$'
+          description: 010으로 시작하는 휴대폰 번호(하이픈·공백은 지운다)
+          example: 010-1234-5678
+        eventAt: { type: string, format: date-time, description: 행사 일시(시간대 포함) }
+        eventLocation: { type: string, minLength: 1, maxLength: 200, description: 행사 장소 }
+        babyName: { type: string, minLength: 1, maxLength: 100, description: 아기 이름 }
+        babyGender: { type: string, enum: [boy, girl], description: 아기 성별 }
+        conceptId: { type: string, format: uuid, description: 돌상 컨셉 id }
+        guestCount: { type: integer, minimum: 1, maximum: 10000, description: 참석 인원 }
+        hasSnap: { type: boolean, description: 스냅 촬영 포함 여부 }
+        requests: { type: [string, 'null'], maxLength: 2000, description: 추가 요청 사항 }
+        extraComponents:
+          type: array
+          maxItems: 50
+          description: 추가 요청 구성품 목록
+          items: { type: string, maxLength: 200 }
+        totalAmount:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+          description: 최종 결제 금액(원)
+        depositAmount:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+          description: 예약금(원). 보내지 않으면 50000
+        confirmedOn: { $ref: '#/components/schemas/DateOnly' }
+        assignees:
+          type: array
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+          description: 담당자(한 명 이상, 겹치지 않게)
+          items: { type: string, enum: [choi_gilwoo, jo_yura] }
+        expectedUpdatedAt: { $ref: '#/components/schemas/ExpectedUpdatedAt' }
+    ConceptCreateInput:
+      type: object
+      additionalProperties: false
       required: [name, price]
       properties:
         actor: { $ref: '#/components/schemas/Actor' }
         context: { $ref: '#/components/schemas/RunContext' }
-        name: { type: string, minLength: 1, maxLength: 100 }
+        name: { type: string, minLength: 1, maxLength: 100, description: 컨셉 이름 }
         components:
           type: array
           maxItems: 50
+          description: 구성품 목록(순서대로 저장)
           items: { type: string, maxLength: 200 }
-        price: { type: integer, minimum: 0, maximum: 100000000 }
+        price: { type: integer, minimum: 0, maximum: 100000000, description: 가격(원) }
+    ConceptUpdateInput:
+      type: object
+      additionalProperties: false
+      required: [name, price, expectedUpdatedAt]
+      properties:
+        actor: { $ref: '#/components/schemas/Actor' }
+        context: { $ref: '#/components/schemas/RunContext' }
+        name: { type: string, minLength: 1, maxLength: 100, description: 컨셉 이름 }
+        components:
+          type: array
+          maxItems: 50
+          description: 구성품 목록(순서대로 저장)
+          items: { type: string, maxLength: 200 }
+        price: { type: integer, minimum: 0, maximum: 100000000, description: 가격(원) }
+        expectedUpdatedAt: { $ref: '#/components/schemas/ExpectedUpdatedAt' }
     ConceptResult:
       type: object
       required: [data]
