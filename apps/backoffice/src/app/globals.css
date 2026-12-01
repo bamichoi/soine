@@ -106,18 +106,22 @@ body {
 }
 
 /* 사용 설명서 본문의 점 목록·단계 번호 (docs/design/backoffice-guide.md 4절, components/guide-prose.tsx).
-   번호 원은 ::before 장식이고, 목록은 ol·ul 그대로라 화면 읽기 프로그램이 순서를 읽는다. */
+   번호 원은 ::before 장식이고, 목록은 ol·ul 그대로라 화면 읽기 프로그램이 순서를 읽는다.
+   에이전트 답 마크다운(components/agent-markdown.tsx, .agent-prose)도 같은 모양을 쓴다(docs/design/agent-chat.md 3절). */
 @layer components {
-  .guide-bullet {
+  .guide-bullet,
+  .agent-prose ul > li {
     position: relative;
     padding-left: 16px;
   }
 
-  .guide-bullet + .guide-bullet {
+  .guide-bullet + .guide-bullet,
+  .agent-prose ul > li + li {
     margin-top: 6px;
   }
 
-  .guide-bullet::before {
+  .guide-bullet::before,
+  .agent-prose ul > li::before {
     content: "";
     position: absolute;
     top: 10px;
@@ -132,22 +136,30 @@ body {
     top: 12px;
   }
 
-  .guide-steps {
+  .agent-prose ul > li::before {
+    top: 11px;
+  }
+
+  .guide-steps,
+  .agent-prose ol {
     counter-reset: guide-step;
   }
 
-  .guide-step {
+  .guide-step,
+  .agent-prose ol > li {
     position: relative;
     min-height: 24px;
     padding-left: 34px;
     counter-increment: guide-step;
   }
 
-  .guide-step + .guide-step {
+  .guide-step + .guide-step,
+  .agent-prose ol > li + li {
     margin-top: 10px;
   }
 
-  .guide-step::before {
+  .guide-step::before,
+  .agent-prose ol > li::before {
     content: counter(guide-step);
     position: absolute;
     top: 0;
@@ -171,6 +183,10 @@ body {
 
   .guide-prose-page .guide-step::before {
     top: 2px;
+  }
+
+  .agent-prose ol > li::before {
+    top: 1px;
   }
 }
 

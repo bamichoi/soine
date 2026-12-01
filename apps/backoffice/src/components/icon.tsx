@@ -6,6 +6,7 @@ import type { CSSProperties } from 'react';
 const ICON_NAMES = [
   'arrow-down',
   'arrow-left',
+  'arrow-right',
   'arrow-up',
   'bell',
   'book-open',
@@ -38,7 +39,9 @@ const ICON_NAMES = [
   'plus',
   'search',
   'sparkles',
+  'stop',
   'sun',
+  'table',
   'user-cog',
   'users',
   'wallet',
