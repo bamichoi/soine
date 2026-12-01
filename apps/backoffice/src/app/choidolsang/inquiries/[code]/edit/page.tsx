@@ -18,7 +18,7 @@ function parseCode(rawCode: string): string | null {
 export async function generateMetadata({ params }: InquiryEditPageProps): Promise<Metadata> {
   const { code } = await params;
 
-  return { title: `문의 ${parseCode(code) ?? ''} 수정 | 초이돌상` };
+  return { title: `문의 ${parseCode(code) ?? ''} 수정` };
 }
 
 export default async function ChoidolsangInquiryEditPage({ params }: InquiryEditPageProps) {

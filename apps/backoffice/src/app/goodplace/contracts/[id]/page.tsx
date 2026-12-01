@@ -6,7 +6,7 @@ import { GoodplaceContractDetailView } from '@/components/goodplace-contract-det
 import { parseRouteId } from '@/lib/goodplace-route';
 
 export const metadata: Metadata = {
-  title: '계약 상세 | 굿플레이스',
+  title: '계약 상세',
 };
 
 export default async function GoodplaceContractDetailPage({

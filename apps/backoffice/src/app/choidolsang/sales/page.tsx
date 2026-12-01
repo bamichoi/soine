@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { ChoidolsangSalesDashboard } from '@/components/choidolsang-sales-dashboard';
 
 export const metadata: Metadata = {
-  title: '매출 | 초이돌상',
+  title: '매출',
 };
 
 export default function ChoidolsangSalesPage() {

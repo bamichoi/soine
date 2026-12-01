@@ -5,7 +5,7 @@ import { GoodplaceNewMeeting } from '@/components/goodplace-meeting-pages';
 import { PageHead } from '@/components/page-parts';
 
 export const metadata: Metadata = {
-  title: '새 미팅 | 굿플레이스',
+  title: '새 미팅',
 };
 
 export default function GoodplaceNewMeetingPage() {

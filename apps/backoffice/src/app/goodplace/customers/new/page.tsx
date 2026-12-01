@@ -4,7 +4,7 @@ import { GoodplaceCustomerForm } from '@/components/goodplace-customer-form';
 import { PageHead } from '@/components/page-parts';
 
 export const metadata: Metadata = {
-  title: '새 고객 | 굿플레이스',
+  title: '새 고객',
 };
 
 export default function GoodplaceNewCustomerPage() {

@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { FollowUpList } from '@/components/follow-up-list';
 
 export const metadata: Metadata = {
-  title: '후속 평가 | 초이돌상',
+  title: '후속 평가',
 };
 
 export default function ChoidolsangFollowUpPage() {

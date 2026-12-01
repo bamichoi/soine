@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { Notice, PageHead } from '@/components/page-parts';
 
 export const metadata: Metadata = {
-  title: '광고 | 굿플레이스',
+  title: '광고',
 };
 
 export default function GoodplaceAdsPage() {

@@ -4,7 +4,7 @@ import { ChoidolsangReservationCreate } from '@/components/choidolsang-reservati
 import { PageHead } from '@/components/page-parts';
 
 export const metadata: Metadata = {
-  title: '예약 확정 | 초이돌상',
+  title: '예약 확정',
 };
 
 type NewReservationPageProps = {

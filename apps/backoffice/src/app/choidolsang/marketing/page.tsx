@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { Notice, PageHead } from '@/components/page-parts';
 
 export const metadata: Metadata = {
-  title: '마케팅 | 초이돌상',
+  title: '마케팅',
 };
 
 export default function ChoidolsangMarketingPage() {

@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { GoodplaceListingTable } from '@/components/goodplace-listing-table';
 
 export const metadata: Metadata = {
-  title: '매물 | 굿플레이스',
+  title: '매물',
 };
 
 export default function GoodplaceListingsPage() {

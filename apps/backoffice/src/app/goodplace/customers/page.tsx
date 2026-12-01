@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { GoodplaceCustomerTable } from '@/components/goodplace-customer-table';
 
 export const metadata: Metadata = {
-  title: '고객 | 굿플레이스',
+  title: '고객',
 };
 
 export default function GoodplaceCustomersPage() {

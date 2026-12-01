@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { GoodplaceIncomeView } from '@/components/goodplace-income';
 
 export const metadata: Metadata = {
-  title: '수입 | 굿플레이스',
+  title: '수입',
 };
 
 export default function GoodplaceIncomePage() {

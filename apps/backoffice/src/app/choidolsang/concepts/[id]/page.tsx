@@ -6,7 +6,7 @@ import { ChoidolsangConceptDetail } from '@/components/choidolsang-concept-detai
 import { parseConceptId } from '@/lib/choidolsang-concepts-api';
 
 export const metadata: Metadata = {
-  title: '돌상 컨셉 상세 | 초이돌상',
+  title: '돌상 컨셉 상세',
 };
 
 type ConceptDetailPageProps = {
