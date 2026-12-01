@@ -5,7 +5,7 @@
 
 범위: `/choidolsang/agent`, `/goodplace/agent`, `/choidolsang/follow-up`, `/goodplace/follow-up` (두 서비스 같은 화면, 예시는 초이돌상).
 시안: `agent-chat.html` (주소 끝 `#dark`로 다크, `#a` 대화 · `#b` 상태 · `#c` 후속 평가 · `#d` 모바일로 나눠 보기).
-캡처: `preview/에이전트-대화-라이트.png`, `preview/에이전트-대화-다크.png`, `preview/에이전트-상태.png`, `preview/에이전트-후속평가.png`, `preview/에이전트-모바일.png`, `preview/에이전트-모바일-다크.png`.
+캡처: `preview/에이전트-대화-라이트.png`, `preview/에이전트-대화-다크.png`, `preview/에이전트-상태.png`, `preview/에이전트-모바일.png`, `preview/에이전트-모바일-다크.png`.
 따르는 규칙: `goodplace-style-guide.md`(카드·버튼·배지·셸), `backoffice-theme.md`(다크), `backoffice-guide.md` 4절(마크다운 모양).
 색·그림자는 `globals.css` 토큰과 그 투명도만. 화면 코드에 `dark:` 클래스를 쓰지 않는다.
 이벤트 이름·필드·API·오류 코드는 기획팀 `docs/adr/ADR-0021-단델리온-에이전트-대화창.md`(승인)를 따른다. 여기 적은 필드 이름은 화면에 필요한 값의 자리 표시이고, ADR과 다른 곳은 16절·17절에 적었다.
