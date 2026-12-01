@@ -130,8 +130,12 @@ describe('GoodplaceMeetingsService listings', () => {
     expect(db.locks).toEqual(['meetings:meeting-1', 'listings:listing-b']);
   });
 
-  it('keeps a listing that another customer is contracting as contracting', async () => {
-    const { listing: listingOf, service } = setup({
+  it('refuses a listing that another customer is contracting', async () => {
+    const {
+      db,
+      listing: listingOf,
+      service,
+    } = setup({
       contracts: [
         { id: 'other', listingId: 'listing-b', meetingId: 'meeting-2', status: 'contracting' },
       ],
@@ -139,9 +143,23 @@ describe('GoodplaceMeetingsService listings', () => {
       links: [],
     });
 
+    await expect(service.addListing(CODE, 'listing-b')).rejects.toBeInstanceOf(ConflictException);
+    expect(db.links).not.toContainEqual({ listingId: 'listing-b', meetingId: 'meeting-1' });
+    expect(listingOf('listing-b')?.status).toBe('contracting');
+  });
+
+  it('keeps an already added listing as is even when it is contracting', async () => {
+    const { db, service } = setup({
+      contracts: [
+        { id: 'mine', listingId: 'listing-b', meetingId: 'meeting-1', status: 'contracting' },
+      ],
+      listings: [listing('listing-b', 'contracting')],
+      links: [{ listingId: 'listing-b', meetingId: 'meeting-1' }],
+    });
+
     await service.addListing(CODE, 'listing-b');
 
-    expect(listingOf('listing-b')?.status).toBe('contracting');
+    expect(db.links.filter((link) => link.listingId === 'listing-b')).toHaveLength(1);
   });
 
   it('refuses a contracted or unknown listing', async () => {

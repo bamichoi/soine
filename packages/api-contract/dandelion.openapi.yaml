@@ -914,7 +914,7 @@ paths:
       summary: 미팅 매물 더하기
       description: |
         G9. 미팅에 매물을 더한다(미팅 매물). 이미 더한 매물이면 아무것도 바꾸지 않고 `added: false`를 돌려준다.
-        계약완료된 매물은 더할 수 없다(409 `STATE_CHANGED`). 없는 매물이면 404(`details.resource = listing`).
+        계약중·계약완료된 매물(다른 미팅에서 계약이 걸린 매물)은 더할 수 없다(409 `STATE_CHANGED`). 이미 더한 매물은 상태와 상관없이 그대로 둔다. 없는 매물이면 404(`details.resource = listing`).
         매물 상태는 서버가 다시 계산한다(보통 미팅중). 되돌리려면 미팅 매물 빼기(G10).
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1308,7 +1308,7 @@ components:
         | 401 | UNAUTHORIZED | `details.reason`: missing_headers · timestamp_out_of_range · invalid_signature |
         | 403 | FORBIDDEN | `details.reason`: key_disabled · service_not_allowed · actor_not_allowed(직원 없음·그 서비스 권한 없음) |
         | 404 | NOT_FOUND | `details.resource`: inquiry · inquiryRecord · reservation · concept · customer · listing · meeting · record · meetingListing · contract · route |
-        | 409 | STATE_CHANGED | 기대 상태·수정 시각이 다름(`details.currentStatus` 또는 `details.currentUpdatedAt`), 굿플레이스 서비스 규칙상 지금 상태와 맞지 않음(계약완료 매물 더하기, 계약 걸린 미팅 매물 빼기, 계약중·계약완료 매물로 계약 진행, 계약중 아닌 계약 수정) |
+        | 409 | STATE_CHANGED | 기대 상태·수정 시각이 다름(`details.currentStatus` 또는 `details.currentUpdatedAt`), 굿플레이스 서비스 규칙상 지금 상태와 맞지 않음(계약중·계약완료 매물 더하기, 계약 걸린 미팅 매물 빼기, 계약중·계약완료 매물로 계약 진행, 계약중 아닌 계약 수정) |
         | 409 | ALREADY_EXISTS | 문의에 이미 예약이 있음(`details.reservationId`), 같은 연락처의 굿플레이스 고객(`details.customerId`), 미팅에 계약중·계약완료 계약이 있음(`details.contractId`) |
         | 409 | IDEMPOTENCY_IN_PROGRESS | 같은 키 처리 중 (`Retry-After: 1`) |
         | 422 | IDEMPOTENCY_MISMATCH | 같은 키, 다른 요청 |
