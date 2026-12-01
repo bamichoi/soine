@@ -8,6 +8,7 @@ import {
   agentUrlTransform,
   classifyHref,
   createSecureMarkdownComponents,
+  stripSourceMarkers,
 } from './agent-markdown-rules.ts';
 
 /** 시험용 앱 안 링크(next/link 대신) */
@@ -105,5 +106,21 @@ describe('마크다운 그리기 보안', () => {
 
     assert.match(html, /<table>/);
     assert.match(html, /50,000원/);
+  });
+});
+
+describe('출처 번호 숨기기', () => {
+  test('[Q1][Q2] 같은 출처 번호와 앞 공백을 지운다', () => {
+    assert.equal(
+      stripSourceMarkers('성사율은 5.9%입니다. [Q1][Q2]\n출처: 성사 건수 [Q1], 전체 [Q12].'),
+      '성사율은 5.9%입니다.\n출처: 성사 건수, 전체.',
+    );
+  });
+
+  test('링크와 다른 대괄호는 그대로 둔다', () => {
+    assert.equal(
+      stripSourceMarkers('[Q1](/choidolsang) [참고] [q1]'),
+      '[Q1](/choidolsang) [참고] [q1]',
+    );
   });
 });

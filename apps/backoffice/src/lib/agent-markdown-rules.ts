@@ -97,3 +97,11 @@ export function createSecureMarkdownComponents(
     img: ({ alt }) => (alt ? createElement('span', null, alt) : null),
   };
 }
+
+/**
+ * 단델리온 답변의 출처 번호([Q1], [Q2]…)를 지운다. 출처 번호는 답변 위 조회 결과 상자를 가리키지만
+ * 직원에게는 뜻이 없어 숨긴다(2026-12-01 사용자 결정). 링크([Q1](주소))는 건드리지 않는다.
+ */
+export function stripSourceMarkers(markdown: string): string {
+  return markdown.replace(/[ \t]*\[Q\d+\](?!\()/g, '');
+}
