@@ -6,6 +6,7 @@
 # 순서:
 #   1. SSM /soine/prod/* 값을 읽어 env 파일(600, root)을 쓴다.
 #      단델리온 연동 비밀(/soine/prod/dandelion/webhook-hmac/*)은 backend.env에 DANDELION_HMAC_*로 함께 쓴다(ADR-0020 3-3).
+#      단델리온 외부 API 키·주소(/soine/prod/dandelion/external-key/*, external-api/BASE_URL)는 DANDELION_AGENT_*로 함께 쓴다(ADR-0021 3-2).
 #   2. ECR 로그인 → 이 태그의 이미지 3개를 pull한다.
 #   3. 마이그레이션(prisma migrate deploy)을 일회성 컨테이너로 돌린다.
 #   4. 최초 관리자(admin:bootstrap)를 일회성 컨테이너로 돌린다. 관리자가 있으면 건너뛴다.
@@ -129,6 +130,99 @@ append_dandelion_hmac() {
 }
 # <<< dandelion-hmac
 
+# >>> dandelion-external (scripts/deploy-dandelion-external.test.mjs가 이 구간만 떼어 시험한다)
+# 단델리온 외부 API(에이전트 대화창) 키와 주소(ADR-0021 3-1, 3-2). 사람이 확정해야 함: 키 전달·교체 방식.
+# soine이 단델리온을 부를 때 쓰는 키라 웹훅 비밀(dandelion/webhook-hmac)과 경로가 다르다.
+#   키:   SSM /soine/prod/dandelion/external-key/<service>(와 <service>-previous, SecureString)
+#         → DANDELION_AGENT_KEY_<SERVICE>(와 _PREVIOUS). service는 choidolsang, goodplace
+#   주소: SSM /soine/prod/dandelion/external-api/BASE_URL (String) → DANDELION_AGENT_BASE_URL
+#   - 이름이 틀림, 키가 SecureString이 아님, 주소가 String이 아님, 키가 dek_<12자>_<43자>가 아님,
+#     주소가 https://…(끝 / 없음)가 아님, -previous만 있음, 현재=이전, 키는 있는데 주소 없음이면 멈춘다.
+#   - 파라미터가 하나도 없으면 배포는 계속한다. 에이전트·후속 평가만 꺼진다(503 agent_unavailable).
+#   - 값은 출력하지 않는다. 로그에는 서비스 이름과 개수, 주소가 있는지만 남긴다.
+#   $1: 이어 쓸 임시 파일
+append_dandelion_external() {
+  local tmp="$1"
+  local key_prefix="${SSM_PREFIX}/dandelion/external-key/"
+  local api_prefix="${SSM_PREFIX}/dandelion/external-api/"
+  local parameters name type value slot service env_name base_url='' index other
+  local -a current_services=() current_values=() previous_services=() previous_values=()
+
+  parameters="$(aws ssm get-parameters-by-path \
+    --region "$AWS_REGION" \
+    --path "$key_prefix" \
+    --with-decryption \
+    --query 'Parameters[].[Name,Type,Value]' \
+    --output text)"
+
+  while IFS=$'\t' read -r name type value; do
+    [[ -n "$name" && "$name" != None ]] || continue
+    slot="${name##*/}"
+    [[ "$name" == "${key_prefix}${slot}" ]] || die "unexpected SSM parameter path under dandelion/external-key"
+    [[ "$slot" =~ ^(choidolsang|goodplace)(-previous)?$ ]] ||
+      die "invalid name under dandelion/external-key (choidolsang, goodplace, <service>-previous)"
+    [[ "$type" == SecureString ]] || die "dandelion/external-key/${slot} must be a SecureString"
+    [[ "$value" =~ ^dek_[a-z0-9]{12}_[A-Za-z0-9_-]{43}$ ]] ||
+      die "dandelion/external-key/${slot} must look like dek_<12 chars>_<43 chars>"
+    env_name="DANDELION_AGENT_KEY_$(printf '%s' "$slot" | tr 'a-z-' 'A-Z_')"
+    printf "%s='%s'\n" "$env_name" "$value" >>"$tmp"
+    service="${slot%-previous}"
+
+    if [[ "$slot" == *-previous ]]; then
+      previous_services+=("$service")
+      previous_values+=("$value")
+    else
+      current_services+=("$service")
+      current_values+=("$value")
+    fi
+  done <<<"$parameters"
+
+  for index in ${previous_services[@]+"${!previous_services[@]}"}; do
+    service="${previous_services[$index]}"
+    value=''
+
+    for other in ${current_services[@]+"${!current_services[@]}"}; do
+      if [[ "${current_services[$other]}" == "$service" ]]; then
+        value="${current_values[$other]}"
+      fi
+    done
+
+    [[ -n "$value" ]] || die "dandelion/external-key/${service}-previous is set without ${service}"
+    [[ "$value" != "${previous_values[$index]}" ]] ||
+      die "dandelion/external-key/${service}-previous must differ from ${service}"
+  done
+
+  parameters="$(aws ssm get-parameters-by-path \
+    --region "$AWS_REGION" \
+    --path "$api_prefix" \
+    --query 'Parameters[].[Name,Type,Value]' \
+    --output text)"
+
+  while IFS=$'\t' read -r name type value; do
+    [[ -n "$name" && "$name" != None ]] || continue
+    [[ "$name" == "${api_prefix}BASE_URL" ]] || die "only BASE_URL is allowed under dandelion/external-api"
+    [[ "$type" == String ]] || die "dandelion/external-api/BASE_URL must be a String"
+    [[ "$value" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$ && "$value" != */ ]] ||
+      die "dandelion/external-api/BASE_URL must be an https:// URL without a trailing /"
+    base_url="$value"
+  done <<<"$parameters"
+
+  if [[ ${#current_services[@]} -gt 0 && -z "$base_url" ]]; then
+    die "dandelion/external-api/BASE_URL is required when a dandelion external key is set"
+  fi
+
+  if [[ -n "$base_url" ]]; then
+    printf "DANDELION_AGENT_BASE_URL='%s'\n" "$base_url" >>"$tmp"
+  fi
+
+  if [[ ${#current_services[@]} -eq 0 ]]; then
+    log "dandelion external keys: none (agent disabled), base url: ${base_url:+set}${base_url:-none}"
+  else
+    log "dandelion external keys: ${current_services[*]} (${#previous_services[@]} previous), base url: set"
+  fi
+}
+# <<< dandelion-external
+
 # SSM 경로 하나를 env 파일 하나로 쓴다. 값은 출력하지 않는다.
 #   $1: SSM 하위 경로(backend, caddy, bootstrap)  $2: 파일 이름  $3...: 꼭 있어야 하는 키
 write_env_file() {
@@ -157,6 +251,8 @@ write_env_file() {
     [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || die "invalid key name under ${section}"
     # 연동 비밀은 dandelion/webhook-hmac 경로에서만 받는다(같은 이름이 두 번 들어가지 않게).
     [[ "$key" != DANDELION_HMAC_* ]] || die "${section}/${key}: put dandelion secrets under dandelion/webhook-hmac"
+    # 단델리온 외부 API 키·주소는 dandelion/external-key, dandelion/external-api 경로에서만 받는다.
+    [[ "$key" != DANDELION_AGENT_* ]] || die "${section}/${key}: put dandelion agent keys under dandelion/external-key or external-api"
     # compose env_file에서 작은따옴표 값은 글자 그대로 읽는다($ 치환 없음). 작은따옴표 자체는 못 쓴다.
     [[ "$value" != *"'"* ]] || die "${section}/${key} must not contain a single quote"
     printf "%s='%s'\n" "$key" "$value" >>"$tmp"
@@ -170,6 +266,7 @@ write_env_file() {
   # backend.env에는 단델리온 연동 비밀을 같은 임시 파일에 이어 쓴 뒤 한 번에 옮긴다(반쯤 쓰인 파일이 남지 않게).
   if [[ "$section" == backend ]]; then
     append_dandelion_hmac "$tmp"
+    append_dandelion_external "$tmp"
   fi
 
   chmod 600 "$tmp"

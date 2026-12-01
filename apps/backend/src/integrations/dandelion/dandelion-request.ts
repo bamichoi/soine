@@ -28,6 +28,13 @@ export type DandelionRequestContext = {
   action?: string;
   targetType?: string | null;
   targetId?: string | null;
+  /**
+   * 본문 actor(ADR-0021 7). DandelionActorGuard가 채운다. id는 형식이 맞을 때만,
+   * name은 직원·권한 확인을 통과했을 때의 soine DB 이름(본문 actor.name이 아님).
+   */
+  actor?: { id: string; name: string | null };
+  /** 본문 context(run_id, action_request_id). 형식이 맞을 때만 채운다. */
+  runContext?: { runId: string | null; actionRequestId: string | null };
   /** 감사 로그를 이미 썼는지(오류 필터가 두 번 쓰지 않게) */
   audited: boolean;
 };
