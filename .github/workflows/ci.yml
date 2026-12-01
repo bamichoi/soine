@@ -76,3 +76,10 @@ jobs:
 
       - name: 스키마와 차이 확인
         run: pnpm --filter @soine/backend exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+
+      # 마이그레이션을 적용한 이 일회용 DB로 단델리온 연동 실제 DB 통합 시험을 돌린다(ADR-0022 완화 전략 4).
+      # DANDELION_INTEGRATION_DATABASE_URL이 없으면 `pnpm test`에서는 이 시험을 건너뛴다.
+      - name: 단델리온 연동 통합 테스트(실제 DB)
+        env:
+          DANDELION_INTEGRATION_DATABASE_URL: ${{ env.DATABASE_URL }}
+        run: pnpm --filter @soine/backend test:integration

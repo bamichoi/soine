@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
+import { BALANCE_DUE_BEFORE_CONTRACT_MESSAGE } from '../../goodplace/contracts/dto/contract.dto';
 
 export const DANDELION_ERRORS = {
   ALREADY_EXISTS: { message: '이미 등록되어 있습니다.', status: 409 },
@@ -90,19 +91,42 @@ export function invalidRequest(fields: string[] = []): DandelionError {
 // 서비스는 업무 오류를 메시지로만 구분해 던진다. 메시지가 바뀌면 이 표가 조용히 틀어지므로 시험으로 지킨다
 // (dandelion-errors.spec.ts). 나중에 서비스가 종류별 예외를 던지게 바꾼다(ADR 완화 전략 3).
 
+// 굿플레이스 메시지는 ADR-0022 4-1·4-2("실패" 열)를 따른다. 굿플레이스는 같은 메시지를 예외 종류에 따라 다르게 쓴다
+// ('Listing is not in this meeting': 미팅 매물 빼기는 404, 기록의 관련 매물은 400 → 422).
 const NOT_FOUND_RESOURCES: Record<string, string> = {
   'Concept not found': 'concept',
   'Inquiry not found': 'inquiry',
   'Inquiry record not found': 'inquiryRecord',
   'Reservation not found': 'reservation',
+  // 굿플레이스
+  'Contract not found': 'contract',
+  'Customer not found': 'customer',
+  'Listing is not in this meeting': 'meetingListing',
+  'Listing not found': 'listing',
+  'Meeting not found': 'meeting',
+  'Record not found': 'record',
 };
 
-const ALREADY_EXISTS_MESSAGES = new Set(['Inquiry already has a reservation']);
+const ALREADY_EXISTS_MESSAGES = new Set([
+  'Inquiry already has a reservation',
+  // 굿플레이스: 같은 연락처의 고객(G1·G2), 미팅에 계약중·계약완료 계약이 이미 있음(G13)
+  'A customer with this phone already exists',
+  'Meeting already has a contract in progress or completed',
+]);
 
 const BUSINESS_RULES: Record<string, string> = {
   'Unknown concept': 'concept_not_selectable',
   'depositAmount must not exceed totalAmount': 'deposit_exceeds_total',
   'refundAmount must be between 0 and depositAmount': 'refund_out_of_range',
+  // 굿플레이스
+  'desiredPyeongMin must not exceed desiredPyeongMax': 'pyeong_range_invalid',
+  'Listing is not in this meeting': 'listing_not_in_meeting',
+  'leaseEndOn must not be before leaseStartOn': 'lease_end_before_start',
+  [BALANCE_DUE_BEFORE_CONTRACT_MESSAGE]: 'balance_due_before_contract',
+  // 연동 계층이 UUID로 먼저 찾아 404를 내므로 보통은 오지 않는다(그사이 바뀐 경우 대비).
+  'Unknown customer': 'unknown_customer',
+  'Unknown listing': 'unknown_listing',
+  'Unknown meeting': 'unknown_meeting',
 };
 
 function messageOf(error: HttpException): string {

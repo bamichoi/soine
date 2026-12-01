@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { DEFAULT_PAGE_SIZE, type Pagination, toPagination } from '../../common/page-size';
 import { normalizeRandomCode } from '../../common/random-code';
+import { runInTransaction, type Transaction } from '../../common/transaction';
 import type { GoodplaceContractStatus, Prisma } from '../../generated/prisma/client';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { PrismaService } from '../../prisma/prisma.service';
@@ -341,8 +342,9 @@ export class GoodplaceContractsService {
     };
   }
 
-  async findById(id: string): Promise<ContractDetail> {
-    const contract = await this.prisma.goodplaceContract.findUnique({
+  /** tx를 넘기면 그 트랜잭션 안에서 읽는다(연동 API, ADR-0022 4-1). */
+  async findById(id: string, tx?: Transaction): Promise<ContractDetail> {
+    const contract = await (tx ?? this.prisma).goodplaceContract.findUnique({
       include: DETAIL_INCLUDE,
       where: { id },
     });
@@ -359,10 +361,10 @@ export class GoodplaceContractsService {
    * 미팅이 미팅중·계약취소 상태여야 하고, 미팅에 계약중·계약완료 계약이 없어야 하며,
    * 매물이 계약중·계약완료가 아니어야 한다. 미팅 매물에 없던 매물이면 함께 더한다.
    */
-  async create(input: CreateContractDto): Promise<ContractDetail> {
+  async create(input: CreateContractDto, outerTx?: Transaction): Promise<ContractDetail> {
     const meetingCode = normalizeRandomCode(input.meetingCode);
     const meeting = meetingCode
-      ? await this.prisma.goodplaceMeeting.findUnique({
+      ? await (outerTx ?? this.prisma).goodplaceMeeting.findUnique({
           select: { id: true },
           where: { code: meetingCode },
         })
@@ -372,7 +374,7 @@ export class GoodplaceContractsService {
       throw new BadRequestException('Unknown meeting');
     }
 
-    const id = await this.prisma.$transaction(async (tx) => {
+    const id = await runInTransaction(this.prisma, outerTx, async (tx) => {
       await lockRow(tx, 'meetings', meeting.id);
       const locked = await tx.goodplaceMeeting.findUniqueOrThrow({
         select: { status: true },
@@ -429,12 +431,16 @@ export class GoodplaceContractsService {
       return contract.id;
     });
 
-    return this.findById(id);
+    return this.findById(id, outerTx);
   }
 
   /** 계약중인 계약만 고칠 수 있다. */
-  async update(id: string, input: ContractFieldsDto): Promise<ContractDetail> {
-    await this.prisma.$transaction(async (tx) => {
+  async update(
+    id: string,
+    input: ContractFieldsDto,
+    outerTx?: Transaction,
+  ): Promise<ContractDetail> {
+    await runInTransaction(this.prisma, outerTx, async (tx) => {
       const contract = await this.lockContract(tx, id);
 
       if (contract.status !== 'contracting') {
@@ -447,12 +453,12 @@ export class GoodplaceContractsService {
       });
     });
 
-    return this.findById(id);
+    return this.findById(id, outerTx);
   }
 
   /** 계약완료: 계약을 계약완료로 바꾸고 미팅·매물 상태를 다시 맞춘다. */
-  async complete(id: string): Promise<ContractDetail> {
-    await this.prisma.$transaction(async (tx) => {
+  async complete(id: string, outerTx?: Transaction): Promise<ContractDetail> {
+    await runInTransaction(this.prisma, outerTx, async (tx) => {
       const contract = await this.requireContracting(tx, id);
 
       await tx.goodplaceContract.update({
@@ -462,7 +468,7 @@ export class GoodplaceContractsService {
       await syncMeetingAndListings(tx, contract.meetingId);
     });
 
-    return this.findById(id);
+    return this.findById(id, outerTx);
   }
 
   /**
@@ -470,8 +476,8 @@ export class GoodplaceContractsService {
    * 같은 미팅에서 새 계약을 만들 수 있다. 완료 뒤 취소면 completedAt은 그대로 두고, 미팅 로그 앞에
    * `[계약완료 뒤 취소] `를 붙인다(계약의 cancelReason에는 사유만). 수수료는 수입에서 빠진다(ADR-0019).
    */
-  async cancel(id: string, reason: string): Promise<ContractDetail> {
-    await this.prisma.$transaction(async (tx) => {
+  async cancel(id: string, reason: string, outerTx?: Transaction): Promise<ContractDetail> {
+    await runInTransaction(this.prisma, outerTx, async (tx) => {
       const contract = await this.lockContract(tx, id);
 
       if (!CANCELLABLE_CONTRACT_STATUSES.includes(contract.status)) {
@@ -498,7 +504,7 @@ export class GoodplaceContractsService {
       await syncMeetingAndListings(tx, contract.meetingId);
     });
 
-    return this.findById(id);
+    return this.findById(id, outerTx);
   }
 
   private async requireContracting(tx: Prisma.TransactionClient, id: string) {

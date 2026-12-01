@@ -57,7 +57,7 @@ const dandelionControllers = [...new Set(collectControllers(AppModule))].filter(
 );
 
 describe('dandelion controller guards', () => {
-  it('finds the ping, per-service openapi and choidolsang controllers', () => {
+  it('finds the ping, per-service openapi, choidolsang and goodplace controllers', () => {
     expect(dandelionControllers.map(pathOf).sort()).toEqual([
       DANDELION_V1_ROUTE,
       `${DANDELION_V1_ROUTE}/choidolsang`,
@@ -65,6 +65,10 @@ describe('dandelion controller guards', () => {
       `${DANDELION_V1_ROUTE}/choidolsang/inquiries`,
       `${DANDELION_V1_ROUTE}/choidolsang/reservations`,
       `${DANDELION_V1_ROUTE}/goodplace`,
+      `${DANDELION_V1_ROUTE}/goodplace/contracts`,
+      `${DANDELION_V1_ROUTE}/goodplace/customers`,
+      `${DANDELION_V1_ROUTE}/goodplace/listings`,
+      `${DANDELION_V1_ROUTE}/goodplace/meetings`,
     ]);
   });
 
@@ -100,17 +104,63 @@ describe('dandelion controller guards', () => {
     }
   });
 
-  it('opens only choidolsang business endpoints in phase 1', () => {
-    // 굿플레이스는 명세 문서(openapi.get)만 있다.
-    const services = dandelionControllers
+  it('opens choidolsang (ADR-0020) and goodplace (ADR-0022) business endpoints', () => {
+    const businessControllers = dandelionControllers
       .filter((controller) => !ANY_SERVICE_PATHS.has(pathOf(controller)))
       .filter((controller) =>
         handlersOf(controller).some(
           (handler) => Reflect.getMetadata(DANDELION_ACTION_KEY, handler)?.action !== 'openapi.get',
         ),
-      )
-      .map((controller) => Reflect.getMetadata(DANDELION_SERVICE_KEY, controller));
+      );
+    const servicesByPath = Object.fromEntries(
+      businessControllers.map((controller) => [
+        pathOf(controller),
+        Reflect.getMetadata(DANDELION_SERVICE_KEY, controller),
+      ]),
+    );
 
-    expect(new Set(services)).toEqual(new Set(['choidolsang']));
+    expect(servicesByPath).toEqual({
+      [`${DANDELION_V1_ROUTE}/choidolsang/concepts`]: 'choidolsang',
+      [`${DANDELION_V1_ROUTE}/choidolsang/inquiries`]: 'choidolsang',
+      [`${DANDELION_V1_ROUTE}/choidolsang/reservations`]: 'choidolsang',
+      [`${DANDELION_V1_ROUTE}/goodplace/contracts`]: 'goodplace',
+      [`${DANDELION_V1_ROUTE}/goodplace/customers`]: 'goodplace',
+      [`${DANDELION_V1_ROUTE}/goodplace/listings`]: 'goodplace',
+      [`${DANDELION_V1_ROUTE}/goodplace/meetings`]: 'goodplace',
+    });
+  });
+
+  it('gives the goodplace G1~G16 handlers the audit action names of ADR-0022', () => {
+    const actions = dandelionControllers
+      .filter((controller) =>
+        pathOf(controller).startsWith(`${DANDELION_SERVICE_ROUTES.goodplace}/`),
+      )
+      .flatMap((controller) =>
+        handlersOf(controller).map((handler) => {
+          const meta = Reflect.getMetadata(DANDELION_ACTION_KEY, handler);
+          return `${meta?.action} ${meta?.targetType}`;
+        }),
+      );
+
+    // G15·G16은 한 경로(contract.status)에서 본문 status에 따라 contract.complete·contract.cancel로 바꿔 남긴다.
+    expect(actions.sort()).toEqual(
+      [
+        'contract.create contract',
+        'contract.status contract',
+        'contract.update contract',
+        'customer.create customer',
+        'customer.update customer',
+        'listing.create listing',
+        'listing.update listing',
+        'meeting.create meeting',
+        'meeting.listing.add meeting',
+        'meeting.listing.remove meeting',
+        'meeting.record.add meeting',
+        'meeting.record.update meeting',
+        'meeting.resume meeting',
+        'meeting.stop meeting',
+        'meeting.update meeting',
+      ].sort(),
+    );
   });
 });

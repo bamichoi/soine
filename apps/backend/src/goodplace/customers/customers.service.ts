@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DEFAULT_PAGE_SIZE, type Pagination, toPagination } from '../../common/page-size';
 import { generateRandomCode, normalizeRandomCode } from '../../common/random-code';
+import type { Transaction } from '../../common/transaction';
 import {
   type GoodplaceCustomer,
   type GoodplaceMeetingStatus,
@@ -145,10 +146,12 @@ export class GoodplaceCustomersService {
     return toSummary(customer);
   }
 
-  async findByCode(rawCode: string): Promise<CustomerDetail> {
+  /** tx를 넘기면 그 트랜잭션 안에서 읽는다(연동 API, ADR-0022 4-1). */
+  async findByCode(rawCode: string, tx?: Transaction): Promise<CustomerDetail> {
+    const db = tx ?? this.prisma;
     const code = normalizeRandomCode(rawCode);
     const customer = code
-      ? await this.prisma.goodplaceCustomer.findUnique({
+      ? await db.goodplaceCustomer.findUnique({
           include: {
             meetings: {
               orderBy: [{ meetAt: 'desc' }, { createdAt: 'desc' }],
@@ -180,11 +183,17 @@ export class GoodplaceCustomersService {
     };
   }
 
-  /** 고객을 추가한다. 같은 연락처의 고객이 있으면 409 */
-  async create(input: CustomerDto): Promise<CustomerDetail> {
+  /**
+   * 고객을 추가한다. 같은 연락처의 고객이 있으면 409.
+   * tx를 넘기면 그 트랜잭션 안에서 쓰고, 코드가 겹쳐도 다시 시도하지 않는다
+   * (트랜잭션 안에서 오류가 나면 그 트랜잭션을 더 쓸 수 없다. ADR-0022 4-1).
+   */
+  async create(input: CustomerDto, tx?: Transaction): Promise<CustomerDetail> {
+    const db = tx ?? this.prisma;
+
     for (let attempt = 1; ; attempt += 1) {
       try {
-        const customer = await this.prisma.goodplaceCustomer.create({
+        const customer = await db.goodplaceCustomer.create({
           data: {
             code: generateRandomCode(),
             memo: input.memo ?? null,
@@ -193,13 +202,13 @@ export class GoodplaceCustomersService {
           },
         });
 
-        return this.findByCode(customer.code);
+        return this.findByCode(customer.code, tx);
       } catch (error) {
         if (isUniqueViolation(error, 'phone')) {
           throw new ConflictException('A customer with this phone already exists');
         }
 
-        if (!isUniqueViolation(error, 'code') || attempt >= CODE_GENERATION_ATTEMPTS) {
+        if (tx || !isUniqueViolation(error, 'code') || attempt >= CODE_GENERATION_ATTEMPTS) {
           throw error;
         }
       }
@@ -207,7 +216,8 @@ export class GoodplaceCustomersService {
   }
 
   /** 이름·연락처를 고친다. 연락처가 다른 고객과 겹치면 409 */
-  async update(rawCode: string, input: CustomerDto): Promise<CustomerDetail> {
+  async update(rawCode: string, input: CustomerDto, tx?: Transaction): Promise<CustomerDetail> {
+    const db = tx ?? this.prisma;
     const code = normalizeRandomCode(rawCode);
 
     if (!code) {
@@ -215,7 +225,7 @@ export class GoodplaceCustomersService {
     }
 
     try {
-      const { count } = await this.prisma.goodplaceCustomer.updateMany({
+      const { count } = await db.goodplaceCustomer.updateMany({
         data: { memo: input.memo ?? null, name: input.name, phone: input.phone },
         where: { code },
       });
@@ -231,6 +241,6 @@ export class GoodplaceCustomersService {
       throw error;
     }
 
-    return this.findByCode(code);
+    return this.findByCode(code, tx);
   }
 }
