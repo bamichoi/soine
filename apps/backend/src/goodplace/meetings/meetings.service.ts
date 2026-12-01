@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { DEFAULT_PAGE_SIZE, type Pagination, toPagination } from '../../common/page-size';
 import { generateRandomCode, normalizeRandomCode } from '../../common/random-code';
+import { type DbClient, runInTransaction, type Transaction } from '../../common/transaction';
 import {
   type GoodplaceContractStatus,
   type GoodplaceCustomer,
@@ -292,10 +293,12 @@ export class GoodplaceMeetingsService {
     return { items: meetings.map(toSummary), pagination: toPagination(page, size, total) };
   }
 
-  async findByCode(rawCode: string): Promise<MeetingDetail> {
+  /** tx를 넘기면 그 트랜잭션 안에서 읽는다(연동 API, ADR-0022 4-1). */
+  async findByCode(rawCode: string, tx?: Transaction): Promise<MeetingDetail> {
+    const db = tx ?? this.prisma;
     const code = normalizeRandomCode(rawCode);
     const meeting = code
-      ? await this.prisma.goodplaceMeeting.findUnique({ include: DETAIL_INCLUDE, where: { code } })
+      ? await db.goodplaceMeeting.findUnique({ include: DETAIL_INCLUDE, where: { code } })
       : null;
 
     if (!meeting) {
@@ -305,11 +308,16 @@ export class GoodplaceMeetingsService {
     return toDetail(meeting);
   }
 
-  /** 미팅을 만든다. 미팅 내용은 로그의 첫 기록(미팅 날짜)이 된다. */
-  async create(input: CreateMeetingDto): Promise<MeetingDetail> {
+  /**
+   * 미팅을 만든다. 미팅 내용은 로그의 첫 기록(미팅 날짜)이 된다.
+   * tx를 넘기면 그 트랜잭션 안에서 쓰고, 코드가 겹쳐도 다시 시도하지 않는다
+   * (트랜잭션 안에서 오류가 나면 그 트랜잭션을 더 쓸 수 없다. ADR-0022 4-1).
+   */
+  async create(input: CreateMeetingDto, tx?: Transaction): Promise<MeetingDetail> {
+    const db = tx ?? this.prisma;
     const customerCode = normalizeRandomCode(input.customerCode);
     const customer = customerCode
-      ? await this.prisma.goodplaceCustomer.findUnique({
+      ? await db.goodplaceCustomer.findUnique({
           select: { id: true },
           where: { code: customerCode },
         })
@@ -323,7 +331,7 @@ export class GoodplaceMeetingsService {
 
     for (let attempt = 1; ; attempt += 1) {
       try {
-        const meeting = await this.prisma.goodplaceMeeting.create({
+        const meeting = await db.goodplaceMeeting.create({
           data: {
             ...data,
             code: generateRandomCode(),
@@ -336,9 +344,9 @@ export class GoodplaceMeetingsService {
           },
         });
 
-        return this.findByCode(meeting.code);
+        return this.findByCode(meeting.code, tx);
       } catch (error) {
-        if (!isUniqueViolation(error, 'code') || attempt >= CODE_GENERATION_ATTEMPTS) {
+        if (tx || !isUniqueViolation(error, 'code') || attempt >= CODE_GENERATION_ATTEMPTS) {
           throw error;
         }
       }
@@ -346,26 +354,28 @@ export class GoodplaceMeetingsService {
   }
 
   /** 미팅 항목을 고친다. 고객과 상태는 바꾸지 않는다. */
-  async update(rawCode: string, input: UpdateMeetingDto): Promise<MeetingDetail> {
-    const meeting = await this.requireMeeting(rawCode);
+  async update(rawCode: string, input: UpdateMeetingDto, tx?: Transaction): Promise<MeetingDetail> {
+    const db = tx ?? this.prisma;
+    const meeting = await this.requireMeeting(rawCode, db);
 
-    await this.prisma.goodplaceMeeting.update({
+    await db.goodplaceMeeting.update({
       data: toFieldData(input),
       where: { id: meeting.id },
     });
 
-    return this.findByCode(meeting.code);
+    return this.findByCode(meeting.code, tx);
   }
 
-  async addRecord(rawCode: string, input: LogRecordDto): Promise<MeetingDetail> {
-    const meeting = await this.requireMeeting(rawCode);
+  async addRecord(rawCode: string, input: LogRecordDto, tx?: Transaction): Promise<MeetingDetail> {
+    const db = tx ?? this.prisma;
+    const meeting = await this.requireMeeting(rawCode, db);
     const listingId = input.listingId ?? null;
 
     if (listingId) {
-      await this.requireMeetingListing(meeting.id, listingId);
+      await this.requireMeetingListing(meeting.id, listingId, db);
     }
 
-    await this.prisma.goodplaceMeetingRecord.create({
+    await db.goodplaceMeetingRecord.create({
       data: {
         content: input.content,
         kind: 'note',
@@ -375,7 +385,7 @@ export class GoodplaceMeetingsService {
       },
     });
 
-    return this.findByCode(meeting.code);
+    return this.findByCode(meeting.code, tx);
   }
 
   /**
@@ -387,9 +397,11 @@ export class GoodplaceMeetingsService {
     rawCode: string,
     recordId: string,
     input: LogRecordDto,
+    tx?: Transaction,
   ): Promise<MeetingDetail> {
-    const meeting = await this.requireMeeting(rawCode);
-    const record = await this.prisma.goodplaceMeetingRecord.findFirst({
+    const db = tx ?? this.prisma;
+    const meeting = await this.requireMeeting(rawCode, db);
+    const record = await db.goodplaceMeetingRecord.findFirst({
       select: { listingId: true },
       where: { id: recordId, meetingId: meeting.id },
     });
@@ -399,10 +411,10 @@ export class GoodplaceMeetingsService {
     }
 
     if (input.listingId && input.listingId !== record.listingId) {
-      await this.requireMeetingListing(meeting.id, input.listingId);
+      await this.requireMeetingListing(meeting.id, input.listingId, db);
     }
 
-    await this.prisma.goodplaceMeetingRecord.update({
+    await db.goodplaceMeetingRecord.update({
       data: {
         content: input.content,
         recordedOn: toDateOnly(input.recordedOn),
@@ -411,14 +423,18 @@ export class GoodplaceMeetingsService {
       where: { id: recordId },
     });
 
-    return this.findByCode(meeting.code);
+    return this.findByCode(meeting.code, tx);
   }
 
   /** 미팅 매물을 더한다. 계약완료된 매물은 더할 수 없다. 더한 매물은 상태를 다시 맞춘다(미팅중). */
-  async addListing(rawCode: string, listingId: string): Promise<MeetingDetail> {
-    const meeting = await this.requireMeeting(rawCode);
+  async addListing(
+    rawCode: string,
+    listingId: string,
+    outerTx?: Transaction,
+  ): Promise<MeetingDetail> {
+    const meeting = await this.requireMeeting(rawCode, outerTx ?? this.prisma);
 
-    await this.prisma.$transaction(async (tx) => {
+    await runInTransaction(this.prisma, outerTx, async (tx) => {
       await lockRow(tx, 'meetings', meeting.id);
       const listing = await tx.goodplaceListing.findUnique({
         select: { id: true },
@@ -452,17 +468,21 @@ export class GoodplaceMeetingsService {
       }
     });
 
-    return this.findByCode(meeting.code);
+    return this.findByCode(meeting.code, outerTx);
   }
 
   /**
    * 잘못 더한 미팅 매물을 뺀다. 연결만 끊고 매물은 그대로 둔다. 계약이 걸린 매물은 뺄 수 없다.
    * 이 매물을 관련 매물로 남긴 기록은 이력이므로 연결을 그대로 둔다.
    */
-  async removeListing(rawCode: string, listingId: string): Promise<MeetingDetail> {
-    const meeting = await this.requireMeeting(rawCode);
+  async removeListing(
+    rawCode: string,
+    listingId: string,
+    outerTx?: Transaction,
+  ): Promise<MeetingDetail> {
+    const meeting = await this.requireMeeting(rawCode, outerTx ?? this.prisma);
 
-    await this.prisma.$transaction(async (tx) => {
+    await runInTransaction(this.prisma, outerTx, async (tx) => {
       await lockRow(tx, 'meetings', meeting.id);
       const contractCount = await tx.goodplaceContract.count({
         where: { listingId, meetingId: meeting.id },
@@ -484,27 +504,28 @@ export class GoodplaceMeetingsService {
       await syncListingStatus(tx, listingId);
     });
 
-    return this.findByCode(meeting.code);
+    return this.findByCode(meeting.code, outerTx);
   }
 
   /** 미팅 중단: 미팅중·계약취소 상태에서만. 사유를 로그에 남기고 중단 시각을 채운다. */
-  stop(rawCode: string, reason: string): Promise<MeetingDetail> {
-    return this.changeStopped(rawCode, 'stop', reason);
+  stop(rawCode: string, reason: string, tx?: Transaction): Promise<MeetingDetail> {
+    return this.changeStopped(rawCode, 'stop', reason, tx);
   }
 
   /** 미팅 재개: 진행중단 상태에서만. 사유를 로그에 남기고 중단 시각을 비운 뒤 상태를 다시 맞춘다. */
-  resume(rawCode: string, reason: string): Promise<MeetingDetail> {
-    return this.changeStopped(rawCode, 'resume', reason);
+  resume(rawCode: string, reason: string, tx?: Transaction): Promise<MeetingDetail> {
+    return this.changeStopped(rawCode, 'resume', reason, tx);
   }
 
   private async changeStopped(
     rawCode: string,
     action: 'stop' | 'resume',
     reason: string,
+    outerTx?: Transaction,
   ): Promise<MeetingDetail> {
-    const meeting = await this.requireMeeting(rawCode);
+    const meeting = await this.requireMeeting(rawCode, outerTx ?? this.prisma);
 
-    await this.prisma.$transaction(async (tx) => {
+    await runInTransaction(this.prisma, outerTx, async (tx) => {
       await lockRow(tx, 'meetings', meeting.id);
       // 잠근 뒤 다시 읽어 그사이 바뀐 상태를 반영한다.
       const locked = await tx.goodplaceMeeting.findUniqueOrThrow({
@@ -536,12 +557,16 @@ export class GoodplaceMeetingsService {
       await syncMeetingAndListings(tx, meeting.id);
     });
 
-    return this.findByCode(meeting.code);
+    return this.findByCode(meeting.code, outerTx);
   }
 
   /** 관련 매물은 그 미팅의 미팅 매물이어야 한다. */
-  private async requireMeetingListing(meetingId: string, listingId: string): Promise<void> {
-    const link = await this.prisma.goodplaceMeetingListing.findUnique({
+  private async requireMeetingListing(
+    meetingId: string,
+    listingId: string,
+    db: DbClient,
+  ): Promise<void> {
+    const link = await db.goodplaceMeetingListing.findUnique({
       select: { listingId: true },
       // biome-ignore lint/style/useNamingConvention: Prisma compound key name.
       where: { meetingId_listingId: { listingId, meetingId } },
@@ -552,10 +577,13 @@ export class GoodplaceMeetingsService {
     }
   }
 
-  private async requireMeeting(rawCode: string): Promise<{ id: string; code: string }> {
+  private async requireMeeting(
+    rawCode: string,
+    db: DbClient,
+  ): Promise<{ id: string; code: string }> {
     const code = normalizeRandomCode(rawCode);
     const meeting = code
-      ? await this.prisma.goodplaceMeeting.findUnique({
+      ? await db.goodplaceMeeting.findUnique({
           select: { code: true, id: true },
           where: { code },
         })

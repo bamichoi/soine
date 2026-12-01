@@ -3,6 +3,10 @@ import { ChoidolsangConceptsService } from '../../choidolsang/concepts/concepts.
 import { ChoidolsangInquiriesService } from '../../choidolsang/inquiries/inquiries.service';
 import { ChoidolsangReservationsService } from '../../choidolsang/reservations/reservations.service';
 import { Prisma } from '../../generated/prisma/client';
+import { GoodplaceContractsService } from '../../goodplace/contracts/contracts.service';
+import { GoodplaceCustomersService } from '../../goodplace/customers/customers.service';
+import { GoodplaceListingsService } from '../../goodplace/listings/listings.service';
+import { GoodplaceMeetingsService } from '../../goodplace/meetings/meetings.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { DANDELION_ERRORS, DandelionError, toDandelionError } from './dandelion-errors';
 
@@ -143,6 +147,220 @@ describe('toDandelionError: service exceptions (ADR-0020 1-6)', () => {
     expect(toDandelionError(new NotFoundException('Something else')).details).toEqual({
       resource: 'unknown',
     });
+  });
+});
+
+describe('toDandelionError: goodplace service exceptions (ADR-0022 4-2)', () => {
+  const MEETING = { code: 'M7K3FQ9A', id: 'meeting-1' };
+  const MEETING_FIELDS = {
+    desiredBusiness: '카페',
+    desiredFloor: '1층',
+    desiredPyeongMax: 10,
+    desiredPyeongMin: 20,
+    desiredRent: 200,
+    inflowSource: 'naver_land' as const,
+    interestArea: '합정',
+    maxDeposit: 3000,
+    maxPremium: 5000,
+    meetAt: '2026-12-01T10:00:00+09:00',
+    title: '합정 카페',
+  };
+  const CONTRACT_FIELDS = {
+    balance: 2700,
+    balanceDueOn: '2026-12-20',
+    commission: 300,
+    contractedOn: '2026-12-01',
+    deposit: 3000,
+    downPayment: 300,
+    isMyClient: true,
+    isMyListing: true,
+    landlordSameAsClient: true,
+    leaseEndOn: '2028-12-01',
+    leaseStartOn: '2026-12-20',
+    premium: 5000,
+    rent: 200,
+  };
+  const noPrisma = {} as PrismaService;
+
+  it('maps missing customer, listing, meeting, record and contract to their resources', async () => {
+    const tx = {
+      $executeRawUnsafe: jest.fn(() => Promise.resolve(1)),
+      goodplaceContract: { findUnique: jest.fn(() => Promise.resolve(null)) },
+      goodplaceCustomer: { updateMany: jest.fn(() => Promise.resolve({ count: 0 })) },
+      goodplaceListing: { updateMany: jest.fn(() => Promise.resolve({ count: 0 })) },
+      goodplaceMeeting: { findUnique: jest.fn(() => Promise.resolve(null)) },
+    } as never;
+    const withMeeting = {
+      goodplaceMeeting: { findUnique: jest.fn(() => Promise.resolve(MEETING)) },
+      goodplaceMeetingRecord: { findFirst: jest.fn(() => Promise.resolve(null)) },
+    } as never;
+    const customer = new GoodplaceCustomersService(noPrisma);
+    const listing = new GoodplaceListingsService(noPrisma);
+    const meetings = new GoodplaceMeetingsService(noPrisma);
+    const contracts = new GoodplaceContractsService(noPrisma);
+    const record = { content: 'x', recordedOn: '2026-12-01' };
+
+    const resources = await Promise.all(
+      [
+        () => customer.update('C7K3FQ9A', { name: 'x', phone: '01012345678' }, tx),
+        () =>
+          listing.update(
+            'P7K3FQ9A',
+            {
+              address: 'x',
+              areaM2: 1,
+              clientName: 'x',
+              clientPhone: '01012345678',
+              deposit: 0,
+              floor: '1층',
+              name: 'x',
+              premium: 0,
+              rent: 0,
+            },
+            tx,
+          ),
+        () => meetings.stop('M7K3FQ9A', '사유', tx),
+        () => meetings.updateRecord('M7K3FQ9A', 'record-1', record, withMeeting),
+        () => contracts.complete('contract-1', tx),
+      ].map(async (run) => toDandelionError(await thrownBy(run)).details),
+    );
+
+    expect(resources).toEqual([
+      { resource: 'customer' },
+      { resource: 'listing' },
+      { resource: 'meeting' },
+      { resource: 'record' },
+      { resource: 'contract' },
+    ]);
+  });
+
+  it('maps "not in this meeting" to 404 when removing and to 422 for a record listing', async () => {
+    const tx = {
+      $executeRawUnsafe: jest.fn(() => Promise.resolve(1)),
+      goodplaceContract: { count: jest.fn(() => Promise.resolve(0)) },
+      goodplaceMeeting: { findUnique: jest.fn(() => Promise.resolve(MEETING)) },
+      goodplaceMeetingListing: {
+        deleteMany: jest.fn(() => Promise.resolve({ count: 0 })),
+        findUnique: jest.fn(() => Promise.resolve(null)),
+      },
+    } as never;
+    const meetings = new GoodplaceMeetingsService(noPrisma);
+
+    const removed = toDandelionError(
+      await thrownBy(() => meetings.removeListing('M7K3FQ9A', 'listing-1', tx)),
+    );
+    const recorded = toDandelionError(
+      await thrownBy(() =>
+        meetings.addRecord(
+          'M7K3FQ9A',
+          { content: 'x', listingId: 'listing-1', recordedOn: '2026-12-01' },
+          tx,
+        ),
+      ),
+    );
+
+    expect([removed.status, removed.details]).toEqual([404, { resource: 'meetingListing' }]);
+    expect([recorded.status, recorded.details]).toEqual([422, { rule: 'listing_not_in_meeting' }]);
+  });
+
+  it('maps the goodplace business rules to rule names', async () => {
+    const tx = {
+      $executeRawUnsafe: jest.fn(() => Promise.resolve(1)),
+      goodplaceContract: {
+        findUnique: jest.fn(() => Promise.resolve({ meetingId: 'meeting-1' })),
+        findUniqueOrThrow: jest.fn(() =>
+          Promise.resolve({
+            listing: { clientName: 'x', clientPhone: '01012345678' },
+            status: 'contracting',
+          }),
+        ),
+      },
+      goodplaceMeeting: { findUnique: jest.fn(() => Promise.resolve(MEETING)) },
+    } as never;
+    const meetings = new GoodplaceMeetingsService(noPrisma);
+    const contracts = new GoodplaceContractsService(noPrisma);
+
+    const rules = await Promise.all(
+      [
+        () => meetings.update('M7K3FQ9A', MEETING_FIELDS, tx),
+        () => contracts.update('contract-1', { ...CONTRACT_FIELDS, leaseEndOn: '2026-01-01' }, tx),
+        () =>
+          contracts.update('contract-1', { ...CONTRACT_FIELDS, balanceDueOn: '2026-11-01' }, tx),
+      ].map(async (run) => toDandelionError(await thrownBy(run)).details),
+    );
+
+    expect(rules).toEqual([
+      { rule: 'pyeong_range_invalid' },
+      { rule: 'lease_end_before_start' },
+      { rule: 'balance_due_before_contract' },
+    ]);
+  });
+
+  it('maps a duplicate phone and an active contract to ALREADY_EXISTS', async () => {
+    const phoneTx = {
+      goodplaceCustomer: {
+        create: jest.fn(() =>
+          Promise.reject(
+            new Prisma.PrismaClientKnownRequestError('dup', {
+              clientVersion: '7',
+              code: 'P2002',
+              meta: { target: ['phone'] },
+            }),
+          ),
+        ),
+      },
+    } as never;
+    const contractTx = {
+      $executeRawUnsafe: jest.fn(() => Promise.resolve(1)),
+      goodplaceContract: { count: jest.fn(() => Promise.resolve(1)) },
+      goodplaceMeeting: {
+        findUnique: jest.fn(() => Promise.resolve({ id: 'meeting-1' })),
+        findUniqueOrThrow: jest.fn(() => Promise.resolve({ status: 'meeting' })),
+      },
+    } as never;
+
+    const phone = toDandelionError(
+      await thrownBy(() =>
+        new GoodplaceCustomersService(noPrisma).create(
+          { name: 'x', phone: '01012345678' },
+          phoneTx,
+        ),
+      ),
+    );
+    const contract = toDandelionError(
+      await thrownBy(() =>
+        new GoodplaceContractsService(noPrisma).create(
+          { ...CONTRACT_FIELDS, listingId: 'listing-1', meetingCode: 'M7K3FQ9A' },
+          contractTx,
+        ),
+      ),
+    );
+
+    expect(phone.code).toBe('ALREADY_EXISTS');
+    expect(contract.code).toBe('ALREADY_EXISTS');
+  });
+
+  it('maps other goodplace conflicts (contracted listing, contract in the meeting) to STATE_CHANGED', async () => {
+    const tx = {
+      $executeRawUnsafe: jest.fn(() => Promise.resolve(1)),
+      goodplaceContract: { count: jest.fn(() => Promise.resolve(1)) },
+      goodplaceListing: {
+        findUnique: jest.fn(() => Promise.resolve({ id: 'listing-1' })),
+        findUniqueOrThrow: jest.fn(() => Promise.resolve({ status: 'contracted' })),
+      },
+      goodplaceMeeting: { findUnique: jest.fn(() => Promise.resolve(MEETING)) },
+    } as never;
+    const meetings = new GoodplaceMeetingsService(noPrisma);
+
+    const added = toDandelionError(
+      await thrownBy(() => meetings.addListing('M7K3FQ9A', 'listing-1', tx)),
+    );
+    const removed = toDandelionError(
+      await thrownBy(() => meetings.removeListing('M7K3FQ9A', 'listing-1', tx)),
+    );
+
+    expect(added.code).toBe('STATE_CHANGED');
+    expect(removed.code).toBe('STATE_CHANGED');
   });
 });
 

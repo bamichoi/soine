@@ -148,7 +148,7 @@ describe('GET /integrations/dandelion/v1/<service>/openapi.json', () => {
     });
   });
 
-  it('returns only ping for a goodplace key on the goodplace path', async () => {
+  it('returns G1~G16 and ping for a goodplace key on the goodplace path', async () => {
     const response = await request(app.getHttpServer())
       .get(GOODPLACE_PATH)
       .set(signedGet({ ...GOODPLACE_KEY, path: GOODPLACE_PATH }))
@@ -156,8 +156,32 @@ describe('GET /integrations/dandelion/v1/<service>/openapi.json', () => {
     const document = response.body as Document;
 
     expect(response.headers['cache-control']).toBe('no-store');
-    expect(Object.keys(document.paths)).toEqual(['/ping']);
-    expect(operationIds(document)).toEqual(['ping']);
+    expect(
+      Object.keys(document.paths).every(
+        (path) => path === '/ping' || path.startsWith('/goodplace/'),
+      ),
+    ).toBe(true);
+    expect(operationIds(document)).toEqual(
+      [
+        'ping',
+        'createCustomer',
+        'updateCustomer',
+        'createListing',
+        'updateListing',
+        'createMeeting',
+        'updateMeeting',
+        'addMeetingRecord',
+        'updateMeetingRecord',
+        'addMeetingListing',
+        'removeMeetingListing',
+        'stopMeeting',
+        'resumeMeeting',
+        'createContract',
+        'updateContract',
+        'changeContractStatus',
+      ].sort(),
+    );
+    expect(response.text).not.toMatch(/"\$ref":\s*"(?!#\/components\/)/);
     expect(prisma.dandelionAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: 'openapi.get',
