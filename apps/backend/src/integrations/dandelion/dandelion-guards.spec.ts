@@ -53,8 +53,9 @@ const dandelionControllers = [...new Set(collectControllers(AppModule))].filter(
 );
 
 describe('dandelion controller guards', () => {
-  it('finds the ping and choidolsang controllers', () => {
+  it('finds the ping, openapi and choidolsang controllers', () => {
     expect(dandelionControllers.map(pathOf).sort()).toEqual([
+      DANDELION_V1_ROUTE,
       DANDELION_V1_ROUTE,
       `${DANDELION_V1_ROUTE}/concepts`,
       `${DANDELION_V1_ROUTE}/inquiries`,

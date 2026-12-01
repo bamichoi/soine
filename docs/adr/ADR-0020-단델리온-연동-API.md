@@ -166,6 +166,22 @@ ADR-0003·ADR-0014(서비스 분리, 관리자 세션)와 ADR-0017(운영 배포
 | # | 메서드·경로 | 서비스 | 하는 일 | 1차 |
 | --- | --- | --- | --- | --- |
 | P1 | `POST /ping` | 둘 다 | 아무것도 바꾸지 않는다. 서명·멱등 키 헤더를 검사하고 `{ data: { keyId, service, serverTime, secretSlot } }`를 돌려준다. 멱등 결과는 저장하지 않는다. | 연다 |
+| - | `GET /openapi.json` | 둘 다 | 연동 명세(OpenAPI 3.1 JSON)를 돌려준다. 아래 2-0-1. | 연다 (Issue #54) |
+
+#### 2-0-1. 명세 문서 `GET /openapi.json` (Issue #54 추가)
+
+단델리온이 웹훅(액션)을 자동 등록하려고 읽는 명세다. 저장소 `packages/api-contract/dandelion.openapi.yaml`을 그대로 JSON으로 바꾼
+문서(OpenAPI 3.1)를 `application/json`, `Cache-Control: no-store`로 돌려준다(1MB 이하, 리다이렉트 없음).
+JSON은 빌드 전에 `apps/backend/scripts/dandelion-openapi.mjs`가 만들어 `apps/backend/src/integrations/dandelion/openapi/dandelion-openapi.generated.json`에
+두고 저장소에 함께 올린다. 백엔드가 이 파일을 import하므로 `nest build`가 `dist`에 넣고, Docker 이미지는 `dist`를 복사한다
+(런타임에 YAML 파서를 쓰지 않는다). YAML과 JSON이 다르면 `pnpm test`(CI 포함)가 실패한다.
+보호는 웹훅과 같은 HMAC 서명(3-1)이다. 단델리온은 GET을 본문·`Content-Type` 없이 보내므로 서명 문자열의 본문 해시는 빈 본문 해시이고,
+요청마다 새 `Idempotency-Key`를 붙인다. 가드는 바꾸지 않았다(GET·빈 본문이 기존 검사 순서대로 통과한다). 읽기라 멱등 결과는 저장하지 않고,
+감사 로그는 ping처럼 `openapi.get`으로 따로 남긴다. 돌려주는 작업은 서명 키의 서비스로 거른다. 작업마다 `x-soine-service`(`any` 또는 서비스)를 달고,
+초이돌상 키는 P1·C1~C12, 굿플레이스 키는 P1만 받는다. 명세 문서 자신은 액션이 아니므로 목록에서 빼고, `x-soine-service`는 응답에서 지운다.
+components는 거르지 않는다(남은 작업의 `$ref`가 깨지지 않게). `$ref`는 같은 문서 안(`#/components/...`)만 쓴다.
+단델리온이 채우는 실행자·실행 정보는 공용 스키마 `Actor.id`·`Actor.name`·`RunContext.run_id`·`RunContext.action_request_id`에
+`x-dandelion-context`(`actor.id`, `actor.name`, `run_id`, `action_request_id`)로 표시한다.
 
 #### 2-1. 초이돌상
 
