@@ -1,4 +1,5 @@
 import { choidolsangConceptsGuide } from '@/content/guide/choidolsang/concepts';
+import { choidolsangDashboardGuide } from '@/content/guide/choidolsang/dashboard';
 import { choidolsangFaqGuide } from '@/content/guide/choidolsang/faq';
 import { choidolsangFlowGuide } from '@/content/guide/choidolsang/flow';
 import { choidolsangGlossaryGuide } from '@/content/guide/choidolsang/glossary';
@@ -14,6 +15,7 @@ import { commonNotificationsGuide } from '@/content/guide/common/notifications';
 import { commonStartGuide } from '@/content/guide/common/start';
 import { goodplaceContractsGuide } from '@/content/guide/goodplace/contracts';
 import { goodplaceCustomersGuide } from '@/content/guide/goodplace/customers';
+import { goodplaceDashboardGuide } from '@/content/guide/goodplace/dashboard';
 import { goodplaceFaqGuide } from '@/content/guide/goodplace/faq';
 import { goodplaceFlowGuide } from '@/content/guide/goodplace/flow';
 import { goodplaceGlossaryGuide } from '@/content/guide/goodplace/glossary';
@@ -38,6 +40,7 @@ const ARTICLE_PARTS: Record<AdminService, Partial<Record<GuideSlug, GuideArticle
   choidolsang: {
     accounts: [commonAccountsGuide],
     concepts: [choidolsangConceptsGuide],
+    dashboard: [choidolsangDashboardGuide],
     faq: [commonFaqGuide, choidolsangFaqGuide],
     flow: [choidolsangFlowGuide],
     glossary: [commonGlossaryGuide, choidolsangGlossaryGuide],
@@ -52,6 +55,7 @@ const ARTICLE_PARTS: Record<AdminService, Partial<Record<GuideSlug, GuideArticle
     accounts: [commonAccountsGuide],
     contracts: [goodplaceContractsGuide],
     customers: [goodplaceCustomersGuide],
+    dashboard: [goodplaceDashboardGuide],
     faq: [commonFaqGuide, goodplaceFaqGuide],
     flow: [goodplaceFlowGuide],
     glossary: [commonGlossaryGuide, goodplaceGlossaryGuide],
@@ -77,7 +81,7 @@ export const GUIDE_TOC: Record<AdminService, GuideTocGroup[]> = {
   choidolsang: [
     { slugs: ['start', 'flow'], title: null },
     {
-      slugs: ['schedule', 'inquiries', 'reservations', 'concepts', 'sales'],
+      slugs: ['dashboard', 'schedule', 'inquiries', 'reservations', 'concepts', 'sales'],
       title: '화면별 설명',
     },
     { slugs: ['notifications', 'accounts', 'glossary', 'faq'], title: '도움' },
@@ -85,7 +89,7 @@ export const GUIDE_TOC: Record<AdminService, GuideTocGroup[]> = {
   goodplace: [
     { slugs: ['start', 'flow'], title: null },
     {
-      slugs: ['schedule', 'listings', 'meetings', 'contracts', 'customers', 'income'],
+      slugs: ['dashboard', 'schedule', 'listings', 'meetings', 'contracts', 'customers', 'income'],
       title: '화면별 설명',
     },
     { slugs: ['notifications', 'accounts', 'glossary', 'faq'], title: '도움' },
@@ -112,6 +116,7 @@ type GuideRoute = {
 
 const GUIDE_ROUTES: Record<AdminService, GuideRoute[]> = {
   choidolsang: [
+    { path: '/choidolsang/dashboard', screen: 'main', slug: 'dashboard' },
     { path: '/choidolsang/schedule', screen: 'main', slug: 'schedule' },
     { path: '/choidolsang/inquiries', screen: 'list', slug: 'inquiries' },
     { path: '/choidolsang/inquiries/new', screen: 'form', slug: 'inquiries' },
@@ -131,6 +136,7 @@ const GUIDE_ROUTES: Record<AdminService, GuideRoute[]> = {
     { path: '/choidolsang/accounts/[id]', screen: 'detail', slug: 'accounts' },
   ],
   goodplace: [
+    { path: '/goodplace/dashboard', screen: 'main', slug: 'dashboard' },
     { path: '/goodplace/schedule', screen: 'main', slug: 'schedule' },
     { path: '/goodplace/listings', screen: 'list', slug: 'listings' },
     { path: '/goodplace/listings/new', screen: 'form', slug: 'listings' },

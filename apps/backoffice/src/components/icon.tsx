@@ -28,6 +28,7 @@ const ICON_NAMES = [
   'help-circle',
   'home',
   'key',
+  'layout-dashboard',
   'logout',
   'megaphone',
   'menu',

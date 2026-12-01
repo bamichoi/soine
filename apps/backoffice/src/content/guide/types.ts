@@ -6,6 +6,7 @@
 export type GuideSlug =
   | 'start'
   | 'flow'
+  | 'dashboard'
   | 'schedule'
   | 'listings'
   | 'meetings'

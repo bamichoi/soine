@@ -135,9 +135,19 @@ export function AdminShell({
             옆의 서비스 전환 버튼은 권한이 두 개 이상일 때만 보인다(모든 화면 폭). */}
         <div className="flex min-w-0 items-center gap-0.5">
           <Link
-            className={`cursor-pointer rounded-lg text-lg font-extrabold tracking-[-0.02em] text-[var(--brand)] transition hover:text-[var(--brand-hover)] md:text-[19px] ${FOCUS_CLASS_NAME}`}
+            className={`flex cursor-pointer items-center gap-2 rounded-lg text-lg font-extrabold tracking-[-0.02em] text-[var(--brand)] transition hover:text-[var(--brand-hover)] md:text-[19px] ${FOCUS_CLASS_NAME}`}
             href={`/${service}`}
           >
+            {/* 서비스 로고(정사각형). 굿플레이스는 아직 없다. */}
+            {service === 'choidolsang' ? (
+              <Image
+                alt=""
+                className="size-8 shrink-0 rounded-lg"
+                height={128}
+                src="/images/choidolsang-logo.png"
+                width={128}
+              />
+            ) : null}
             {ADMIN_SERVICE_LABELS[service]}
           </Link>
           <ServiceSwitchMenu service={service} services={services} />
