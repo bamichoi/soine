@@ -11,6 +11,16 @@ export const DANDELION_SERVICES = ['choidolsang', 'goodplace'] as const;
 export type DandelionServiceName = (typeof DANDELION_SERVICES)[number];
 
 /**
+ * 서비스별 컨트롤러 경로(앞 슬래시 없음). 서비스 작업은 `/v1/<서비스>/...` 아래에 둔다(Issue #57).
+ * 경로의 서비스와 @DandelionService가 같아야 한다(dandelion-guards.spec.ts가 확인한다).
+ * 두 서비스 공용(ping)만 서비스 없이 `/v1/...`에 둔다.
+ */
+export const DANDELION_SERVICE_ROUTES = {
+  choidolsang: `${DANDELION_V1_ROUTE}/choidolsang`,
+  goodplace: `${DANDELION_V1_ROUTE}/goodplace`,
+} as const satisfies Record<DandelionServiceName, string>;
+
+/**
  * 키 id 형식과 서비스 매핑(결정 3-2, 사용자 결정). 서비스는 키 id 접두사로 정한다.
  * dnd-choidolsang-* → choidolsang, dnd-goodplace-* → goodplace
  */

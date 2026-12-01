@@ -20,7 +20,8 @@ const CHOIDOLSANG_OLD_SECRET = '2'.repeat(64);
 const GOODPLACE_SECRET = '3'.repeat(64);
 const DISABLED_SECRET = '4'.repeat(64);
 const NOW = 1_796_000_000_000;
-const PATH = '/integrations/dandelion/v1/inquiries/11111111-1111-4111-8111-111111111111/status';
+const PATH =
+  '/integrations/dandelion/v1/choidolsang/inquiries/11111111-1111-4111-8111-111111111111/status';
 const BODY = '{"status":"pending","expectedStatus":"rejected"}';
 
 // 테스트 전용 컨트롤러: 1차에는 굿플레이스 엔드포인트가 없으므로 service_not_allowed를 여기서 확인한다(1-3).

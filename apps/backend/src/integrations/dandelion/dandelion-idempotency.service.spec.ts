@@ -20,7 +20,7 @@ function createContext(): AuthenticatedDandelionContext {
     },
     clientIp: '10.0.0.1',
     method: 'POST',
-    path: '/integrations/dandelion/v1/inquiries/11111111-1111-4111-8111-111111111111/status',
+    path: '/integrations/dandelion/v1/choidolsang/inquiries/11111111-1111-4111-8111-111111111111/status',
     requestId: '22222222-2222-4222-8222-222222222222',
     startedAt: Date.now(),
     targetId: '11111111-1111-4111-8111-111111111111',

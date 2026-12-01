@@ -3,7 +3,11 @@ import { GUARDS_METADATA, MODULE_METADATA, PATH_METADATA } from '@nestjs/common/
 import { ADMIN_SERVICE_KEY, AdminSessionGuard } from '../../admin-auth/admin-session.guard';
 import { AppModule } from '../../app.module';
 import { DandelionActorGuard } from './dandelion-actor';
-import { DANDELION_SERVICES, DANDELION_V1_ROUTE } from './dandelion-constants';
+import {
+  DANDELION_SERVICE_ROUTES,
+  DANDELION_SERVICES,
+  DANDELION_V1_ROUTE,
+} from './dandelion-constants';
 import { DANDELION_ACTION_KEY, DANDELION_SERVICE_KEY } from './dandelion-request';
 import { DandelionSignatureGuard } from './dandelion-signature.guard';
 
@@ -53,13 +57,14 @@ const dandelionControllers = [...new Set(collectControllers(AppModule))].filter(
 );
 
 describe('dandelion controller guards', () => {
-  it('finds the ping, openapi and choidolsang controllers', () => {
+  it('finds the ping, per-service openapi and choidolsang controllers', () => {
     expect(dandelionControllers.map(pathOf).sort()).toEqual([
       DANDELION_V1_ROUTE,
-      DANDELION_V1_ROUTE,
-      `${DANDELION_V1_ROUTE}/concepts`,
-      `${DANDELION_V1_ROUTE}/inquiries`,
-      `${DANDELION_V1_ROUTE}/reservations`,
+      `${DANDELION_V1_ROUTE}/choidolsang`,
+      `${DANDELION_V1_ROUTE}/choidolsang/concepts`,
+      `${DANDELION_V1_ROUTE}/choidolsang/inquiries`,
+      `${DANDELION_V1_ROUTE}/choidolsang/reservations`,
+      `${DANDELION_V1_ROUTE}/goodplace`,
     ]);
   });
 
@@ -78,7 +83,10 @@ describe('dandelion controller guards', () => {
     if (ANY_SERVICE_PATHS.has(String(path))) {
       expect(service).toBe('any');
     } else {
+      // 경로의 서비스와 받는 키의 서비스가 같아야 한다(Issue #57). 다른 키는 403 service_not_allowed.
       expect(DANDELION_SERVICES).toContain(service);
+      const route = DANDELION_SERVICE_ROUTES[service as keyof typeof DANDELION_SERVICE_ROUTES];
+      expect(path === route || String(path).startsWith(`${route}/`)).toBe(true);
     }
 
     for (const handler of handlersOf(controller as Type)) {
@@ -93,8 +101,14 @@ describe('dandelion controller guards', () => {
   });
 
   it('opens only choidolsang business endpoints in phase 1', () => {
+    // 굿플레이스는 명세 문서(openapi.get)만 있다.
     const services = dandelionControllers
       .filter((controller) => !ANY_SERVICE_PATHS.has(pathOf(controller)))
+      .filter((controller) =>
+        handlersOf(controller).some(
+          (handler) => Reflect.getMetadata(DANDELION_ACTION_KEY, handler)?.action !== 'openapi.get',
+        ),
+      )
       .map((controller) => Reflect.getMetadata(DANDELION_SERVICE_KEY, controller));
 
     expect(new Set(services)).toEqual(new Set(['choidolsang']));

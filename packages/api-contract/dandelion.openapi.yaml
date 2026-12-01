@@ -4,7 +4,13 @@ info:
   version: 1.0.0
   description: |
     단델리온이 soine 초이돌상 데이터를 바꿀 때 쓰는 전용 API (ADR-0020). 업무 데이터를 읽는 API는 없다(CDC로 읽는다).
-    1차는 초이돌상(P1, C1~C12)만 연다. 굿플레이스 키는 `POST /ping`과 `GET /openapi.json`만 통과하고 나머지는 403이다.
+    1차는 초이돌상(P1, C1~C12)만 연다.
+
+    ## 경로
+    기본 URL은 `https://<api>/integrations/dandelion/v1`이고, 요청 경로는 기본 URL + 아래 `paths` 키다.
+    `paths` 키는 기본 URL 뒤 전체 경로다. 서비스 작업은 서비스 이름으로 시작한다(`/choidolsang/inquiries`).
+    두 서비스 공용은 `POST /ping` 하나다. 서명 키의 서비스와 경로의 서비스가 다르면 403 `service_not_allowed`다
+    (예: 굿플레이스 키로 `/choidolsang/...`). 굿플레이스 키는 `POST /ping`과 `GET /goodplace/openapi.json`만 통과한다.
 
     ## 인증 (HMAC 서명)
     모든 요청에 아래 헤더가 필요하다.
@@ -28,21 +34,22 @@ info:
 
     맞춰 보기용 예시(테스트 전용 값):
     - 비밀 `test-secret-0123456789abcdef0123456789abcdef`, Timestamp `1796000000`, 메서드 `POST`
-    - 경로 `/integrations/dandelion/v1/inquiries/11111111-1111-4111-8111-111111111111/status`
+    - 경로 `/integrations/dandelion/v1/choidolsang/inquiries/11111111-1111-4111-8111-111111111111/status`
     - Idempotency-Key `9f1c2d3e-4b5a-4c6d-8e7f-001122334455`
     - 본문 `{"status":"rejected","expectedStatus":"pending","reason":"일정이 맞지 않습니다."}`
     - 본문 SHA-256 `6c4c35ffb523eba8c85189600e9511e11c316493c72c3f273953af1e72da218a`
-    - 서명 헤더 `v1=9698aa807677e3101cd2adf8dd9f0a1684d9f406cb40dedb25ef49504c1841a3`
+    - 서명 헤더 `v1=b0d6fb64c88029f356ba9240196a93bca0ddfe8528cb973bcc111996b4aa8a19`
 
     쿼리 문자열은 쓰지 않는다(붙이면 400). 끝 `/`, `//`, `/./`는 404다. 리다이렉트는 없다.
 
-    ## 명세 문서 (`GET /openapi.json`)
+    ## 명세 문서 (`GET /{service}/openapi.json`)
     단델리온이 웹훅(액션)을 자동 등록할 때 이 명세를 읽는다. 저장소의 이 YAML을 그대로 JSON으로 바꾼 문서(OpenAPI 3.1)를
     `application/json`, `Cache-Control: no-store`로 돌려준다(1MB 이하, 리다이렉트 없음). 웹훅과 같은 HMAC 서명으로 보호한다.
     GET이라 본문·`Content-Type`이 없고, 서명 문자열의 본문 해시는 빈 본문 해시다. `Idempotency-Key`는 요청마다 새 값을 붙인다
     (읽기라 멱등 결과는 저장하지 않는다). 감사 로그에는 `openapi.get`으로 남는다.
-    돌려주는 작업은 서명 키의 서비스로 거른다. 초이돌상 키는 P1·C1~C12, 굿플레이스 키는 P1만 받는다.
-    명세 문서 자신(`GET /openapi.json`)은 액션이 아니므로 돌려주는 목록에서 뺀다. `x-soine-service`는 거를 때만 쓰고 응답에서 지운다.
+    서비스마다 문서가 따로 있다. `GET /choidolsang/openapi.json`은 `/choidolsang/` 아래 작업(C1~C12)과 P1,
+    `GET /goodplace/openapi.json`은 P1만 담는다. 경로의 서비스와 서명 키의 서비스가 다르면 403 `service_not_allowed`다.
+    명세 문서 자신(`GET /{service}/openapi.json`)은 액션이 아니므로 돌려주는 목록에서 뺀다.
     문서 안 `$ref`는 모두 같은 문서 안(`#/components/...`)만 가리킨다.
 
     ## 멱등
@@ -52,7 +59,7 @@ info:
     - 같은 키·다른 요청이면 422 `IDEMPOTENCY_MISMATCH`, 같은 키가 처리 중이면 409 `IDEMPOTENCY_IN_PROGRESS`(`Retry-After: 1`).
     - 업무 규칙 실패(404, 409 `STATE_CHANGED`·`ALREADY_EXISTS`, 422 `INVALID_TRANSITION`·`BUSINESS_RULE_VIOLATION`)도 저장한다.
       400·401·403·429·5xx와 `IDEMPOTENCY_*`는 저장하지 않으므로 고쳐서 같은 키로 다시 보낼 수 있다.
-    - `POST /ping`, `GET /openapi.json`은 저장하지 않는다.
+    - `POST /ping`, `GET /{service}/openapi.json`은 저장하지 않는다.
 
     ## 실행자(actor)·실행 정보(context) (ADR-0021 결정 7)
     데이터를 바꾸는 요청(C1~C12) 본문 맨 위에 `actor: { id, name? }`와 선택 `context: { run_id?, action_request_id? }`를 둔다.
@@ -84,15 +91,20 @@ security:
     dandelionTimestamp: []
     dandelionSignature: []
 paths:
-  /openapi.json:
+  /{service}/openapi.json:
     get:
       operationId: getOpenApiDocument
       summary: 연동 API 명세 받기
       description: |
-        이 문서(OpenAPI 3.1)를 JSON으로 돌려준다. 서명 키의 서비스로 작업을 거르고, 이 작업 자신은 목록에서 뺀다.
+        이 문서(OpenAPI 3.1)를 JSON으로 돌려준다. 경로의 서비스 작업과 공용 ping만 담고, 이 작업 자신은 목록에서 뺀다.
+        경로의 서비스와 서명 키의 서비스가 같아야 한다(다르면 403 `service_not_allowed`).
         본문 없이 서명한다(본문 해시는 빈 본문 해시). 멱등 결과는 저장하지 않는다.
-      x-soine-service: any
       parameters:
+        - name: service
+          in: path
+          required: true
+          description: 서명 키의 서비스
+          schema: { type: string, enum: [choidolsang, goodplace] }
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '200':
@@ -123,7 +135,6 @@ paths:
       description: |
         P1. 아무것도 바꾸지 않는다. 서명·멱등 키 헤더만 검사하고 키 id·서비스·서버 시각·비밀 슬롯을 돌려준다.
         두 서비스 키 모두 쓸 수 있다. 멱등 결과는 저장하지 않는다.
-      x-soine-service: any
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -163,14 +174,13 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /inquiries:
+  /choidolsang/inquiries:
     post:
       operationId: createInquiry
       summary: 문의 추가
       description: |
         C1. 초이돌상 문의를 하나 추가한다. 상태는 늘 pending(대기)이고, 문의 날짜·내용으로 첫 기록이 함께 생긴다.
         희망 예약 일시·장소·희망 컨셉은 선택이다.
-      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -212,7 +222,7 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /inquiries/{inquiryId}:
+  /choidolsang/inquiries/{inquiryId}:
     put:
       operationId: updateInquiry
       summary: 문의 수정
@@ -220,7 +230,6 @@ paths:
         C2. 문의의 선택 항목(희망 예약 일시·장소·희망 컨셉)을 전체 교체한다.
         세 키를 모두 보내야 한다(값은 null 가능, 빠진 키는 400). 받은 updatedAt을 expectedUpdatedAt으로 보낸다.
         rejectionReason은 거절된 문의일 때만 반영된다.
-      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/InquiryId'
@@ -263,7 +272,7 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /inquiries/{inquiryId}/status:
+  /choidolsang/inquiries/{inquiryId}/status:
     post:
       operationId: changeInquiryStatus
       summary: 문의 거절·재개
@@ -271,7 +280,6 @@ paths:
         C3. 문의를 거절(pending → rejected)하거나 재개(rejected → pending)한다.
         confirmed는 예약 만들기(C6), cancelled는 예약 취소(C9)로만 바뀐다.
         reason은 거절일 때 필수이고, 재개에 보내면 400이다.
-      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/InquiryId'
@@ -317,13 +325,12 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /inquiries/{inquiryId}/records:
+  /choidolsang/inquiries/{inquiryId}/records:
     post:
       operationId: addInquiryRecord
       summary: 문의 기록 추가
       description: |
         C4. 문의 내용 기록을 하나 추가한다. 문의 날짜는 가장 이른 기록 날짜로 맞춰진다.
-      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/InquiryId'
@@ -343,14 +350,13 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /inquiries/{inquiryId}/records/{recordId}:
+  /choidolsang/inquiries/{inquiryId}/records/{recordId}:
     put:
       operationId: updateInquiryRecord
       summary: 문의 기록 수정
       description: |
         C5. 문의 기록의 날짜·내용을 전체 교체한다(잠금 없음).
         다른 문의의 기록 id면 404(`details.resource = inquiryRecord`).
-      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/InquiryId'
@@ -371,7 +377,7 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /reservations:
+  /choidolsang/reservations:
     post:
       operationId: createReservation
       summary: 예약 만들기
@@ -379,7 +385,6 @@ paths:
         C6. 문의에서 예약을 만든다. 되돌릴 수 없다(문의가 confirmed가 되고, 되돌리려면 예약 취소뿐).
         문의에 이미 예약이 있으면 409 `ALREADY_EXISTS`. 숨김 삭제된 컨셉이면 422 `concept_not_selectable`,
         예약금 > 결제 금액이면 422 `deposit_exceeds_total`.
-      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -410,14 +415,13 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /reservations/{reservationId}:
+  /choidolsang/reservations/{reservationId}:
     put:
       operationId: updateReservation
       summary: 예약 수정
       description: |
         C7. 예약 항목을 전체 교체한다. 예약중(reserved)일 때만 되고, 아니면 422 `INVALID_TRANSITION`.
         받은 updatedAt을 expectedUpdatedAt으로 보낸다.
-      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ReservationId'
@@ -447,7 +451,7 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /reservations/{reservationId}/status:
+  /choidolsang/reservations/{reservationId}/status:
     post:
       operationId: changeReservationStatus
       summary: 예약 업무 완료·취소환불
@@ -457,7 +461,6 @@ paths:
         - C9 `cancelled`: `refundAmount` 필수(0 ~ 예약금, 범위 밖이면 422 `refund_out_of_range`).
           서버가 규칙값으로 바꾸지 않는다. 취소 수익 = 예약금 - 환불액. 문의는 cancelled가 된다.
         - `reason`은 받지 않는다(보내면 400). 서비스에 저장할 곳이 없다.
-      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ReservationId'
@@ -518,12 +521,11 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /concepts:
+  /choidolsang/concepts:
     post:
       operationId: createConcept
       summary: 돌상 컨셉 추가
       description: C10. 돌상 컨셉을 하나 추가한다.
-      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -542,13 +544,12 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /concepts/{conceptId}:
+  /choidolsang/concepts/{conceptId}:
     put:
       operationId: updateConcept
       summary: 돌상 컨셉 수정
       description: |
         C11. 돌상 컨셉을 전체 교체한다. 숨김 삭제된 컨셉은 404. 받은 updatedAt을 expectedUpdatedAt으로 보낸다.
-      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ConceptId'
@@ -573,7 +574,6 @@ paths:
       description: |
         C12. 돌상 컨셉을 숨김 삭제한다. 되돌릴 수 없다(행은 남고 되살리기 API는 없다).
         DELETE에 JSON 본문을 싣는다. 본문이 없으면 400. CDC에는 deletedAt UPDATE로 온다.
-      x-soine-service: choidolsang
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ConceptId'

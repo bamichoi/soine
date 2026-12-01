@@ -45,7 +45,7 @@ function buildRequest(body: unknown, service: 'choidolsang' | 'goodplace' = 'cho
       },
       clientIp: '10.0.0.1',
       method: 'POST',
-      path: '/integrations/dandelion/v1/inquiries/x/status',
+      path: '/integrations/dandelion/v1/choidolsang/inquiries/x/status',
       requestId: '11111111-1111-4111-8111-111111111111',
       startedAt: Date.now(),
     },
