@@ -16,7 +16,7 @@ function parseCode(rawCode: string): string | null {
 export async function generateMetadata({ params }: ReservationEditPageProps): Promise<Metadata> {
   const { code } = await params;
 
-  return { title: `예약 ${parseCode(code) ?? ''} 수정 | 초이돌상` };
+  return { title: `예약 ${parseCode(code) ?? ''} 수정` };
 }
 
 export default async function ChoidolsangReservationEditPage({ params }: ReservationEditPageProps) {

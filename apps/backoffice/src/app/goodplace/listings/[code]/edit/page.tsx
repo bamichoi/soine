@@ -5,7 +5,7 @@ import { PageHead } from '@/components/page-parts';
 import { parseRouteCode } from '@/lib/goodplace-route';
 
 export const metadata: Metadata = {
-  title: '매물 수정 | 굿플레이스',
+  title: '매물 수정',
 };
 
 export default async function GoodplaceListingEditPage({

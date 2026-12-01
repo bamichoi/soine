@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { GoodplaceScheduleCalendar } from '@/components/goodplace-schedule-calendar';
 
 export const metadata: Metadata = {
-  title: '일정 | 굿플레이스',
+  title: '일정',
 };
 
 export default function GoodplaceSchedulePage() {

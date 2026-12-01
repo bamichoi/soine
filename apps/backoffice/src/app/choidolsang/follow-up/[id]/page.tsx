@@ -6,7 +6,7 @@ import { FollowUpDetailView } from '@/components/follow-up-detail';
 import { parseAgentId } from '@/lib/agent-api';
 
 export const metadata: Metadata = {
-  title: '후속 평가 상세 | 초이돌상',
+  title: '후속 평가 상세',
 };
 
 type FollowUpDetailPageProps = {

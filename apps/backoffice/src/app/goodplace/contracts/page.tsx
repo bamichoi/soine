@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { GoodplaceContractTable } from '@/components/goodplace-contract-pages';
 
 export const metadata: Metadata = {
-  title: '계약 | 굿플레이스',
+  title: '계약',
 };
 
 export default function GoodplaceContractsPage() {

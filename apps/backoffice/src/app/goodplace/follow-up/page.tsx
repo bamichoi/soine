@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { FollowUpList } from '@/components/follow-up-list';
 
 export const metadata: Metadata = {
-  title: '후속 평가 | 굿플레이스',
+  title: '후속 평가',
 };
 
 export default function GoodplaceFollowUpPage() {

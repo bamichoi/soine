@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { ChoidolsangInquiryTable } from '@/components/choidolsang-inquiry-table';
 
 export const metadata: Metadata = {
-  title: '문의 | 초이돌상',
+  title: '문의',
 };
 
 export default function ChoidolsangInquiriesPage() {
