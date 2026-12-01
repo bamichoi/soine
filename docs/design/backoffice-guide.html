@@ -154,7 +154,7 @@
   tbody tr:last-child { border-bottom: 0; }
   tbody tr:hover { background: var(--bg-60); }
   tbody tr.needs { background: color-mix(in srgb, var(--warning-soft) 50%, transparent); }
-  tbody tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
+  tbody tr.needs td:first-child { box-shadow: none; }
   td { padding: 14px 20px; white-space: nowrap; }
   td.code { font-size: 13px; color: var(--muted); }
   td.name { font-weight: 600; }
@@ -277,7 +277,7 @@
   .m-main .search { max-width: none; flex-basis: 100%; }
   .m-main .help-btn { width: 36px; height: 36px; }
   .m-card { border-radius: 18px; background: var(--surface); padding: 14px 16px; margin-bottom: 8px; }
-  .m-card.needs { box-shadow: inset 3px 0 0 var(--warning); background: color-mix(in srgb, var(--warning-soft) 60%, var(--surface)); }
+  .m-card.needs { background: color-mix(in srgb, var(--warning-soft) 60%, var(--surface)); }
   .m-card .l1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--faint); }
   .m-card .l2 { margin-top: 4px; font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .m-card .l3 { margin-top: 2px; font-size: 13px; color: var(--muted); }
