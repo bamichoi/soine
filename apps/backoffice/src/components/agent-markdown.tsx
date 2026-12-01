@@ -1,6 +1,10 @@
 import Link from 'next/link';
 import Markdown, { type Components } from 'react-markdown';
-import { AGENT_MARKDOWN_OPTIONS, createSecureMarkdownComponents } from '@/lib/agent-markdown-rules';
+import {
+  AGENT_MARKDOWN_OPTIONS,
+  createSecureMarkdownComponents,
+  stripSourceMarkers,
+} from '@/lib/agent-markdown-rules';
 import { FOCUS_CLASS_NAME } from '@/lib/ui';
 
 // 단델리온 답 마크다운 (docs/design/agent-chat.md 3절 answer, backoffice-guide.md 4절 모양, ADR-0021 6-3 보안).
@@ -60,7 +64,7 @@ export function AgentMarkdown({ markdown }: { markdown: string }) {
   return (
     <div className="agent-prose text-[15px] leading-[26px] break-words [&>*+*]:mt-2.5">
       <Markdown {...AGENT_MARKDOWN_OPTIONS} components={COMPONENTS}>
-        {markdown}
+        {stripSourceMarkers(markdown)}
       </Markdown>
     </div>
   );

@@ -5,11 +5,6 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import type { ApprovalCardLocal } from '@/components/agent-approval-card';
 import { AgentComposer, type ComposerMode } from '@/components/agent-composer';
 import { AgentConnectionBar } from '@/components/agent-connection-bar';
-import {
-  AgentConversationNav,
-  AgentConversationSheet,
-  type ConversationListState,
-} from '@/components/agent-conversation-list';
 import { AgentTurnView } from '@/components/agent-turn';
 import { Icon } from '@/components/icon';
 import { PageHead } from '@/components/page-parts';
@@ -21,7 +16,6 @@ import {
   decideAgentActionRequest,
   getAgentConversation,
   getAgentMe,
-  listAgentConversations,
   newIdempotencyKey,
   parseAgentId,
 } from '@/lib/agent-api';
@@ -55,7 +49,6 @@ import {
 import type {
   AgentActionRequest,
   AgentConversationDetail,
-  AgentConversationSummary,
   AgentDecisionResponse,
   AgentStreamEvent,
 } from '@/lib/agent-types';
@@ -302,18 +295,10 @@ export function AgentChat() {
   const [isSending, setIsSending] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
   const [hasNewContent, setHasNewContent] = useState(false);
-  const [isSheetOpen, setIsSheetOpen] = useState(false);
-  const [list, setList] = useState<ConversationListState>({
-    isLoadingMore: false,
-    items: [],
-    nextCursor: null,
-    status: 'loading',
-  });
 
   const { announce, announceStatus, text: liveText } = useAnnouncer();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
-  const sheetButtonRef = useRef<HTMLButtonElement>(null);
   const atBottomRef = useRef(true);
   /** 새 대화를 만들고 주소를 바꿀 때, 그 주소 변화로 다시 읽지 않게 한다 */
   const skipLoadRef = useRef<string | null>(null);
@@ -362,76 +347,6 @@ export function AgentChat() {
     [goLogin],
   );
 
-  // ─────────────────────────────── 대화 목록 ───────────────────────────────
-
-  const loadList = useCallback(
-    async (cursor: string | null) => {
-      setList((current) =>
-        cursor ? { ...current, isLoadingMore: true } : { ...current, status: 'loading' },
-      );
-
-      try {
-        const result = await listAgentConversations(service, cursor);
-        setList((current) => ({
-          isLoadingMore: false,
-          items: cursor
-            ? [
-                ...current.items,
-                ...result.items.filter(
-                  (item) => !current.items.some((existing) => existing.id === item.id),
-                ),
-              ]
-            : result.items,
-          nextCursor: result.nextCursor,
-          status: 'ready',
-        }));
-      } catch (error) {
-        // 사용 불가·로그인 만료는 화면 전체가 따로 알리므로 목록 칸에 오류를 겹쳐 띄우지 않는다.
-        const place = handleCommonError(error);
-        setList((current) => {
-          if (cursor) {
-            return { ...current, isLoadingMore: false };
-          }
-
-          return place === null
-            ? { ...current, items: [], nextCursor: null, status: 'ready' }
-            : { ...current, status: 'error' };
-        });
-      }
-    },
-    [service, handleCommonError],
-  );
-
-  /** 목록 줄 하나를 고치거나 맨 위에 올린다 */
-  const touchListItem = useCallback(
-    (id: string, patch: Partial<AgentConversationSummary>, moveToTop = false) => {
-      setList((current) => {
-        const existing = current.items.find((item) => item.id === id);
-        const next: AgentConversationSummary = {
-          createdAt: null,
-          id,
-          lastRunStatus: null,
-          title: '',
-          updatedAt: null,
-          ...existing,
-          ...patch,
-        };
-        const rest = current.items.filter((item) => item.id !== id);
-
-        if (!existing || moveToTop) {
-          return { ...current, items: [next, ...rest] };
-        }
-
-        return { ...current, items: current.items.map((item) => (item.id === id ? next : item)) };
-      });
-    },
-    [],
-  );
-
-  useEffect(() => {
-    void loadList(null);
-  }, [loadList]);
-
   // 연결 확인. 키가 없거나 거절되면 "지금은 에이전트를 쓸 수 없어요".
   useEffect(() => {
     getAgentMe(service).catch(handleCommonError);
@@ -476,12 +391,6 @@ export function AgentChat() {
           break;
         case 'done': {
           setNotice((current) => (current?.kind === 'busy' ? null : current));
-          const id = conversationRef.current?.id;
-
-          if (id) {
-            touchListItem(id, { lastRunStatus: event.data.status });
-          }
-
           focusComposer();
           break;
         }
@@ -489,7 +398,7 @@ export function AgentChat() {
           break;
       }
     },
-    [announce, announceStatus, focusComposer, touchListItem, updateRunTurn],
+    [announce, announceStatus, focusComposer, updateRunTurn],
   );
 
   const stream = useAgentStream(service, {
@@ -526,10 +435,6 @@ export function AgentChat() {
       setConversation({ createdAt: summary?.createdAt ?? null, id, title: summary?.title ?? '' });
       setView('ready');
 
-      if (summary) {
-        touchListItem(id, summary);
-      }
-
       // 떠났다 돌아와도 그때까지의 기록을 다시 읽고 이어 받는다.
       if (runningRunId && activeRunIdRef.current !== runningRunId) {
         connect(runningRunId);
@@ -539,7 +444,7 @@ export function AgentChat() {
         focusComposer();
       }
     },
-    [connect, focusComposer, touchListItem],
+    [connect, focusComposer],
   );
 
   const loadConversation = useCallback(
@@ -711,7 +616,6 @@ export function AgentChat() {
 
         if (current) {
           const result = await addAgentMessage(service, current.id, message, key);
-          touchListItem(current.id, { lastRunStatus: 'running', updatedAt: now }, true);
           startTurn(result.message.id ?? key, message, result.run.id);
         } else {
           const result = await createAgentConversation(service, message, key);
@@ -731,16 +635,6 @@ export function AgentChat() {
           // 서버가 만든 대화 id로 주소를 바꾼다. 이 주소 변화로 다시 읽지 않는다.
           skipLoadRef.current = id;
           router.replace(`${pathname}?c=${encodeURIComponent(id)}`);
-          touchListItem(
-            id,
-            {
-              createdAt: info.createdAt,
-              lastRunStatus: 'running',
-              title: info.title,
-              updatedAt: now,
-            },
-            true,
-          );
           startTurn(result.message.id ?? key, message, result.run.id);
         }
 
@@ -751,7 +645,7 @@ export function AgentChat() {
         setIsSending(false);
       }
     },
-    [canAsk, service, pathname, router, startTurn, touchListItem, handleSendError],
+    [canAsk, service, pathname, router, startTurn, handleSendError],
   );
 
   const retryTurn = useCallback(
@@ -808,12 +702,6 @@ export function AgentChat() {
       return next;
     });
 
-    const id = conversationRef.current?.id;
-
-    if (id) {
-      touchListItem(id, { lastRunStatus: 'failed' });
-    }
-
     setNotice(null);
     setIsStopping(false);
     announce('중지했어요.');
@@ -824,7 +712,6 @@ export function AgentChat() {
     service,
     disconnect,
     handleCommonError,
-    touchListItem,
     announce,
     focusComposer,
   ]);
@@ -980,13 +867,6 @@ export function AgentChat() {
     window.requestAnimationFrame(() => textareaRef.current?.focus());
   }
 
-  const listProps = {
-    currentId: conversationId,
-    list,
-    onMore: () => void loadList(list.nextCursor),
-    onRetry: () => void loadList(null),
-    service,
-  };
   const title = conversation?.title || (view === 'new' ? '새 대화' : '');
 
   function refreshConversationOrOpen() {
@@ -1009,17 +889,9 @@ export function AgentChat() {
         </PageHead>
       </div>
 
-      <MobileBar
-        buttonRef={sheetButtonRef}
-        isSheetOpen={isSheetOpen}
-        onNewConversation={startNewConversation}
-        onOpenSheet={() => setIsSheetOpen(true)}
-        title={title || '새 대화'}
-      />
+      <MobileBar onNewConversation={startNewConversation} title={title || '새 대화'} />
 
       <div className="flex min-h-0 flex-1 gap-4">
-        <AgentConversationNav {...listProps} />
-
         <section
           aria-label="지금 대화"
           className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-[18px] bg-[var(--surface)] md:rounded-[20px]"
@@ -1073,16 +945,6 @@ export function AgentChat() {
           )}
         </section>
       </div>
-
-      <AgentConversationSheet
-        {...listProps}
-        isOpen={isSheetOpen}
-        onClose={() => {
-          setIsSheetOpen(false);
-          sheetButtonRef.current?.focus();
-        }}
-        onNewConversation={startNewConversation}
-      />
     </>
   );
 }
@@ -1100,35 +962,14 @@ function ChatHeader({ title, createdAt }: { title: string; createdAt: string | n
   );
 }
 
-/** 모바일: 제목 줄 대신 대화 목록 버튼 + 새 대화 (명세 10절) */
-function MobileBar({
-  title,
-  isSheetOpen,
-  buttonRef,
-  onOpenSheet,
-  onNewConversation,
-}: {
-  title: string;
-  isSheetOpen: boolean;
-  buttonRef: RefObject<HTMLButtonElement | null>;
-  onOpenSheet: () => void;
-  onNewConversation: () => void;
-}) {
+/** 모바일: 지금 대화 제목 + 새 대화. 대화 목록은 두지 않는다(2026-12-01 사용자 결정, 단델리온에 삭제 기능이 없어서). */
+function MobileBar({ title, onNewConversation }: { title: string; onNewConversation: () => void }) {
   return (
     <div className="mb-2 flex gap-2 md:hidden">
-      <button
-        aria-expanded={isSheetOpen}
-        aria-haspopup="dialog"
-        aria-label={`대화 목록 열기. 지금 대화: ${title}`}
-        className={`flex h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[14px] bg-[var(--surface)] px-3 transition hover:shadow-[inset_0_0_0_1px_var(--line)] ${FOCUS_CLASS_NAME}`}
-        onClick={onOpenSheet}
-        ref={buttonRef}
-        type="button"
-      >
+      <div className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-[14px] bg-[var(--surface)] px-3">
         <Icon className="size-[18px] shrink-0 text-[var(--muted)]" name="message" />
         <span className="min-w-0 truncate text-sm font-bold">{title}</span>
-        <Icon className="ml-auto size-4 shrink-0 text-[var(--muted)]" name="chevron-down" />
-      </button>
+      </div>
       <button
         aria-label="새 대화"
         className={`grid size-11 shrink-0 cursor-pointer place-items-center rounded-[14px] bg-[var(--surface)] transition hover:shadow-[inset_0_0_0_1px_var(--line)] ${FOCUS_CLASS_NAME}`}
