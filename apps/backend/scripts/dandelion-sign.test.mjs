@@ -57,6 +57,20 @@ describe('dandelion-sign', () => {
     assert.match(command, /'http:\/\/127\.0\.0\.1:4001\/integrations\/dandelion\/v1\/concepts'$/);
   });
 
+  it('signs a GET with the empty body hash and no Content-Type (openapi.json)', () => {
+    const built = buildRequest(
+      { method: 'get', path: '/integrations/dandelion/v1/openapi.json', timestamp: '1796000000' },
+      { DANDELION_SIGN_SECRET: 'd'.repeat(64) },
+    );
+    const command = formatCurl('http://127.0.0.1:4001', built);
+
+    assert.equal(built.request.method, 'GET');
+    assert.equal(built.headers['Content-Type'], undefined);
+    assert.match(built.headers['Idempotency-Key'], /^[0-9a-f-]{36}$/);
+    assert.ok(!command.includes('--data-binary'));
+    assert.match(command, /^curl -sS -i -X GET /);
+  });
+
   it('requires a path and a secret', () => {
     assert.throws(() => buildRequest({}, { DANDELION_SIGN_SECRET: 'x' }), /--path/);
     assert.throws(() => buildRequest({ path: '/x' }, {}), /DANDELION_HMAC_DND_CHOIDOLSANG_01/);
