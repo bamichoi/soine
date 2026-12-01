@@ -515,6 +515,7 @@ model GoodplaceContract {
 /// 굿플레이스 알림 종류 (ADR-0016)
 enum GoodplaceNotificationKind {
   contract_overdue // 잔금일이 지났는데 계약완료·계약취소가 안 된 계약
+  meeting_idle // 미팅 뒤 7일 진척 없음 (마지막 미팅 기록에서 7일이 지난 미팅중·계약취소 미팅)
 
   @@map("notification_kind")
   @@schema("goodplace")
@@ -533,9 +534,10 @@ model GoodplaceNotification {
   refCode    String?                   @db.VarChar(16)
   /// 누르면 갈 백오피스 경로 (예: /goodplace/contracts/{계약 ID})
   linkPath   String                    @db.VarChar(300)
-  /// 알림 원본 키. 같은 원본으로 알림을 두 번 만들지 않는다 (예: contract-overdue:{계약 ID})
+  /// 알림 원본 키. 같은 원본으로 알림을 두 번 만들지 않는다
+  /// (예: contract-overdue:{계약 ID}, meeting-idle:{미팅 ID}:{기준일})
   sourceKey  String                    @unique @db.VarChar(200)
-  /// 알림 시각. 잔금일이 지난 계약 알림은 잔금일 다음 날 0시(한국 시각)
+  /// 알림 시각. 잔금일이 지난 계약 알림은 잔금일 다음 날 0시, 미팅 7일 알림은 기준일 + 7일 0시(한국 시각)
   createdAt  DateTime                  @default(now()) @db.Timestamptz(3)
   /// 읽은 시각 (관리자 공용)
   readAt     DateTime?                 @db.Timestamptz(3)
