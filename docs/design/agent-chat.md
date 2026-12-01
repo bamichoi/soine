@@ -78,7 +78,7 @@
 돈·데이터가 바뀌는 곳이라 대화 안에서 유일하게 **선 있는 카드**로 둔다(흰 대화 카드 안의 폼과 같은 무게).
 
 틀: `section aria-labelledby` `flex flex-col gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-[18px] pt-4 pb-[18px]`.
-대기 중에만 왼쪽 주황 막대 `shadow-[inset_3px_0_0_var(--warning)]` + `shadow-(--shadow-xs)` (목록의 '처리 필요' 줄과 같은 표시).
+대기 중에만 `shadow-(--shadow-xs)`. 왼쪽 색 막대는 쓰지 않는다(2026-12-01 사용자 결정, 백오피스 전체에서 없앰).
 
 위에서부터:
 

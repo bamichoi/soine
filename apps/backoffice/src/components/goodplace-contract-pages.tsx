@@ -100,11 +100,9 @@ const HIDDEN_FILTERS: ListHiddenFilter[] = [
   { param: CONTRACT_NEEDS_PARAM, values: [CONTRACT_NEEDS_ACTION] },
 ];
 
-/** 계약 처리가 필요한 행: 왼쪽 warning 세로 막대 + 옅은 warning 바탕 */
+/** 계약 처리가 필요한 행: 옅은 warning 바탕 */
 function getRowClassName(c: ContractSummary): string {
-  return c.needsAction
-    ? 'bg-[var(--warning-soft)]/50 [&>td:first-child]:shadow-[inset_3px_0_0_var(--warning)]'
-    : '';
+  return c.needsAction ? 'bg-[var(--warning-soft)]/50' : '';
 }
 
 /** 표 위 안내 줄: 'N건 계약 처리 필요' + 이것만 보기 / 전체 보기 */
