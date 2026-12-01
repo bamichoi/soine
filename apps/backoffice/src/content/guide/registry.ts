@@ -1,3 +1,12 @@
+import { choidolsangConceptsGuide } from '@/content/guide/choidolsang/concepts';
+import { choidolsangFaqGuide } from '@/content/guide/choidolsang/faq';
+import { choidolsangFlowGuide } from '@/content/guide/choidolsang/flow';
+import { choidolsangGlossaryGuide } from '@/content/guide/choidolsang/glossary';
+import { choidolsangInquiriesGuide } from '@/content/guide/choidolsang/inquiries';
+import { choidolsangNotificationsGuide } from '@/content/guide/choidolsang/notifications';
+import { choidolsangReservationsGuide } from '@/content/guide/choidolsang/reservations';
+import { choidolsangSalesGuide } from '@/content/guide/choidolsang/sales';
+import { choidolsangScheduleGuide } from '@/content/guide/choidolsang/schedule';
 import { commonAccountsGuide } from '@/content/guide/common/accounts';
 import { commonFaqGuide } from '@/content/guide/common/faq';
 import { commonGlossaryGuide } from '@/content/guide/common/glossary';
@@ -26,12 +35,17 @@ import { ADMIN_MENUS, type AdminMenuItem } from '@/lib/admin-menu';
 
 /** 서비스마다 글 주소 → 글 부분들. 여러 부분이면 공통 부분 먼저 한 글로 이어 붙인다. */
 const ARTICLE_PARTS: Record<AdminService, Partial<Record<GuideSlug, GuideArticlePart[]>>> = {
-  // 초이돌상 글은 다음 PR(②)에서 더한다. 지금은 공통 글만 보인다.
   choidolsang: {
     accounts: [commonAccountsGuide],
-    faq: [commonFaqGuide],
-    glossary: [commonGlossaryGuide],
-    notifications: [commonNotificationsGuide],
+    concepts: [choidolsangConceptsGuide],
+    faq: [commonFaqGuide, choidolsangFaqGuide],
+    flow: [choidolsangFlowGuide],
+    glossary: [commonGlossaryGuide, choidolsangGlossaryGuide],
+    inquiries: [choidolsangInquiriesGuide],
+    notifications: [commonNotificationsGuide, choidolsangNotificationsGuide],
+    reservations: [choidolsangReservationsGuide],
+    sales: [choidolsangSalesGuide],
+    schedule: [choidolsangScheduleGuide],
     start: [commonStartGuide],
   },
   goodplace: {
@@ -61,7 +75,11 @@ export type GuideTocGroup = {
 /** 서비스별 목차 순서 (기획 문서 3절). 화면별 설명은 ADMIN_MENUS 순서를 따른다. */
 export const GUIDE_TOC: Record<AdminService, GuideTocGroup[]> = {
   choidolsang: [
-    { slugs: ['start'], title: null },
+    { slugs: ['start', 'flow'], title: null },
+    {
+      slugs: ['schedule', 'inquiries', 'reservations', 'concepts', 'sales'],
+      title: '화면별 설명',
+    },
     { slugs: ['notifications', 'accounts', 'glossary', 'faq'], title: '도움' },
   ],
   goodplace: [
@@ -93,8 +111,25 @@ type GuideRoute = {
 };
 
 const GUIDE_ROUTES: Record<AdminService, GuideRoute[]> = {
-  // 초이돌상 화면 도움말은 다음 PR(②)에서 연결한다. 그 전까지 초이돌상 화면에는 버튼이 없다.
-  choidolsang: [],
+  choidolsang: [
+    { path: '/choidolsang/schedule', screen: 'main', slug: 'schedule' },
+    { path: '/choidolsang/inquiries', screen: 'list', slug: 'inquiries' },
+    { path: '/choidolsang/inquiries/new', screen: 'form', slug: 'inquiries' },
+    { path: '/choidolsang/inquiries/[code]', screen: 'detail', slug: 'inquiries' },
+    { path: '/choidolsang/inquiries/[code]/edit', screen: 'form', slug: 'inquiries' },
+    { path: '/choidolsang/reservations', screen: 'list', slug: 'reservations' },
+    { path: '/choidolsang/reservations/new', screen: 'form', slug: 'reservations' },
+    { path: '/choidolsang/reservations/[code]', screen: 'detail', slug: 'reservations' },
+    { path: '/choidolsang/reservations/[code]/edit', screen: 'form', slug: 'reservations' },
+    { path: '/choidolsang/concepts', screen: 'list', slug: 'concepts' },
+    { path: '/choidolsang/concepts/new', screen: 'form', slug: 'concepts' },
+    { path: '/choidolsang/concepts/[id]', screen: 'detail', slug: 'concepts' },
+    { path: '/choidolsang/concepts/[id]/edit', screen: 'form', slug: 'concepts' },
+    { path: '/choidolsang/sales', screen: 'main', slug: 'sales' },
+    { path: '/choidolsang/accounts', screen: 'list', slug: 'accounts' },
+    { path: '/choidolsang/accounts/new', screen: 'form', slug: 'accounts' },
+    { path: '/choidolsang/accounts/[id]', screen: 'detail', slug: 'accounts' },
+  ],
   goodplace: [
     { path: '/goodplace/schedule', screen: 'main', slug: 'schedule' },
     { path: '/goodplace/listings', screen: 'list', slug: 'listings' },
