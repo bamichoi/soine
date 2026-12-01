@@ -426,7 +426,10 @@ export class GoodplaceMeetingsService {
     return this.findByCode(meeting.code, tx);
   }
 
-  /** 미팅 매물을 더한다. 계약완료된 매물은 더할 수 없다. 더한 매물은 상태를 다시 맞춘다(미팅중). */
+  /**
+   * 미팅 매물을 더한다. 계약중·계약완료 매물은 더할 수 없다(다른 미팅에서 계약이 걸린 매물, 2026-12-01 사용자 결정).
+   * 이미 더한 매물은 상태와 상관없이 그대로 둔다. 더한 매물은 상태를 다시 맞춘다(미팅중).
+   */
   async addListing(
     rawCode: string,
     listingId: string,
@@ -451,18 +454,22 @@ export class GoodplaceMeetingsService {
         where: { id: listingId },
       });
 
-      if (locked.status === 'contracted') {
-        throw new ConflictException('Listing is already contracted');
-      }
-
       const existing = await tx.goodplaceMeetingListing.findUnique({
         select: { listingId: true },
         // biome-ignore lint/style/useNamingConvention: Prisma compound key name.
         where: { meetingId_listingId: { listingId, meetingId: meeting.id } },
       });
 
-      // 이미 더한 매물이면 그대로 둔다.
+      // 이미 더한 매물이면 그대로 둔다(이 미팅의 계약으로 계약중이 된 매물 포함).
       if (!existing) {
+        if (locked.status === 'contracted') {
+          throw new ConflictException('Listing is already contracted');
+        }
+
+        if (locked.status === 'contracting') {
+          throw new ConflictException('Listing is under contract');
+        }
+
         await tx.goodplaceMeetingListing.create({ data: { listingId, meetingId: meeting.id } });
         await syncListingStatus(tx, listingId);
       }

@@ -258,6 +258,7 @@ function MeetingListings({
         </button>
       </div>
       <GoodplaceListingPicker
+        disabledStatuses={['contracting']}
         excludeIds={meeting.listings.map((listing) => listing.id)}
         onPick={async (listing) => {
           setErrorMessage('');
@@ -266,7 +267,9 @@ function MeetingListings({
             onChange(await addMeetingListing(meeting.code, listing.id));
             setIsAdding(false);
           } catch {
-            setErrorMessage('매물을 더하지 못했습니다. 이미 계약완료된 매물일 수 있습니다.');
+            setErrorMessage(
+              '매물을 더하지 못했습니다. 계약중이거나 계약완료된 매물일 수 있습니다.',
+            );
           }
         }}
       />

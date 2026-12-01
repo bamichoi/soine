@@ -340,7 +340,7 @@ describe('toDandelionError: goodplace service exceptions (ADR-0022 4-2)', () => 
     expect(contract.code).toBe('ALREADY_EXISTS');
   });
 
-  it('maps other goodplace conflicts (contracted listing, contract in the meeting) to STATE_CHANGED', async () => {
+  it('maps other goodplace conflicts (contracted or contracting listing, contract in the meeting) to STATE_CHANGED', async () => {
     const tx = {
       $executeRawUnsafe: jest.fn(() => Promise.resolve(1)),
       goodplaceContract: { count: jest.fn(() => Promise.resolve(1)) },
@@ -352,8 +352,12 @@ describe('toDandelionError: goodplace service exceptions (ADR-0022 4-2)', () => 
     } as never;
     const meetings = new GoodplaceMeetingsService(noPrisma);
 
+    const addTx = {
+      ...(tx as object),
+      goodplaceMeetingListing: { findUnique: jest.fn(() => Promise.resolve(null)) },
+    } as never;
     const added = toDandelionError(
-      await thrownBy(() => meetings.addListing('M7K3FQ9A', 'listing-1', tx)),
+      await thrownBy(() => meetings.addListing('M7K3FQ9A', 'listing-1', addTx)),
     );
     const removed = toDandelionError(
       await thrownBy(() => meetings.removeListing('M7K3FQ9A', 'listing-1', tx)),

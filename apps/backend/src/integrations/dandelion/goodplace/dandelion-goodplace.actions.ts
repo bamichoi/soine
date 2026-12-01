@@ -397,7 +397,7 @@ export class DandelionGoodplaceActions {
 
   /**
    * G9 미팅 매물 더하기. 이미 있는 매물이면 아무것도 바꾸지 않고 added: false.
-   * 계약완료된 매물은 409 STATE_CHANGED(서비스 규칙).
+   * 계약중·계약완료된 매물은 409 STATE_CHANGED(서비스 규칙).
    */
   async addMeetingListing(tx: Transaction, meetingId: string, input: AddMeetingListingDto) {
     const meeting = await this.lockMeeting(tx, meetingId);
