@@ -6,6 +6,7 @@ import {
   type AdminAccount,
   accountsPath,
   formatAccountDate,
+  formatPushServices,
   listAdminAccounts,
 } from '@/lib/admin-accounts-api';
 import { useCurrentAdmin } from '@/lib/current-admin';
@@ -21,8 +22,11 @@ const COLUMNS: ListColumn<AdminAccount>[] = [
   },
   {
     key: 'services',
-    label: '서비스 권한',
-    render: (account) => <AccountServiceTags services={account.services} />,
+    // 푸시를 받는지는 보기만 한다. 바꾸기는 상세의 '푸시 알림'에서(행 전체가 상세 링크라 스위치를 두지 않는다).
+    label: '서비스 권한 · 푸시',
+    render: (account) => (
+      <AccountServiceTags pushServices={account.pushServices} services={account.services} />
+    ),
   },
   {
     key: 'status',
@@ -52,6 +56,22 @@ export function AdminAccountTable() {
       emptyText="아직 계정이 없습니다."
       load={listAdminAccounts}
       minWidth="48rem"
+      mobileCard={(account) => ({
+        badges: <AccountLockBadge locked={account.locked} />,
+        details: [`푸시 ${formatPushServices(account.pushServices)}`],
+        meta: account.email,
+        title: (
+          <>
+            {account.name}
+            {account.id === admin.id ? (
+              <>
+                {' '}
+                <SelfTag />
+              </>
+            ) : null}
+          </>
+        ),
+      })}
       rowLink={(account, listQuery) => ({
         extra: account.id === admin.id ? <SelfTag /> : null,
         href: accountsPath(service, `/${account.id}${listQuery}`),

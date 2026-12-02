@@ -16,6 +16,23 @@ const nextConfig: NextConfig = {
   experimental: {
     proxyTimeout: 40_000,
   },
+  // 웹 푸시 서비스 워커·manifest (ADR-0027 9절 6). 서비스 워커는 늘 새로 받아 옛 코드가 남지 않게 한다.
+  headers() {
+    return Promise.resolve([
+      {
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+          { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
+          { key: 'Service-Worker-Allowed', value: '/' },
+        ],
+        source: '/sw.js',
+      },
+      {
+        headers: [{ key: 'Cache-Control', value: 'no-cache' }],
+        source: '/manifest.webmanifest',
+      },
+    ]);
+  },
   output: 'standalone',
   outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),
   // 서비스 이름을 끼루에서 굿플레이스로 바꿨다(ADR-0010). 예전 북마크 주소를 새 주소로 넘긴다.

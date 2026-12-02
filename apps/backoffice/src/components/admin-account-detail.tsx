@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useEffect, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import {
   AccountLockBadge,
   AccountServiceTags,
@@ -15,6 +15,7 @@ import { InfoGroup, InfoItem, InfoSheet } from '@/components/detail-parts';
 import { Modal } from '@/components/modal';
 import { GroupHead, HeadMeta, PageHead } from '@/components/page-parts';
 import { PasswordInput } from '@/components/password-input';
+import { PushServiceSwitches } from '@/components/push-service-switches';
 import {
   ADMIN_PASSWORD_MIN_LENGTH,
   type AdminAccount,
@@ -25,9 +26,11 @@ import {
   renameAdminAccount,
   replaceAdminAccountServices,
   resetAdminAccountPassword,
+  setAdminAccountPushService,
   unlockAdminAccount,
 } from '@/lib/admin-accounts-api';
 import { AdminApiError, type AdminService } from '@/lib/admin-auth-api';
+import { formatChangedAt } from '@/lib/admin-push-state';
 import { useCurrentAdmin } from '@/lib/current-admin';
 import {
   CARD_CLASS_NAME,
@@ -369,6 +372,73 @@ function ServiceAccessCard({
   );
 }
 
+// ---------------------------------------------------------------- 푸시 알림
+
+/**
+ * 관리자별 '푸시 알림' (ADR-0027 6-3, docs/design/web-push.md 4-2). 본인·다른 관리자 같은 화면이다.
+ * 그 관리자의 권한 서비스만 스위치로 보이고 누르면 바로 저장한다. 기기를 켜고 끄는 버튼은 두지 않는다
+ * (기기는 본인만, 계정 목록 맨 위 카드). 켠 기기 수와 마지막으로 바꾼 사람만 읽기 전용으로 보인다.
+ */
+function PushServicesCard({
+  account,
+  onSaved,
+}: {
+  account: AdminAccount;
+  onSaved: (account: AdminAccount) => void;
+}) {
+  const descriptionId = useId();
+  const anchorRef = useRef<HTMLDivElement>(null);
+
+  // 맨 위 카드의 '내 계정에서 켜기'(#push)로 오면, 계정을 불러온 뒤 이 카드로 내려간다.
+  useEffect(() => {
+    if (window.location.hash === '#push') {
+      anchorRef.current?.scrollIntoView({ block: 'start' });
+    }
+  }, []);
+
+  return (
+    <>
+      {/* 맨 위 카드의 '내 계정에서 켜기' 링크(…/accounts/{id}#push)가 가리키는 고정 이름이다. 한 화면에 하나만 그린다. */}
+      {/* biome-ignore lint/correctness/useUniqueElementIds: URL 조각(#push)으로 가리키는 고정 id */}
+      <div className="scroll-mt-20" id="push" ref={anchorRef} />
+      <GroupHead title="푸시 알림" />
+      <section
+        aria-labelledby={descriptionId}
+        className={`flex flex-col gap-3 px-5 py-5 md:px-7 ${CARD_CLASS_NAME}`}
+      >
+        <p className="text-sm text-[var(--muted)]" id={descriptionId}>
+          켠 서비스의 알림이 이 관리자가 푸시를 켠 기기로 가요. 바꾸면 바로 저장돼요.
+        </p>
+        <div className="md:max-w-md">
+          <PushServiceSwitches
+            labelledBy={descriptionId}
+            onToggle={async (service, enabled) => {
+              onSaved(await setAdminAccountPushService(account.id, service, enabled));
+            }}
+            services={account.services}
+            value={account.pushServices}
+          />
+        </div>
+        <div className="flex flex-col gap-1 text-xs leading-relaxed text-[var(--muted)]">
+          <p>
+            {account.pushDeviceCount > 0
+              ? `푸시 켠 기기 ${account.pushDeviceCount}대`
+              : '아직 푸시를 켠 기기가 없어요. 설정을 켜도 받을 기기가 없어요.'}
+          </p>
+          {account.pushUpdatedAt ? (
+            <p>
+              마지막 변경: {account.pushUpdatedBy?.name ?? '삭제된 계정'} ·{' '}
+              <time className="tabular-nums" dateTime={account.pushUpdatedAt}>
+                {formatChangedAt(account.pushUpdatedAt)}
+              </time>
+            </p>
+          ) : null}
+        </div>
+      </section>
+    </>
+  );
+}
+
 // ---------------------------------------------------------------- 상세
 
 function AccountBody({
@@ -472,6 +542,7 @@ function AccountBody({
       </InfoSheet>
 
       <ServiceAccessCard account={account} isSelf={isSelf} onSaved={handleSaved} />
+      <PushServicesCard account={account} onSaved={handleSaved} />
 
       <RenameDialog
         account={account}

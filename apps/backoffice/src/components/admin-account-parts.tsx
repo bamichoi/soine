@@ -5,15 +5,37 @@ import { chipClassName, TAG_CLASS_NAME } from '@/lib/ui';
 
 // 계정 메뉴 화면 공용 조각 (ADR-0015). 초이돌상·굿플레이스 계정 화면이 같이 쓴다.
 
-/** 서비스 권한 태그 목록 (누를 수 없음) */
-export function AccountServiceTags({ services }: { services: readonly AdminService[] }) {
+/**
+ * 서비스 권한 태그 목록 (누를 수 없음). pushServices를 넘기면 태그마다 푸시를 받는지 종 모양으로 보인다
+ * (받음: 종, 안 받음: 줄 그은 종. 모양이 달라 색만으로 구분하지 않는다, ADR-0027).
+ */
+export function AccountServiceTags({
+  services,
+  pushServices,
+}: {
+  services: readonly AdminService[];
+  pushServices?: readonly AdminService[];
+}) {
   return (
     <span className="inline-flex flex-wrap gap-1">
-      {services.map((service) => (
-        <span className={TAG_CLASS_NAME} key={service}>
-          {ADMIN_SERVICE_LABELS[service]}
-        </span>
-      ))}
+      {services.map((service) => {
+        const isPushOn = pushServices?.includes(service) ?? false;
+
+        return (
+          <span className={pushServices ? `${TAG_CLASS_NAME} gap-1` : TAG_CLASS_NAME} key={service}>
+            {ADMIN_SERVICE_LABELS[service]}
+            {pushServices ? (
+              <>
+                <Icon
+                  className={`size-3 ${isPushOn ? 'text-[var(--brand)]' : 'text-[var(--muted)]/70'}`}
+                  name={isPushOn ? 'bell' : 'bell-off'}
+                />
+                <span className="sr-only">{isPushOn ? ', 푸시 받음' : ', 푸시 안 받음'}</span>
+              </>
+            ) : null}
+          </span>
+        );
+      })}
     </span>
   );
 }

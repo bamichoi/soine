@@ -28,31 +28,70 @@ enum AdminServiceName {
 
 /// 백오피스 관리자 계정. 서비스마다 따로 두지 않고 하나로 둔다 (ADR-0014).
 model Admin {
-  id                  String               @id @default(uuid()) @db.Uuid
-  email               String               @unique @db.VarChar(254)
-  name                String               @db.VarChar(100)
-  passwordHash        String               @db.VarChar(255)
+  id                  String                  @id @default(uuid()) @db.Uuid
+  email               String                  @unique @db.VarChar(254)
+  name                String                  @db.VarChar(100)
+  passwordHash        String                  @db.VarChar(255)
   /// 로그인 잠금(무차별 대입 방지). 정지와 다르게 일정 시간 뒤 풀린다.
-  failedLoginAttempts Int                  @default(0)
-  lockedUntil         DateTime?            @db.Timestamptz(3)
-  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
-  updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
+  failedLoginAttempts Int                     @default(0)
+  lockedUntil         DateTime?               @db.Timestamptz(3)
+  createdAt           DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime                @updatedAt @db.Timestamptz(3)
   /// 쓸 수 있는 서비스. 하나 이상 있어야 한다(계정 생성에서 막는다).
-  services            AdminServiceAccess[]
+  services            AdminServiceAccess[]    @relation("AdminServiceAccessOwner")
+  /// 이 관리자가 마지막으로 바꾼 다른(또는 자기) 관리자의 푸시 설정 (ADR-0027 2-1-1)
+  pushUpdates         AdminServiceAccess[]    @relation("AdminServiceAccessPushUpdatedBy")
+  /// 이 관리자가 켠 기기 푸시 구독 (ADR-0027 2-1)
+  pushSubscriptions   AdminPushSubscription[]
 
   @@map("admins")
   @@schema("admin")
 }
 
 /// 관리자 계정이 쓸 수 있는 서비스 한 개. 계정을 지우면 함께 지워진다.
+/// 푸시 설정(pushEnabled)도 이 행에 둔다: 권한을 빼면 설정도 함께 사라지고, 다시 주면 켬으로 시작한다 (ADR-0027 2-1-1 B안).
 model AdminServiceAccess {
-  adminId   String           @db.Uuid
-  admin     Admin            @relation(fields: [adminId], references: [id], onDelete: Cascade)
-  service   AdminServiceName
-  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+  adminId         String           @db.Uuid
+  admin           Admin            @relation("AdminServiceAccessOwner", fields: [adminId], references: [id], onDelete: Cascade)
+  service         AdminServiceName
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  /// 이 서비스 알림을 이 관리자의 푸시 기기로 보낼지. 관리자별(기기와 상관없음), 기본 켬
+  pushEnabled     Boolean          @default(true)
+  /// 푸시 설정을 마지막으로 바꾼 시각과 사람. 다른 관리자도 바꿀 수 있어 누가 바꿨는지 남긴다
+  pushUpdatedAt   DateTime?        @db.Timestamptz(3)
+  pushUpdatedById String?          @db.Uuid
+  pushUpdatedBy   Admin?           @relation("AdminServiceAccessPushUpdatedBy", fields: [pushUpdatedById], references: [id], onDelete: SetNull)
 
   @@id([adminId, service])
   @@map("admin_service_access")
+  @@schema("admin")
+}
+
+/// 기기 하나의 웹 푸시 구독 (ADR-0027 2-1). 본인만 켜고 끈다. 로그아웃해도 남고,
+/// 사용자가 끌 때·푸시 서비스가 404/410을 줄 때·계정을 지울 때만 지운다.
+/// 받을 서비스는 기기가 아니라 관리자 설정(AdminServiceAccess.pushEnabled)을 따른다.
+model AdminPushSubscription {
+  id            String    @id @default(uuid()) @db.Uuid
+  adminId       String    @db.Uuid
+  admin         Admin     @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  /// 브라우저가 준 기기 주소. 기기마다 하나. 로그·응답에 쓰지 않는다
+  endpoint      String    @unique @db.VarChar(2048)
+  /// 본문 암호화 공개키·비밀(base64url)
+  p256dh        String    @db.VarChar(100)
+  auth          String    @db.VarChar(50)
+  /// 운영 확인용 브라우저 정보. 화면에 보이지 않는다
+  userAgent     String?   @db.VarChar(300)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+  lastSuccessAt DateTime? @db.Timestamptz(3)
+  lastFailureAt DateTime? @db.Timestamptz(3)
+  /// 이어진 실패 수. 성공하면 0
+  failureCount  Int       @default(0)
+  /// 시험 알림을 보낸 시각 (10초에 한 번)
+  lastTestAt    DateTime? @db.Timestamptz(3)
+
+  @@index([adminId])
+  @@map("push_subscriptions")
   @@schema("admin")
 }
 
@@ -284,8 +323,11 @@ model ChoidolsangNotification {
   readAt     DateTime?                   @db.Timestamptz(3)
   /// 원본이 처리된 시각. 값이 있으면 목록에서 빠진다.
   resolvedAt DateTime?                   @db.Timestamptz(3)
+  /// 웹 푸시 처리를 끝낸 시각 (ADR-0027 2-2). 받을 기기가 없어도 채운다. 다시 열린 알림은 null로 되돌린다
+  pushedAt   DateTime?                   @db.Timestamptz(3)
 
   @@index([resolvedAt, createdAt(sort: Desc)], map: "notifications_resolved_at_created_at_idx")
+  @@index([pushedAt, resolvedAt], map: "notifications_pushed_at_resolved_at_idx")
   @@map("notifications")
   @@schema("choidolsang")
 }
@@ -580,8 +622,11 @@ model GoodplaceNotification {
   readAt     DateTime?                 @db.Timestamptz(3)
   /// 원본이 처리된 시각. 값이 있으면 목록에서 빠진다.
   resolvedAt DateTime?                 @db.Timestamptz(3)
+  /// 웹 푸시 처리를 끝낸 시각 (ADR-0027 2-2). 받을 기기가 없어도 채운다. 다시 열린 알림은 null로 되돌린다
+  pushedAt   DateTime?                 @db.Timestamptz(3)
 
   @@index([resolvedAt, createdAt(sort: Desc)], map: "notifications_resolved_at_created_at_idx")
+  @@index([pushedAt, resolvedAt], map: "notifications_pushed_at_resolved_at_idx")
   @@map("notifications")
   @@schema("goodplace")
 }
