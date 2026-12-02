@@ -11,6 +11,11 @@ const nextConfig: NextConfig = {
     // biome-ignore lint/style/useNamingConvention: 환경변수 이름 그대로 쓴다.
     BACKEND_API_URL: backendApiUrl,
   },
+  // rewrite 프록시의 기본 시간 한도는 30초다. 지표 자동 생성(F5)은 백엔드가 단델리온을 최대 30초 기다리므로
+  // 프록시가 먼저 끊지 않게 늘린다(ADR-0023 2).
+  experimental: {
+    proxyTimeout: 40_000,
+  },
   output: 'standalone',
   outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),
   // 서비스 이름을 끼루에서 굿플레이스로 바꿨다(ADR-0010). 예전 북마크 주소를 새 주소로 넘긴다.

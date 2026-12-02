@@ -39,7 +39,7 @@ export class AgentIdPipe implements PipeTransform<unknown, string> {
 }
 
 /**
- * 브라우저가 보낸 Idempotency-Key(UUID). 쓰기 4개(새 대화, 다음 질문, 승인, 거절)에 필수.
+ * 브라우저가 보낸 Idempotency-Key(UUID). 쓰기(새 대화, 다음 질문, 승인, 거절, 후속 평가 시작 2개)에 필수.
  * soine은 새로 만들지 않고 그대로 단델리온에 넘긴다(같은 클릭의 재시도는 같은 키). 사람이 확정해야 함.
  */
 export const IdempotencyKey = createParamDecorator((_data: unknown, ctx: ExecutionContext) => {
@@ -51,6 +51,27 @@ export const IdempotencyKey = createParamDecorator((_data: unknown, ctx: Executi
 
   return value;
 });
+
+/**
+ * 본문을 받지 않는 쓰기(등록됨 평가 시작, ADR-0023 2). 비었거나 빈 객체만 통과, 그 밖은 400.
+ * 전역 ValidationPipe는 metatype이 Object라 건너뛴다.
+ */
+@Injectable()
+export class EmptyBodyPipe implements PipeTransform<unknown, undefined> {
+  transform(value: unknown): undefined {
+    const isEmptyObject =
+      typeof value === 'object' &&
+      value !== null &&
+      !Array.isArray(value) &&
+      Object.keys(value).length === 0;
+
+    if (value !== undefined && value !== null && !isEmptyObject) {
+      throw new AgentError('agent_invalid_request');
+    }
+
+    return undefined;
+  }
+}
 
 /** 에이전트 응답은 저장하지 않게 한다(직원 대화·업무 데이터). */
 @Injectable()

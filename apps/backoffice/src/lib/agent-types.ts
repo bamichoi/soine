@@ -163,6 +163,8 @@ export type FollowUpSummary = {
   observeUntil: string | null;
   action: {
     type: string;
+    /** 액션 한글 표시 이름(단델리온 필드 확정 전이면 null, ADR-0023 4-3) */
+    actionLabel: string | null;
     summary: string | null;
     executedAt: string | null;
     actorName: string | null;
@@ -172,23 +174,30 @@ export type FollowUpSummary = {
 
 export type FollowUpList = { items: FollowUpSummary[]; nextCursor: string | null };
 
+export type FollowUpObservationInterval = 'none' | 'daily' | 'weekly';
+
+/** 평가 대상(상세·시작 응답 공통). 단델리온 액션 로그 id는 없다. */
+export type FollowUpTarget = {
+  id: string | null;
+  goal: string;
+  background: string | null;
+  /** 단델리온 지표 {label, object(표시 이름), aggregation, property, filters, time_property, compare_before} */
+  metric: AgentJson;
+  targetValue: number | null;
+  observationDays: number | null;
+  observationInterval: FollowUpObservationInterval | null;
+  baseline: number | null;
+  status: string | null;
+  observeUntil: string | null;
+  error: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
 export type FollowUpDetail = {
-  target: {
-    id: string | null;
-    goal: string;
-    background: string | null;
-    metric: AgentJson;
-    targetValue: number | null;
-    observationDays: number | null;
-    observationInterval: 'none' | 'daily' | 'weekly' | null;
-    baseline: number | null;
-    status: string | null;
-    observeUntil: string | null;
-    error: string | null;
-    createdAt: string | null;
-    updatedAt: string | null;
-  };
+  target: FollowUpTarget;
   actionLog: {
+    actionLabel: string | null;
     actionType: string;
     executedAt: string | null;
     parameters: AgentJson;
@@ -207,3 +216,75 @@ export type FollowUpDetail = {
     verdict: string | null;
   } | null;
 };
+
+/** GET /agent/me 중 화면이 쓰는 것 */
+export type AgentMe = { scopes: string[] };
+
+// ─────────────────────────────── 후속 평가 시작 (ADR-0023) ───────────────────────────────
+
+/** F1 후보. actionLogId는 단델리온 액션 로그 id(이 응답에만 온다) */
+export type FollowUpCandidate = {
+  actionLogId: string;
+  actionType: string;
+  actionLabel: string | null;
+  summary: string | null;
+  executedAt: string | null;
+};
+
+export type FollowUpCandidateList = { items: FollowUpCandidate[] };
+
+export type MetricProperty = {
+  name: string;
+  displayName: string;
+  description: string;
+  baseType: string;
+};
+
+export type MetricObjectType = {
+  id: string;
+  /** 표시 이름. 없으면 null이거나 테이블 이름 */
+  label: string | null;
+  properties: MetricProperty[];
+};
+
+export type MetricObjects = { objectTypes: MetricObjectType[] };
+
+export type FollowUpAggregation = 'count' | 'sum' | 'avg';
+
+export type FollowUpFilterValue = string | number | boolean | null;
+
+export type FollowUpMetricInput = {
+  label: string;
+  objectTypeId: string;
+  aggregation: FollowUpAggregation;
+  property: string | null;
+  filters: { property: string; value: FollowUpFilterValue }[];
+  timeProperty: string | null;
+  compareBefore: boolean;
+};
+
+/** F3 본문 */
+export type CreateFollowUpInput = {
+  actionLogId: string;
+  goal: string;
+  background: string;
+  metric: FollowUpMetricInput;
+  targetValue: number | null;
+  observationDays: number;
+  observationInterval: FollowUpObservationInterval;
+};
+
+/** F5 본문 */
+export type MetricSuggestionInput = { actionLogId: string; goal: string; background: string };
+
+/** F5 응답 */
+export type MetricSuggestion = {
+  metric: FollowUpMetricInput;
+  targetValue: number | null;
+  observationDays: number | null;
+  observationInterval: FollowUpObservationInterval | null;
+  reason: string;
+};
+
+/** F3·F4 응답 */
+export type FollowUpStartResponse = { target: FollowUpTarget };

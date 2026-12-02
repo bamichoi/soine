@@ -17,6 +17,7 @@ export type GuideSlug =
   | 'reservations'
   | 'concepts'
   | 'sales'
+  | 'follow-up'
   | 'notifications'
   | 'accounts'
   | 'glossary'

@@ -17,6 +17,8 @@ type ConfirmDialogProps = {
   onConfirm: () => Promise<void>;
   confirmLabel: string;
   pendingLabel: string;
+  /** 닫기 버튼 글자(기본 "취소") */
+  cancelLabel?: string;
   /** danger면 확인 버튼을 빨간색으로 */
   tone?: 'primary' | 'danger';
   /** 실패했을 때 보여 줄 문구 */
@@ -42,6 +44,7 @@ export function ConfirmDialog({
   onConfirm,
   confirmLabel,
   pendingLabel,
+  cancelLabel = '취소',
   tone = 'primary',
   getErrorMessage,
 }: ConfirmDialogProps) {
@@ -107,7 +110,7 @@ export function ConfirmDialog({
             onClick={onClose}
             type="button"
           >
-            취소
+            {cancelLabel}
           </button>
           <button
             className={CONFIRM_TONE_CLASS_NAMES[tone]}

@@ -1,6 +1,6 @@
 // 에이전트·후속 평가 API (packages/api-contract/openapi.yaml, ADR-0021 1-2).
 // 요청은 next.config.ts의 rewrite로 백엔드 `/admin/*`에 간다. 실행 이벤트(SSE)만 Route Handler가 중계한다.
-// 쓰기 4개(새 대화, 다음 질문, 승인, 거절)는 Idempotency-Key(UUID)가 필수다.
+// 쓰기(새 대화, 다음 질문, 승인, 거절, 후속 평가 시작 2개)는 Idempotency-Key(UUID)가 필수다.
 // 부르는 쪽이 클릭마다 newIdempotencyKey()로 만들고, 같은 클릭의 재시도에는 같은 값을 넘긴다.
 import type { AdminService } from '@/lib/admin-auth-api';
 import { AgentApiError, toAgentApiError } from '@/lib/agent-errors';
@@ -11,8 +11,15 @@ import type {
   AgentConversationList,
   AgentCreateConversationResponse,
   AgentDecisionResponse,
+  AgentMe,
+  CreateFollowUpInput,
+  FollowUpCandidateList,
   FollowUpDetail,
   FollowUpList,
+  FollowUpStartResponse,
+  MetricObjects,
+  MetricSuggestion,
+  MetricSuggestionInput,
 } from '@/lib/agent-types';
 
 export function newIdempotencyKey(): string {
@@ -73,7 +80,7 @@ async function requestJson<T>(url: string, options: RequestOptions = {}): Promis
 }
 
 /** 연결 확인. 503 agent_unavailable·agent_auth_failed면 "지금은 에이전트를 쓸 수 없어요". */
-export function getAgentMe(service: AdminService): Promise<unknown> {
+export function getAgentMe(service: AdminService): Promise<AgentMe> {
   return requestJson(`${agentBasePath(service)}/me`);
 }
 
@@ -157,6 +164,52 @@ export function listFollowUps(service: AdminService, cursor: string | null): Pro
 
 export function getFollowUp(service: AdminService, id: string): Promise<FollowUpDetail> {
   return requestJson(`/api/admin/${service}/follow-ups/${encodeURIComponent(id)}`);
+}
+
+function followUpsPath(service: AdminService, suffix = ''): string {
+  return `/api/admin/${service}/follow-ups${suffix}`;
+}
+
+/** F1 평가 대상 후보(최근 100개) */
+export function listFollowUpCandidates(service: AdminService): Promise<FollowUpCandidateList> {
+  return requestJson(followUpsPath(service, '/candidates'));
+}
+
+/** F2 지표에 쓸 객체와 속성 */
+export function listMetricObjects(service: AdminService): Promise<MetricObjects> {
+  return requestJson(followUpsPath(service, '/metric-objects'));
+}
+
+/** F5 지표 자동 생성(최대 30초). 저장이 없어 멱등 키를 보내지 않는다. */
+export function suggestFollowUpMetric(
+  service: AdminService,
+  input: MetricSuggestionInput,
+): Promise<MetricSuggestion> {
+  return requestJson(followUpsPath(service, '/metric-suggestion'), {
+    body: input,
+    method: 'POST',
+  });
+}
+
+/** F3 평가 시작(되돌릴 수 없음). 사람이 확정해야 함 */
+export function createFollowUp(
+  service: AdminService,
+  input: CreateFollowUpInput,
+  idempotencyKey: string,
+): Promise<FollowUpStartResponse> {
+  return requestJson(followUpsPath(service), { body: input, idempotencyKey, method: 'POST' });
+}
+
+/** F4 '등록됨' 평가 시작. 본문 없음. 사람이 확정해야 함 */
+export function startFollowUp(
+  service: AdminService,
+  id: string,
+  idempotencyKey: string,
+): Promise<FollowUpStartResponse> {
+  return requestJson(followUpsPath(service, `/${encodeURIComponent(id)}/start`), {
+    idempotencyKey,
+    method: 'POST',
+  });
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
