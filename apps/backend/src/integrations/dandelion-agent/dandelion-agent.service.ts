@@ -17,11 +17,15 @@ import {
 import type { AgentActor } from './dandelion-agent-actor';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { DandelionAgentActorResolver } from './dandelion-agent-actor';
-import { AGENT_RUN_IN_PROGRESS_RETRY_MS } from './dandelion-agent-constants';
+import {
+  AGENT_RUN_IN_PROGRESS_RETRY_MS,
+  AGENT_SUGGESTION_TIMEOUT_MS,
+} from './dandelion-agent-constants';
 import type { AgentDecision } from './dandelion-agent-decisions.service';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { DandelionAgentDecisionsService } from './dandelion-agent-decisions.service';
-import { AgentError } from './dandelion-agent-errors';
+import { AgentError, type FollowUpOp, mapFollowUpError } from './dandelion-agent-errors';
+import { buildFollowUpInput, buildMetricSuggestionInput } from './dandelion-agent-follow-ups';
 import { writeAgentLog } from './dandelion-agent-log';
 import {
   sanitizeAddMessage,
@@ -30,9 +34,13 @@ import {
   sanitizeConversationDetail,
   sanitizeConversationList,
   sanitizeCreateConversation,
+  sanitizeFollowUpCandidates,
   sanitizeFollowUpDetail,
   sanitizeFollowUpList,
+  sanitizeFollowUpStart,
   sanitizeMe,
+  sanitizeMetricObjects,
+  sanitizeMetricSuggestion,
   sanitizeReject,
   sanitizeRun,
 } from './dandelion-agent-sanitize';
@@ -46,6 +54,7 @@ import type {
   AgentListQueryDto,
   CreateAgentConversationDto,
 } from './dto/agent-request.dto';
+import type { CreateFollowUpDto, FollowUpMetricSuggestionDto } from './dto/follow-up-request.dto';
 
 @Injectable()
 export class DandelionAgentService {
@@ -236,6 +245,93 @@ export class DandelionAgentService {
     return sanitizeFollowUpDetail(body);
   }
 
+  // ── 후속 평가 시작 (ADR-0023). soine DB에 아무것도 쓰지 않는다(누가 시작했는지도 남기지 않음, 결정 6 R-A).
+  // 사람이 확정해야 함: 서비스 권한이 있는 관리자 누구나 시작할 수 있다(역할 검사 없음, 사용자 결정).
+
+  /** F1 평가 대상 후보(최근 실행 100개). GET이라 429는 한 번 다시. */
+  async listFollowUpCandidates(service: AdminService, request: Request) {
+    const actor = await this.actorFor(service, request);
+    const { body } = await this.client.json(
+      this.followUpCall(service, actor, 'candidates', 'GET', agentPath('follow-ups', 'candidates')),
+    );
+    return sanitizeFollowUpCandidates(body);
+  }
+
+  /** F2 지표에 쓸 객체와 속성 */
+  async listMetricObjects(service: AdminService, request: Request) {
+    const actor = await this.actorFor(service, request);
+    const { body } = await this.client.json(
+      this.followUpCall(
+        service,
+        actor,
+        'metric_objects',
+        'GET',
+        agentPath('follow-ups', 'metric-objects'),
+      ),
+    );
+    return sanitizeMetricObjects(body);
+  }
+
+  /**
+   * F3 평가 시작(등록하고 바로 관찰). 되돌릴 수 없다(화면이 확인 창으로 묻는다).
+   * 브라우저 Idempotency-Key를 그대로 넘기고 자동 재시도하지 않는다(401 이전 키 한 번은 예외).
+   */
+  async createFollowUp(
+    service: AdminService,
+    request: Request,
+    idempotencyKey: string,
+    dto: CreateFollowUpDto,
+  ) {
+    const actor = await this.actorFor(service, request);
+    const { body } = await this.client.json({
+      ...this.followUpCall(service, actor, 'create', 'POST', agentPath('follow-ups')),
+      body: buildFollowUpInput(dto),
+      idempotencyKey,
+    });
+    return sanitizeFollowUpStart(body);
+  }
+
+  /** F4 '등록됨' 평가 시작. 본문은 보내지 않는다. 자동 재시도 없음. */
+  async startFollowUp(
+    service: AdminService,
+    request: Request,
+    followUpId: string,
+    idempotencyKey: string,
+  ) {
+    const actor = await this.actorFor(service, request);
+    const { body } = await this.client.json({
+      ...this.followUpCall(
+        service,
+        actor,
+        'start',
+        'POST',
+        agentPath('follow-ups', followUpId, 'start'),
+      ),
+      idempotencyKey,
+    });
+    return sanitizeFollowUpStart(body);
+  }
+
+  /**
+   * F5 지표 자동 생성(단델리온 #63). 저장이 없어 멱등 키를 보내지 않는다. 시간 한도 30초, 자동 재시도 없음.
+   * AI 토큰을 쓴다(단델리온 하루 한도 429는 그대로 넘긴다).
+   */
+  async suggestMetric(service: AdminService, request: Request, dto: FollowUpMetricSuggestionDto) {
+    const actor = await this.actorFor(service, request);
+    const { body } = await this.client.json({
+      ...this.followUpCall(
+        service,
+        actor,
+        'suggest',
+        'POST',
+        agentPath('follow-ups', 'metric-suggestion'),
+      ),
+      body: buildMetricSuggestionInput(dto),
+      timeoutMs: AGENT_SUGGESTION_TIMEOUT_MS,
+    });
+    return sanitizeMetricSuggestion(body);
+  }
+
   /**
    * 실행 이벤트 SSE 중계 (ADR-0021 4). 위쪽 연결이 200이 아니면 SSE 헤더를 쓰기 전에 JSON 오류로 끝낸다.
    * 연결 한도: 1인·서비스당 3개(넘으면 가장 오래된 연결을 닫음), 전체 25개(넘으면 503 agent_busy).
@@ -315,6 +411,20 @@ export class DandelionAgentService {
     }
 
     return this.actors.resolve(request);
+  }
+
+  /** 후속 평가 호출: 로그 op는 follow_ups.<op>, 오류는 op별 대응(ADR-0023 8)을 먼저 본다. */
+  private followUpCall(
+    service: AdminService,
+    actor: AgentActor,
+    op: FollowUpOp,
+    method: 'GET' | 'POST',
+    path: string,
+  ): AgentCall {
+    return {
+      ...this.call(service, actor, `follow_ups.${op}`, method, path),
+      mapError: (status, code) => mapFollowUpError(op, status, code),
+    };
   }
 
   private call(

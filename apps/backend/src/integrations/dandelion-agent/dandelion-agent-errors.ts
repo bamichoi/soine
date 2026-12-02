@@ -33,6 +33,21 @@ export const AGENT_ERRORS = {
     message: '에이전트가 응답하지 않습니다. 잠시 뒤 다시 시도해 주세요.',
     status: 502,
   },
+  // 후속 평가 시작 전용 (ADR-0023 8)
+  follow_up_exists: { message: '이 결정은 이미 평가가 있습니다.', status: 409 },
+  follow_up_not_startable: {
+    message: '이미 시작했거나 시작할 수 없는 상태입니다.',
+    status: 409,
+  },
+  follow_up_suggestion_not_found: {
+    message: '지표를 자동으로 찾지 못했습니다. 직접 골라 주세요.',
+    status: 422,
+  },
+  follow_up_write_disabled: {
+    message: '평가 시작 기능이 아직 켜져 있지 않습니다. 운영 담당자에게 알려 주세요.',
+    status: 403,
+  },
+  idempotency_mismatch: { message: '내용이 바뀌었습니다. 다시 눌러 주세요.', status: 422 },
   internal_error: { message: '처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', status: 500 },
   login_required: { message: '다시 로그인해 주세요.', status: 401 },
   request_in_progress: {
@@ -124,4 +139,44 @@ export function mapUpstreamError(
 
   // 그 밖(5xx, 405 등 soine 쪽 잘못 포함)은 위쪽 오류
   return new AgentError('agent_upstream_error');
+}
+
+/** 후속 평가 쓰기·후보 호출 (ADR-0023 2의 F1~F5) */
+export type FollowUpOp = 'candidates' | 'metric_objects' | 'create' | 'start' | 'suggest';
+
+/**
+ * 후속 평가 호출만의 오류 대응(ADR-0023 8). 맞는 규칙이 없으면 null → mapUpstreamError(ADR-0021 8-1)로 넘긴다.
+ * 단델리온 message는 여기서도 넘기지 않는다.
+ */
+export function mapFollowUpError(
+  op: FollowUpOp,
+  status: number,
+  code: string | null,
+): AgentError | null {
+  // 키에 follow_ups.write(또는 read) 범위가 없음. 다른 403(role_not_allowed 등)은 그대로 agent_forbidden.
+  if (status === 403 && code === 'scope_denied') {
+    return new AgentError('follow_up_write_disabled');
+  }
+
+  if (status === 409 && code === 'conflict') {
+    if (op === 'create') {
+      return new AgentError('follow_up_exists');
+    }
+
+    if (op === 'start') {
+      return new AgentError('follow_up_not_startable');
+    }
+  }
+
+  // 같은 멱등 키에 다른 본문. 브라우저는 새 키를 만든다.
+  if (status === 422 && code === 'idempotency_mismatch' && (op === 'create' || op === 'start')) {
+    return new AgentError('idempotency_mismatch');
+  }
+
+  // 자동 생성의 422는 "AI가 지표를 못 찾음"이다(단델리온 #63).
+  if (status === 422 && op === 'suggest') {
+    return new AgentError('follow_up_suggestion_not_found');
+  }
+
+  return null;
 }

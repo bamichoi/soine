@@ -2,7 +2,21 @@
 // 단델리온 응답·이벤트를 그대로 흘리지 않는다. 명세에 있는 필드 중 화면에 필요한 것만 골라
 // soine 브라우저 계약(camelCase)으로 다시 만든다. 모르는 필드, 단델리온 내부 id(action_log_id 등),
 // 다른 직원 id(actor_external_id)는 넘기지 않는다. 문자열은 길이를 자른다.
-import { UUID_PATTERN } from './dandelion-agent-constants';
+// 예외: 후속 평가 후보(F1)만 action_log_id를 actionLogId로 넘긴다(ADR-0023 4-1, 사람이 확정함).
+import {
+  FOLLOW_UP_AGGREGATIONS,
+  FOLLOW_UP_CANDIDATES_MAX,
+  FOLLOW_UP_FILTER_VALUE_MAX_LENGTH,
+  FOLLOW_UP_FILTERS_MAX,
+  FOLLOW_UP_METRIC_LABEL_MAX_LENGTH,
+  FOLLOW_UP_METRIC_OBJECTS_MAX,
+  FOLLOW_UP_METRIC_PROPERTIES_MAX,
+  FOLLOW_UP_OBSERVATION_DAYS_MAX,
+  FOLLOW_UP_PROPERTY_PATTERN,
+  FOLLOW_UP_SUGGESTION_REASON_MAX_LENGTH,
+  UUID_PATTERN,
+} from './dandelion-agent-constants';
+import { AgentError } from './dandelion-agent-errors';
 
 export const TITLE_MAX = 200;
 export const TEXT_MAX = 2000;
@@ -29,7 +43,7 @@ const FOLLOW_UP_STATUSES = [
 const MESSAGE_ROLES = ['user', 'assistant'] as const;
 const MESSAGE_KINDS = ['answer', 'clarification', 'action_result'] as const;
 const PROFILES = ['viewer', 'operator', 'approver'] as const;
-const SCOPES = ['agent.chat', 'agent.actions', 'follow_ups.read'] as const;
+const SCOPES = ['agent.chat', 'agent.actions', 'follow_ups.read', 'follow_ups.write'] as const;
 const OBSERVATION_INTERVALS = ['none', 'daily', 'weekly'] as const;
 const ACTOR_KINDS = ['account', 'external', 'system'] as const;
 
@@ -444,6 +458,7 @@ function sanitizeFollowUpSummary(value: unknown) {
   return {
     action: action
       ? {
+          actionLabel: actionLabel(action),
           actorName: str(action.actor_name, 100),
           executedAt: dateTime(action.executed_at),
           summary: str(action.summary, TEXT_MAX),
@@ -474,13 +489,13 @@ export function sanitizeFollowUpList(value: unknown) {
  */
 export function sanitizeFollowUpDetail(value: unknown) {
   const source = obj(value);
-  const target = obj(source?.target);
   const actionLog = obj(source?.action_log);
   const result = obj(source?.result);
 
   return {
     actionLog: actionLog
       ? {
+          actionLabel: actionLabel(actionLog),
           actionType: str(actionLog.action_type, TITLE_MAX) ?? '',
           actorKind: oneOf(actionLog.actor_kind, ACTOR_KINDS),
           actorName: str(actionLog.actor_name, 100),
@@ -508,22 +523,204 @@ export function sanitizeFollowUpDetail(value: unknown) {
           verdict: str(result.verdict, TEXT_MAX),
         }
       : null,
-    target: {
-      background: str(target?.background, TEXT_MAX),
-      baseline: num(target?.baseline),
-      createdAt: dateTime(target?.created_at),
-      error: str(target?.error, TEXT_MAX),
-      goal: str(target?.goal, TEXT_MAX) ?? '',
-      id: uuid(target?.id),
-      metric: obj(target?.metric) ? boundedJson(target?.metric) : null,
-      observationDays: int(target?.observation_days),
-      observationInterval: oneOf(target?.observation_interval, OBSERVATION_INTERVALS),
-      observeUntil: dateTime(target?.observe_until),
-      status: str(target?.status, 40),
-      targetValue: num(target?.target_value),
-      updatedAt: dateTime(target?.updated_at),
-    },
+    target: sanitizeFollowUpTarget(source?.target),
   };
+}
+
+/**
+ * 평가 대상(FollowUpTarget). 상세·시작(F3)·등록됨 시작(F4) 응답이 같이 쓴다.
+ * action_log_id(단델리온 액션 로그 id)는 넘기지 않는다(ADR-0023 4-1: 후보 응답에만 넘김).
+ */
+export function sanitizeFollowUpTarget(value: unknown) {
+  const target = obj(value);
+
+  return {
+    background: str(target?.background, TEXT_MAX),
+    baseline: num(target?.baseline),
+    createdAt: dateTime(target?.created_at),
+    error: str(target?.error, TEXT_MAX),
+    goal: str(target?.goal, TEXT_MAX) ?? '',
+    id: uuid(target?.id),
+    metric: obj(target?.metric) ? boundedJson(target?.metric) : null,
+    observationDays: int(target?.observation_days),
+    observationInterval: oneOf(target?.observation_interval, OBSERVATION_INTERVALS),
+    observeUntil: dateTime(target?.observe_until),
+    status: str(target?.status, 40),
+    targetValue: num(target?.target_value),
+    updatedAt: dateTime(target?.updated_at),
+  };
+}
+
+// ─────────────────────────────── 후속 평가 시작 (ADR-0023 4) ───────────────────────────────
+
+/**
+ * 액션 한글 표시 이름 → soine `actionLabel`. 단델리온 필드 이름이 아직 확정되지 않았다(ADR-0023 4-3).
+ * TODO(단델리온 배포 뒤): 확정된 필드 이름 하나만 남긴다. 지금은 후보 이름을 차례로 본다.
+ * 화면은 actionLabel → summary → actionType 순으로 고른다(브라우저 followUpActionTitle).
+ */
+const ACTION_LABEL_FIELDS = ['action_label', 'action_display_name', 'display_name', 'label'];
+
+export function actionLabel(source: Obj): string | null {
+  for (const field of ACTION_LABEL_FIELDS) {
+    const value = str(source[field], TITLE_MAX)?.trim();
+
+    if (value) {
+      return value;
+    }
+  }
+
+  return null;
+}
+
+/** 지표 속성 이름(보이는 ASCII 1~100자). 틀리면 null(자르면 다른 이름이 되므로 자르지 않는다). */
+function propertyName(value: unknown): string | null {
+  return typeof value === 'string' && FOLLOW_UP_PROPERTY_PATTERN.test(value) ? value : null;
+}
+
+/** 조건 값: 문자열(200자)·유한한 숫자·참거짓·null. 그 밖은 undefined(깨진 값). */
+function filterValue(value: unknown): string | number | boolean | null | undefined {
+  if (value === null || typeof value === 'boolean') {
+    return value;
+  }
+
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : undefined;
+  }
+
+  return typeof value === 'string' && value.length <= FOLLOW_UP_FILTER_VALUE_MAX_LENGTH
+    ? value
+    : undefined;
+}
+
+/**
+ * F1 후보. 단델리온 액션 로그 id를 브라우저에 넘기는 유일한 곳이다(ADR-0023 4-1, 사람이 확정함).
+ * id가 UUID가 아닌 항목은 버린다. 100개까지.
+ */
+export function sanitizeFollowUpCandidates(value: unknown) {
+  const source = obj(value);
+
+  return {
+    items: list(source?.items, FOLLOW_UP_CANDIDATES_MAX, (item) => {
+      const candidate = obj(item);
+      const actionLogId = uuid(candidate?.action_log_id);
+
+      if (!candidate || !actionLogId) {
+        return null;
+      }
+
+      return {
+        actionLabel: actionLabel(candidate),
+        actionLogId,
+        actionType: str(candidate.action_type, TITLE_MAX) ?? '',
+        executedAt: dateTime(candidate.executed_at),
+        summary: str(candidate.summary, TEXT_MAX),
+      };
+    }),
+  };
+}
+
+/** F2 지표 객체·속성. 객체 200개, 객체당 속성 300개. label이 없으면 null(테이블 이름이면 그대로). */
+export function sanitizeMetricObjects(value: unknown) {
+  const source = obj(value);
+
+  return {
+    objectTypes: list(source?.object_types, FOLLOW_UP_METRIC_OBJECTS_MAX, (item) => {
+      const objectType = obj(item);
+      const id = uuid(objectType?.id);
+
+      if (!objectType || !id) {
+        return null;
+      }
+
+      return {
+        id,
+        label: str(objectType.label, TITLE_MAX),
+        properties: list(objectType.properties, FOLLOW_UP_METRIC_PROPERTIES_MAX, (entry) => {
+          const property = obj(entry);
+          const name = propertyName(property?.name);
+
+          if (!property || !name) {
+            return null;
+          }
+
+          return {
+            baseType: str(property.base_type, 40) ?? '',
+            description: str(property.description, TEXT_MAX) ?? '',
+            displayName: str(property.display_name, TITLE_MAX) ?? '',
+            name,
+          };
+        }),
+      };
+    }),
+  };
+}
+
+/**
+ * F5 지표 자동 생성 결과. 단델리온 #63 응답(구현 중, 가정한 형식):
+ * { metric:{label, object_type_id, aggregation, property, filters, time_property, compare_before},
+ *   target_value, observation_days(1~365|null), observation_interval(none|daily|weekly|null), reason }.
+ * TODO(#63 배포 뒤): 확정 응답 예시로 필드 이름·null 규칙을 맞춘다.
+ * metric이 깨졌으면(필수 칸 없음, 합계·평균에 속성 없음, 조건 형식 틀림) 502 agent_upstream_error.
+ * 목표값·기간·주기는 틀리면 null(화면이 채우지 않는다).
+ */
+export function sanitizeMetricSuggestion(value: unknown) {
+  const source = obj(value);
+  const metric = obj(source?.metric);
+  const label = str(metric?.label, FOLLOW_UP_METRIC_LABEL_MAX_LENGTH)?.trim() ?? '';
+  const objectTypeId = uuid(metric?.object_type_id);
+  const aggregation = oneOf(metric?.aggregation, FOLLOW_UP_AGGREGATIONS);
+
+  if (!metric || !label || !objectTypeId || !aggregation) {
+    throw new AgentError('agent_upstream_error');
+  }
+
+  const property = propertyName(metric.property);
+
+  if (aggregation !== 'count' && !property) {
+    throw new AgentError('agent_upstream_error');
+  }
+
+  const rawFilters = metric.filters ?? [];
+
+  if (!Array.isArray(rawFilters) || rawFilters.length > FOLLOW_UP_FILTERS_MAX) {
+    throw new AgentError('agent_upstream_error');
+  }
+
+  const filters = rawFilters.map((item) => {
+    const filter = obj(item);
+    const name = propertyName(filter?.property);
+    const filterVal = filterValue(filter?.value);
+
+    if (!filter || !name || filterVal === undefined) {
+      throw new AgentError('agent_upstream_error');
+    }
+
+    return { property: name, value: filterVal };
+  });
+  const timeProperty = propertyName(metric.time_property);
+  const days = int(source?.observation_days);
+
+  return {
+    metric: {
+      aggregation,
+      compareBefore: timeProperty !== null && bool(metric.compare_before) === true,
+      filters,
+      label,
+      objectTypeId,
+      property: aggregation === 'count' ? null : property,
+      timeProperty,
+    },
+    observationDays:
+      days !== null && days >= 1 && days <= FOLLOW_UP_OBSERVATION_DAYS_MAX ? days : null,
+    observationInterval: oneOf(source?.observation_interval, OBSERVATION_INTERVALS),
+    reason: str(source?.reason, FOLLOW_UP_SUGGESTION_REASON_MAX_LENGTH) ?? '',
+    targetValue: num(source?.target_value),
+  };
+}
+
+/** F3·F4 응답 { target } */
+export function sanitizeFollowUpStart(value: unknown) {
+  return { target: sanitizeFollowUpTarget(obj(value)?.target) };
 }
 
 // ─────────────────────────────── SSE 이벤트 ───────────────────────────────

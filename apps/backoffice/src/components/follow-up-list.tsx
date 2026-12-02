@@ -15,6 +15,7 @@ import {
   filterFollowUps,
   parseFollowUpFilter,
 } from '@/lib/agent-follow-up';
+import { followUpActionTitle } from '@/lib/agent-follow-up-start';
 import { formatShortDate, formatTime } from '@/lib/agent-format';
 import type { FollowUpSummary } from '@/lib/agent-types';
 import { useCurrentAdmin } from '@/lib/current-admin';
@@ -23,9 +24,11 @@ import {
   EMPTY_VALUE,
   FAINT_CLASS_NAME,
   FOCUS_CLASS_NAME,
+  PRIMARY_BUTTON_CLASS_NAME,
   SMALL_BUTTON_CLASS_NAME,
   TEXT_BUTTON_CLASS_NAME,
 } from '@/lib/ui';
+import { useFollowUpWriteScope } from '@/lib/use-follow-up-write-scope';
 
 // 후속 평가 목록 (docs/design/agent-chat.md 11-1·11-3·11-4). 단델리온에서 그때그때 가져오고 soine에 저장하지 않는다.
 // 커서 방식이라 페이지 번호 대신 "더 보기". 상태 거르기(?status=)는 받은 목록에서 한다.
@@ -54,8 +57,15 @@ function StatusCell({ item }: { item: FollowUpSummary }) {
   );
 }
 
+/** 대상 이름: 한글 표시 이름 → 요약 → 액션 이름(ADR-0023 4-3), 없으면 목표 */
 function targetName(item: FollowUpSummary): string {
-  return item.action?.type || item.goal || '후속 평가';
+  const action = item.action;
+  const title = followUpActionTitle(
+    action
+      ? { actionLabel: action.actionLabel, actionType: action.type, summary: action.summary }
+      : null,
+  );
+  return title.text || item.goal || '후속 평가';
 }
 
 function summaryText(item: FollowUpSummary): string {
@@ -69,6 +79,7 @@ export function FollowUpList() {
   const searchParams = useSearchParams();
   const filter = parseFollowUpFilter(searchParams.get('status'));
   const [state, setState] = useState<ListState>({ kind: 'loading' });
+  const writeScope = useFollowUpWriteScope(service);
   const loginPath = `/login?service=${service}`;
 
   const handleError = useCallback(
@@ -146,7 +157,14 @@ export function FollowUpList() {
 
   return (
     <>
-      <PageHead title="후속 평가" />
+      <PageHead controlsClassName="flex items-center" title="후속 평가">
+        {/* 범위가 없으면 그리지 않는다(꺼진 링크 금지). /me를 못 읽으면 보인다. */}
+        {writeScope === 'allowed' ? (
+          <Link className={PRIMARY_BUTTON_CLASS_NAME} href={`/${service}/follow-up/new`}>
+            평가 대상 후보
+          </Link>
+        ) : null}
+      </PageHead>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           <Chip onClick={() => setFilter('all')} pressed={filter === 'all'}>

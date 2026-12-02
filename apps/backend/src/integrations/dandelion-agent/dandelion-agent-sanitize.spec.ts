@@ -6,8 +6,13 @@ import {
   sanitizeApprove,
   sanitizeConversationList,
   sanitizeEvent,
+  sanitizeFollowUpCandidates,
   sanitizeFollowUpDetail,
+  sanitizeFollowUpList,
+  sanitizeFollowUpStart,
   sanitizeMe,
+  sanitizeMetricObjects,
+  sanitizeMetricSuggestion,
   sanitizeQuery,
   TITLE_MAX,
 } from './dandelion-agent-sanitize';
@@ -287,5 +292,221 @@ describe('response sanitizers', () => {
     expect(JSON.stringify(detail)).not.toContain('other-admin-id');
     expect(detail.result?.data).toEqual({ change: 1 });
     expect(detail.target).not.toHaveProperty('actionLogId');
+  });
+});
+
+describe('follow-up start sanitizers (ADR-0023 4)', () => {
+  const OBJECT_ID = '22222222-2222-4222-8222-222222222222';
+
+  it('keeps only allowed candidate fields, drops non-UUID ids and stops at 100', () => {
+    const items = [
+      {
+        action_label: '주말 가격 내리기',
+        action_log_id: ID.toUpperCase(),
+        action_type: 'lower_weekend_price',
+        executed_at: '2026-12-01T05:40:00Z',
+        internal: 'x',
+        summary: '주말 콘셉트 가격을 10% 내림',
+      },
+      { action_log_id: 'not-a-uuid', action_type: 'x', executed_at: null, summary: null },
+      ...Array.from({ length: 120 }, () => ({ action_log_id: ID, action_type: 'y' })),
+    ];
+    const result = sanitizeFollowUpCandidates({ items, secret: 'x' });
+
+    expect(result.items[0]).toEqual({
+      actionLabel: '주말 가격 내리기',
+      actionLogId: ID,
+      actionType: 'lower_weekend_price',
+      executedAt: '2026-12-01T05:40:00Z',
+      summary: '주말 콘셉트 가격을 10% 내림',
+    });
+    expect(result.items).toHaveLength(99);
+    expect(result).toEqual({ items: expect.any(Array) });
+  });
+
+  it('reads the Korean action label from one of the candidate field names', () => {
+    const read = (extra: Record<string, unknown>) =>
+      sanitizeFollowUpCandidates({ items: [{ action_log_id: ID, action_type: 'a', ...extra }] })
+        .items[0].actionLabel;
+
+    expect(read({ action_display_name: '표시' })).toBe('표시');
+    expect(read({ display_name: '표시2' })).toBe('표시2');
+    expect(read({ action_label: '  ' })).toBeNull();
+    expect(read({})).toBeNull();
+  });
+
+  it('adds actionLabel to list actions and detail action logs', () => {
+    const list = sanitizeFollowUpList({
+      items: [{ action: { label: '가격 내리기', type: 'x' }, id: ID, status: 'observing' }],
+    });
+    const detail = sanitizeFollowUpDetail({
+      action_log: { action_label: '가격 내리기', action_type: 'x', id: ID },
+      target: { id: ID },
+    });
+
+    expect(list.items[0].action?.actionLabel).toBe('가격 내리기');
+    expect(detail.actionLog?.actionLabel).toBe('가격 내리기');
+  });
+
+  it('limits metric objects and properties and drops unknown fields', () => {
+    const result = sanitizeMetricObjects({
+      object_types: [
+        {
+          id: OBJECT_ID,
+          label: null,
+          properties: [
+            {
+              base_type: 'integer',
+              description: '결제 금액',
+              display_name: '금액',
+              name: 'amount',
+              sql: 'x',
+            },
+            { base_type: 'string', display_name: '한글', name: '한글이름' },
+            ...Array.from({ length: 400 }, (_, index) => ({
+              base_type: 'date',
+              name: `p${index}`,
+            })),
+          ],
+          schema: 'goodplace',
+          table: 'reservation_payments',
+        },
+        { id: 'bad', label: 'x', properties: [] },
+        ...Array.from({ length: 250 }, () => ({ id: OBJECT_ID, label: '예약', properties: [] })),
+      ],
+    });
+
+    expect(result.objectTypes).toHaveLength(199);
+    expect(result.objectTypes[0]).toEqual({
+      id: OBJECT_ID,
+      label: null,
+      properties: expect.any(Array),
+    });
+    expect(result.objectTypes[0].properties[0]).toEqual({
+      baseType: 'integer',
+      description: '결제 금액',
+      displayName: '금액',
+      name: 'amount',
+    });
+    // 한글 이름은 버리고, 300개까지 자른 뒤 남는 것만
+    expect(result.objectTypes[0].properties).toHaveLength(299);
+    expect(JSON.stringify(result)).not.toContain('reservation_payments');
+  });
+
+  it('turns a metric suggestion into camelCase and keeps only allowed fields', () => {
+    const result = sanitizeMetricSuggestion({
+      metric: {
+        aggregation: 'count',
+        compare_before: true,
+        filters: [
+          { property: 'weekday_kind', value: '주말' },
+          { property: 'paid', value: null },
+        ],
+        label: '주말 예약 건수',
+        object_type_id: OBJECT_ID.toUpperCase(),
+        property: 'amount',
+        time_property: 'reserved_on',
+        table: 'x',
+      },
+      observation_days: 30,
+      observation_interval: 'weekly',
+      reason: '목표가 주말 예약이라서',
+      sql: 'x',
+      target_value: 120,
+    });
+
+    expect(result).toEqual({
+      metric: {
+        aggregation: 'count',
+        compareBefore: true,
+        filters: [
+          { property: 'weekday_kind', value: '주말' },
+          { property: 'paid', value: null },
+        ],
+        label: '주말 예약 건수',
+        objectTypeId: OBJECT_ID,
+        property: null,
+        timeProperty: 'reserved_on',
+      },
+      observationDays: 30,
+      observationInterval: 'weekly',
+      reason: '목표가 주말 예약이라서',
+      targetValue: 120,
+    });
+  });
+
+  it('nulls out-of-range suggestion values and compareBefore without a time property', () => {
+    const result = sanitizeMetricSuggestion({
+      metric: {
+        aggregation: 'sum',
+        compare_before: true,
+        label: '합계',
+        object_type_id: OBJECT_ID,
+        property: 'amount',
+      },
+      observation_days: 400,
+      observation_interval: 'monthly',
+      target_value: 'many',
+    });
+
+    expect(result.metric.compareBefore).toBe(false);
+    expect(result.observationDays).toBeNull();
+    expect(result.observationInterval).toBeNull();
+    expect(result.targetValue).toBeNull();
+    expect(result.reason).toBe('');
+  });
+
+  it.each([
+    ['no metric', {}],
+    ['no label', { metric: { aggregation: 'count', object_type_id: OBJECT_ID } }],
+    ['bad object id', { metric: { aggregation: 'count', label: 'a', object_type_id: 'x' } }],
+    ['bad aggregation', { metric: { aggregation: 'max', label: 'a', object_type_id: OBJECT_ID } }],
+    [
+      'sum without property',
+      { metric: { aggregation: 'sum', label: 'a', object_type_id: OBJECT_ID } },
+    ],
+    [
+      'broken filter',
+      {
+        metric: {
+          aggregation: 'count',
+          filters: [{ property: 'a', value: { x: 1 } }],
+          label: 'a',
+          object_type_id: OBJECT_ID,
+        },
+      },
+    ],
+    [
+      'too many filters',
+      {
+        metric: {
+          aggregation: 'count',
+          filters: Array.from({ length: 21 }, () => ({ property: 'a', value: 1 })),
+          label: 'a',
+          object_type_id: OBJECT_ID,
+        },
+      },
+    ],
+  ])('answers 502 for a broken suggestion (%s)', (_label, body) => {
+    expect(() => sanitizeMetricSuggestion(body)).toThrow(
+      expect.objectContaining({ code: 'agent_upstream_error', status: 502 }),
+    );
+  });
+
+  it('drops action_log_id from start responses', () => {
+    const result = sanitizeFollowUpStart({
+      target: { action_log_id: ID, goal: '목표', id: ID, status: 'observing' },
+    });
+
+    expect(result.target).toMatchObject({ goal: '목표', id: ID, status: 'observing' });
+    expect(JSON.stringify(result)).not.toContain('action_log_id');
+    expect(result.target).not.toHaveProperty('actionLogId');
+  });
+
+  it('passes the follow_ups.write scope from /me', () => {
+    expect(sanitizeMe({ scopes: ['follow_ups.read', 'follow_ups.write'] }).scopes).toEqual([
+      'follow_ups.read',
+      'follow_ups.write',
+    ]);
   });
 });
