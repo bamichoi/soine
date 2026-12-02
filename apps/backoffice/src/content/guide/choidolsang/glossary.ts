@@ -21,7 +21,7 @@ export const choidolsangGlossaryGuide: GuideArticlePart = {
           term: '거절한 고객',
         },
         {
-          meaning: '연락은 했지만 아직 예약하지 않은 고객이에요. 달력에는 보이지 않아요.',
+          meaning: '문의만 하고 결국 예약하지 않은 고객이에요. 달력에는 보이지 않아요.',
           term: '예약하지 않은 고객',
         },
         {
