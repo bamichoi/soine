@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>백오피스 시안 - 후속 평가 시작</title>
+<style>
+  /* apps/backoffice/src/app/globals.css 토큰과 같은 값. 명세: follow-up-start.md
+     보기: 주소 끝 #dark / #light. 캡처용 #capture. 예: #dark,capture
+     왼쪽 색 막대(inset 3px 등)는 쓰지 않는다. */
+  :root {
+    color-scheme: light;
+    --background: #f4f6f9; --surface: #ffffff; --foreground: #1d2433; --muted: #667085; --line: #d9dee6;
+    --brand: #094ea3; --brand-hover: #0b5cc0; --brand-strong: #073b7b; --brand-soft: #e6eef8;
+    --error: #b42318; --error-soft: #fef3f2; --success: #067647; --success-soft: #ecfdf3;
+    --warning: #b54708; --warning-soft: #fffaeb; --on-accent: #ffffff;
+    --backdrop: rgb(0 0 0 / 0.4);
+    --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.06);
+    --shadow-sm: 0 2px 6px rgba(16, 24, 40, 0.1);
+    --shadow-lift: 0 4px 16px rgba(16, 24, 40, 0.06);
+    --shadow-pop: 0 12px 40px rgba(16, 24, 40, 0.16);
+    --shadow-fill: 0 1px 2px rgba(16, 24, 40, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+    --shadow-fill-hover: 0 4px 12px rgba(9, 78, 163, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+    --canvas: #dde1e7;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --background: #1d2025; --surface: #22252b; --foreground: #e4e6ea; --muted: #8d929b; --line: #30343b;
+    --brand: #8eb2ea; --brand-hover: #a8c4f0; --brand-strong: #c3d7f6; --brand-soft: #28303c;
+    --error: #e0857c; --error-soft: #3a2a29; --success: #7fc79a; --success-soft: #22332a;
+    --warning: #e3b06a; --warning-soft: #3a3124; --on-accent: #1a1d21;
+    --backdrop: rgb(0 0 0 / 0.5);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --shadow-sm: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 2px 6px rgba(0, 0, 0, 0.4);
+    --shadow-lift: 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 16px 48px rgba(0, 0, 0, 0.6);
+    --shadow-fill: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    --shadow-fill-hover: 0 4px 12px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    --canvas: #121418;
+  }
+  :root {
+    --faint: color-mix(in srgb, var(--muted) 70%, transparent);
+    --line-60: color-mix(in srgb, var(--line) 60%, transparent);
+    --line-40: color-mix(in srgb, var(--line) 40%, transparent);
+    --bg-60: color-mix(in srgb, var(--background) 60%, transparent);
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 72px 0 64px; background: var(--canvas); color: var(--foreground);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+    font-size: 14px; line-height: 1.5; }
+  h1, h2, h3, h4, p, dl, dd { margin: 0; }
+  ul, ol { list-style: none; margin: 0; padding: 0; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  a { color: inherit; text-decoration: none; }
+  a, button, select, label[for], input[type="checkbox"] { cursor: pointer; }
+  button:disabled, button[aria-disabled="true"], input:disabled, select:disabled { cursor: default; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 0; }
+  .num { font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  svg.s16 { width: 16px; height: 16px; } svg.s14 { width: 14px; height: 14px; }
+  .faint { color: var(--faint); }
+  .muted { color: var(--muted); }
+
+  /* 시안 틀(시안 전용) */
+  .caption { width: 1200px; margin: 0 auto 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .caption b { color: var(--foreground); }
+  .section-title { width: 1200px; margin: 56px auto 14px; font-size: 20px; font-weight: 800; }
+  .viewer { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 100; display: flex; gap: 12px; align-items: center;
+    padding: 6px 6px 6px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-pop); font-size: 13px; font-weight: 600; color: var(--muted); }
+  .seg { display: inline-flex; padding: 4px; border-radius: 14px; background: var(--line); }
+  .seg button { border-radius: 10px; padding: 6px 14px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-xs); }
+  body.capture { padding-top: 32px; }
+  body.capture .viewer { display: none; }
+
+  /* 본문 자리: 사이드 메뉴(240) 뺀 1440 화면 본문 = 1200. 여백 p-8(위 8) */
+  .page { width: 1200px; margin: 0 auto; background: var(--background); padding: 8px 32px 32px; }
+  .page .w4 { max-width: 896px; }
+  .phone { width: 375px; background: var(--background); padding: 16px; flex: none; }
+  .phones { width: 1200px; margin: 0 auto; display: flex; gap: 32px; align-items: flex-start; }
+
+  /* 제목 줄 (PageHead) */
+  .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 8px 0 20px; }
+  .title-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .head h2 { font-size: 26px; line-height: 1.25; font-weight: 800; letter-spacing: -0.02em; }
+  .head h2 em { font-style: normal; margin-left: 8px; font-size: 17px; font-weight: 700; color: var(--brand); }
+  .help-btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--faint); }
+  .help-btn:hover { background: var(--surface); color: var(--foreground); }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; color: var(--muted); }
+  .meta .mono { font-size: 13px; color: var(--foreground); }
+  .phone .head { margin-top: 0; }
+  .phone .head .controls { width: 100%; }
+  .back { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--muted); margin-bottom: 8px; border-radius: 6px; }
+  .back:hover { color: var(--foreground); }
+
+  /* 버튼 (lib/ui.tsx) */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; border: 1px solid transparent; flex: none;
+    transition: color .15s, background-color .15s, border-color .15s, box-shadow .15s, transform .15s; }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled, .btn[aria-disabled="true"] { opacity: .45; box-shadow: none; }
+  .btn:disabled { pointer-events: none; }
+  .btn.sm { height: 32px; padding: 0 12px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+  .btn.md { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14px; font-weight: 700; }
+  .btn.sub { border-color: var(--line); background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-xs); }
+  .btn.sub:hover { border-color: color-mix(in srgb, var(--muted) 45%, transparent); background: var(--background); box-shadow: var(--shadow-sm); }
+  .btn.sub svg { color: var(--brand); }
+  .btn.primary { background: var(--brand); color: var(--on-accent); box-shadow: var(--shadow-fill); }
+  .btn.primary:hover { background: var(--brand-hover); box-shadow: var(--shadow-fill-hover); }
+  .icon-btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--muted); flex: none; }
+  .icon-btn:hover { background: var(--background); color: var(--foreground); }
+  .icon-btn:disabled { opacity: .4; }
+  .text-btn { font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; border-radius: 6px; text-underline-offset: 4px; }
+  .text-btn:hover { color: var(--foreground); text-decoration: underline; }
+
+  /* 배지·태그·칩 */
+  .badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: default; }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+  .t-muted { background: var(--background); color: var(--muted); }
+  .t-idle { background: var(--warning-soft); color: var(--warning); }
+  .tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: default; background: var(--background); color: var(--muted); }
+  .tag.ai { height: 20px; padding: 0 6px; font-size: 11px; gap: 3px; background: var(--brand-soft); color: var(--brand); vertical-align: 1px; margin-left: 6px; }
+  .chip { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; transition: background-color .15s, color .15s; }
+  .chip.card { background: var(--background); color: var(--muted); }
+  .chip.card:hover { background: var(--line-60); color: var(--foreground); }
+  .chip.page { background: var(--surface); color: var(--muted); }
+  .chip.page:hover { color: var(--foreground); box-shadow: inset 0 0 0 1px var(--line); }
+  .chip[aria-pressed="true"] { background: var(--foreground); color: var(--surface); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  .spin { width: 14px; height: 14px; flex: none; border-radius: 999px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+  /* 카드·안내 */
+  .card { border-radius: 18px; background: var(--surface); }
+  .hero { border-radius: 20px; background: var(--surface); padding: 28px 32px; }
+  .phone .hero { padding: 20px; }
+  .notice { border-radius: 18px; background: var(--surface); padding: 40px 24px; text-align: center; font-size: 14px; color: var(--muted); }
+  .notice.err { display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--error); }
+  .box { border-radius: 14px; background: var(--background); padding: 14px 16px; font-size: 14px; }
+  .error-box { border-radius: 12px; background: var(--error-soft); padding: 12px 16px; font-size: 14px; color: var(--error); }
+  .warn-box { border-radius: 12px; background: var(--warning-soft); padding: 12px 16px; font-size: 14px; color: var(--warning); }
+  .ok-box { border-radius: 12px; background: var(--success-soft); padding: 12px 16px; font-size: 14px; color: var(--success); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .ok-box .icon-btn { color: var(--success); width: 28px; height: 28px; }
+
+  /* 목록 필터 줄 */
+  .filter-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .fetched { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--faint); }
+
+  /* 후보 표 */
+  .table-wrap { border-radius: 18px; background: var(--surface); overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+  th { height: 48px; padding: 0 20px; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; border-bottom: 1px solid var(--line-60); }
+  td { padding: 14px 20px; border-bottom: 1px solid var(--line-40); }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr { cursor: pointer; transition: background-color .15s; }
+  tbody tr:hover { background: var(--bg-60); }
+  tbody tr:hover .go { color: var(--brand); transform: translateX(2px); }
+  .go { color: var(--faint); transition: transform .15s, color .15s; display: block; }
+  .t-when { width: 150px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .t-title { font-weight: 600; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t-title .mono { font-size: 13px; }
+  .t-sum { color: var(--muted); max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* 모바일 카드 줄 */
+  .mrow { display: block; border-radius: 18px; background: var(--surface); padding: 14px 16px; margin-bottom: 8px; transition: box-shadow .15s; }
+  .mrow:hover { box-shadow: var(--shadow-lift); }
+  .mrow .when { font-size: 12px; color: var(--faint); }
+  .mrow .ttl { display: block; margin-top: 4px; font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mrow .sum { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; font-size: 13px; color: var(--muted); }
+
+  /* 고른 결정 카드 */
+  .picked { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 16px 24px; margin-bottom: 12px; }
+  .picked .lbl { font-size: 12px; color: var(--faint); }
+  .picked .ttl { margin-top: 2px; font-size: 16px; font-weight: 700; }
+  .picked .sum { margin-top: 2px; font-size: 14px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .phone .picked { flex-direction: column; gap: 8px; padding: 14px 16px; }
+
+  /* 폼 */
+  .form { display: flex; flex-direction: column; gap: 32px; }
+  .sec { display: flex; flex-direction: column; gap: 16px; }
+  .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
+  .sec-head h3 { font-size: 15px; font-weight: 700; }
+  .field { display: grid; grid-template-columns: 9rem 1fr; gap: 16px; }
+  .field > label, .field > .lbl { padding-top: 12px; font-size: 14px; font-weight: 600; }
+  .field .req { color: var(--error); margin-left: 2px; }
+  .field .ctl { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .phone .field { grid-template-columns: 1fr; gap: 8px; }
+  .phone .field > label, .phone .field > .lbl { padding-top: 0; }
+  .input { height: 44px; width: 100%; border-radius: 12px; border: 1px solid transparent; background: var(--background); padding: 0 14px; font-size: 15px; outline: none; }
+  .input::placeholder { color: var(--faint); }
+  .input:focus { border-color: var(--brand); background: var(--surface); }
+  .input:disabled, .input[readonly] { opacity: .6; }
+  textarea.input { height: auto; padding: 12px 14px; line-height: 1.6; resize: vertical; }
+  select.input { appearance: none; padding-right: 36px; background-image: none; }
+  .sel { position: relative; }
+  .sel svg { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+  .unit-wrap { position: relative; width: 128px; }
+  .unit-wrap .input { padding-right: 36px; }
+  .unit { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; color: var(--muted); pointer-events: none; }
+  .w-160 { width: 160px; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .count { font-size: 12px; color: var(--faint); text-align: right; }
+  .count.over { color: var(--error); }
+  .f-err { font-size: 12px; color: var(--error); }
+  .check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; font-weight: 600; }
+  .check input { width: 18px; height: 18px; accent-color: var(--brand); margin: 0; }
+  .check.off { opacity: .45; cursor: default; }
+
+  /* 조건 줄 */
+  .conds { display: flex; flex-direction: column; gap: 8px; }
+  .cond { display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 32px; align-items: center; gap: 8px; }
+  .cond .eq { text-align: center; color: var(--muted); font-weight: 700; }
+  .phone .cond { grid-template-columns: minmax(0, 1fr) 32px; }
+  .phone .cond .eq { display: none; }
+  .phone .cond .sel { grid-column: 1 / -1; }
+
+  /* 지표 요약 */
+  .metric { border-radius: 14px; background: var(--background); padding: 16px 18px; }
+  .metric-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .metric .name { font-size: 15px; font-weight: 700; }
+  .metric .line { margin-top: 2px; font-size: 13px; color: var(--muted); }
+  .metric .why { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-60); }
+  .metric .why h4 { font-size: 12px; font-weight: 600; color: var(--muted); }
+  .metric .why p { margin-top: 2px; font-size: 14px; line-height: 1.6; }
+  .editor { display: flex; flex-direction: column; gap: 16px; padding-top: 4px; }
+  .end-line { border-radius: 14px; background: var(--background); padding: 12px 16px; font-size: 14px; }
+  .end-line b { font-weight: 700; }
+  .actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 32px; }
+  .actions .todo { margin-right: auto; font-size: 13px; color: var(--muted); }
+  .phone .actions { flex-wrap: wrap; }
+  .phone .actions .todo { width: 100%; }
+  .phone .actions .btn { flex: 1; }
+
+  /* 상태 모음 */
+  .states { width: 1200px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .state { background: var(--background); padding: 16px; border-radius: 4px; }
+  .state > .cap { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
+  .state .hero { padding: 20px 24px; }
+  .three { width: 1200px; margin: 0 auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+
+  /* 상세 시트 */
+  .sheet { border-radius: 18px; background: var(--surface); padding: 4px 28px; }
+  .grp { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 24px; padding: 18px 0; border-top: 1px solid var(--line-60); }
+  .grp:first-child { border-top: 0; }
+  .grp h3 { font-size: 14px; font-weight: 700; }
+  .grp dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 24px; }
+  .grp dt { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .grp dd { margin-top: 3px; font-size: 15px; font-weight: 600; }
+  .grp dd small { display: block; font-size: 12px; font-weight: 500; color: var(--faint); }
+  .span2 { grid-column: span 2; }
+
+  /* 확인 창 */
+  .dlg-stage { width: 1200px; height: 520px; margin: 0 auto; position: relative; background: var(--background); overflow: hidden; }
+  .dlg-stage .scrim { position: absolute; inset: 0; background: var(--backdrop); }
+  .dlg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 416px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow-pop); padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+  .dlg h2 { font-size: 18px; font-weight: 800; }
+  .dlg dl { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px 12px; font-size: 14px; }
+  .dlg dt { font-size: 13px; font-weight: 600; color: var(--muted); padding-top: 1px; }
+  .dlg dd { font-weight: 600; min-width: 0; }
+  .dlg dd small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .dlg .note { border-radius: 12px; background: var(--warning-soft); color: var(--warning); padding: 10px 14px; font-size: 13px; font-weight: 600; }
+  .dlg .btns { display: flex; justify-content: flex-end; gap: 8px; }
+  .phone-dlg { position: relative; width: 375px; height: 640px; background: var(--background); overflow: hidden; flex: none; }
+  .phone-dlg .dlg { width: calc(100% - 32px); }
+  .phone-dlg .scrim { position: absolute; inset: 0; background: var(--backdrop); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="sparkles" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M19 15v4M17 17h4M5 3v3M3.5 4.5h3"/></symbol>
+  <symbol id="chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="help-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.85.85c0 1.65-2.45 2.2-2.45 3.6"/><path d="M12 17h.01"/></symbol>
+</svg>
+
+<div class="viewer">화면 모드
+  <div class="seg"><button type="button" data-theme-btn="light" aria-pressed="true">라이트</button><button type="button" data-theme-btn="dark" aria-pressed="false">다크</button></div>
+</div>
+
+<!-- ===================================================================== ① 목록 제목 줄 -->
+<h2 class="section-title">① 후속 평가 목록 — 제목 줄에 [평가 대상 후보]</h2>
+<p class="caption">데스크톱 본문(1440 화면에서 메뉴 240을 뺀 1200). <b>follow_ups.write 범위가 없으면 버튼을 숨긴다.</b> 아래 칩·표는 지금 그대로.</p>
+<div class="page">
+  <div class="head">
+    <div class="title-line"><h2>후속 평가</h2><button class="help-btn" type="button" aria-label="이 화면 도움말"><svg class="i s16"><use href="#help-circle"/></svg></button></div>
+    <div class="controls"><a class="btn md primary" href="#candidates">평가 대상 후보</a></div>
+  </div>
+  <div class="filter-line">
+    <div class="chips"><button class="chip page" aria-pressed="true" type="button">전체</button><button class="chip page" aria-pressed="false" type="button">등록됨</button><button class="chip page" aria-pressed="false" type="button">관찰 중</button><button class="chip page" aria-pressed="false" type="button">평가 중</button><button class="chip page" aria-pressed="false" type="button">평가 완료</button><button class="chip page" aria-pressed="false" type="button">평가 실패</button></div>
+    <p class="fetched">단델리온 기준 · 오후 2:40에 가져옴 <button class="text-btn" type="button">새로 읽기</button></p>
+  </div>
+</div>
+
+<!-- ===================================================================== ② 후보 목록 -->
+<h2 class="section-title" id="candidates">② 평가 대상 후보 <span class="mono" style="font-size:14px;font-weight:600;color:var(--muted)">/follow-up/new</span></h2>
+<p class="caption">행 전체가 링크(<b>?candidate=</b>로 폼 열기). 결정 이름 = 한글 표시 이름 → 요약 → 액션 이름. 이름이 요약이면 요약 칸은 <b>-</b>. 액션 이름(영문)으로 떨어지면 고정폭 글꼴.</p>
+<div class="page">
+  <div class="head">
+    <div class="title-line"><h2>평가 대상 후보<em class="num">5건</em></h2><button class="help-btn" type="button" aria-label="이 화면 도움말"><svg class="i s16"><use href="#help-circle"/></svg></button></div>
+  </div>
+  <p class="warn-box" role="status" style="margin-bottom:12px">이 결정은 이미 평가가 있어요. 후보 목록을 새로 불러왔어요.</p>
+  <div class="filter-line" style="justify-content:flex-end">
+    <p class="fetched">단델리온 기준 · 오후 2:41에 가져옴 <button class="text-btn" type="button">새로 읽기</button></p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <caption class="sr-only">평가 대상 후보 5건</caption>
+      <thead><tr><th scope="col">실행</th><th scope="col">결정</th><th scope="col">요약</th><th scope="col"><span class="sr-only">고르기</span></th></tr></thead>
+      <tbody>
+        <tr><td class="t-when num">12. 1. 오후 2:40</td><td class="t-title"><a href="#form">주말 콘셉트 가격 내리기</a></td><td class="t-sum">모던돌상 주말 가격을 25만 원에서 22만 원으로 내림</td><td style="width:52px"><svg class="i s16 go" aria-hidden="true"><use href="#chevron-right"/></svg></td></tr>
+        <tr><td class="t-when num">11. 29. 오전 10:12</td><td class="t-title"><a href="#form">예약 취소·환불</a></td><td class="t-sum">예약 VQR8GVCP 취소, 50,000원 환불</td><td><svg class="i s16 go" aria-hidden="true"><use href="#chevron-right"/></svg></td></tr>
+        <tr><td class="t-when num">11. 27. 오후 5:03</td><td class="t-title"><a href="#form">인스타그램 광고 예산 늘리기</a></td><td class="t-sum"><span class="faint">-</span></td><td><svg class="i s16 go" aria-hidden="true"><use href="#chevron-right"/></svg></td></tr>
+        <tr><td class="t-when num">11. 25. 오후 1:20</td><td class="t-title"><a href="#form"><span class="mono" translate="no">concept.update_price</span></a></td><td class="t-sum"><span class="faint">-</span></td><td><svg class="i s16 go" aria-hidden="true"><use href="#chevron-right"/></svg></td></tr>
+        <tr><td class="t-when num">11. 20. 오전 9:45</td><td class="t-title"><a href="#form">평일 오전 할인 시작</a></td><td class="t-sum">평일 오전 10~12시 예약 10% 할인</td><td><svg class="i s16 go" aria-hidden="true"><use href="#chevron-right"/></svg></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+<p class="caption" style="margin-top:16px">후보 화면 상태 (불러오는 중은 기존 "불러오고 있습니다.")</p>
+<div class="three">
+  <div class="state"><p class="cap">빈 목록</p><p class="notice">평가를 시작할 수 있는 중요 결정이 없어요.</p></div>
+  <div class="state"><p class="cap">가져오기 실패 (5xx·시간 초과)</p><div class="notice err" role="alert"><p>후보를 가져오지 못했어요. 다시 시도해 주세요.</p><button class="btn sm sub" type="button">다시 시도</button></div></div>
+  <div class="state"><p class="cap">범위 없음 (/me 또는 403)</p><p class="notice">평가 시작 기능이 아직 켜져 있지 않아요.<br />운영 담당자에게 알려 주세요.</p></div>
+</div>
+
+<!-- ===================================================================== ③ 폼 -->
+<h2 class="section-title" id="form">③ 평가 시작 폼 — AI 추천을 받고 [바꾸기]로 펼친 모습</h2>
+<p class="caption">max-w-4xl(896). 목표·배경 → 지표 → 목표값·관찰 → 버튼. AI가 채우고 아직 직원이 안 고친 칸에만 <b>AI</b> 태그.</p>
+<div class="page">
+  <div class="w4">
+    <div class="head">
+      <div class="title-line"><h2>평가 시작</h2><button class="help-btn" type="button" aria-label="이 화면 도움말"><svg class="i s16"><use href="#help-circle"/></svg></button></div>
+    </div>
+
+    <section class="card picked" aria-label="고른 결정">
+      <div style="min-width:0">
+        <p class="lbl num">고른 결정 · 12. 1. 오후 2:40 실행</p>
+        <p class="ttl">주말 콘셉트 가격 내리기</p>
+        <p class="sum">모던돌상 주말 가격을 25만 원에서 22만 원으로 내림</p>
+      </div>
+      <a class="text-btn" href="#candidates" style="margin-top:2px">다른 결정 고르기</a>
+    </section>
+
+    <form class="hero form" onsubmit="return false">
+      <section class="sec" aria-labelledby="s1">
+        <h3 id="s1" class="sr-only">목표와 배경</h3>
+        <div class="field"><label for="goal">목표<span class="req" aria-hidden="true">*</span></label>
+          <div class="ctl"><textarea class="input" id="goal" rows="2" required>주말 예약을 다시 늘린다</textarea></div></div>
+        <div class="field"><label for="bg">실행 배경<span class="req" aria-hidden="true">*</span></label>
+          <div class="ctl"><textarea class="input" id="bg" rows="3" required>11월 주말 예약이 지난해 같은 달보다 20% 줄었다. 가격이 다른 곳보다 높다는 문의가 많아 주말 가격을 내렸다.</textarea></div></div>
+      </section>
+
+      <section class="sec" aria-labelledby="s2">
+        <div class="sec-head">
+          <h3 id="s2">지표</h3>
+          <button class="btn md sub" type="button"><svg class="i s16" aria-hidden="true"><use href="#sparkles"/></svg>다시 생성</button>
+        </div>
+        <div class="metric">
+          <div class="metric-top">
+            <div style="min-width:0">
+              <p class="name">주말 예약 건수</p>
+              <p class="line">예약 건수 · 요일 구분 = 주말 · 예약일 기준 · 실행 전과 비교</p>
+            </div>
+            <button class="text-btn" type="button" aria-expanded="true" aria-controls="editor">접기</button>
+          </div>
+          <div class="why">
+            <h4>AI가 고른 이유</h4>
+            <p>목표가 주말 예약을 늘리는 것이라 주말 예약 건수를 가격을 내리기 전과 같은 기간으로 비교하는 것이 가장 바로 보여 줘요.</p>
+          </div>
+        </div>
+        <div class="editor" id="editor">
+          <div class="field"><label for="m-label">지표 이름<span class="req" aria-hidden="true">*</span></label>
+            <div class="ctl"><input class="input" id="m-label" value="주말 예약 건수" /></div></div>
+          <div class="field"><label for="m-obj">대상<span class="req" aria-hidden="true">*</span></label>
+            <div class="ctl"><div class="sel"><select class="input" id="m-obj"><option>예약</option><option>문의</option><option>콘셉트</option><optgroup label="표시 이름 없음"><option>reservation_payments</option></optgroup></select><svg class="i s16" aria-hidden="true"><use href="#chevron-down"/></svg></div>
+            <p class="hint">고객이 잡은 돌상 예약 한 건</p></div></div>
+          <div class="field"><span class="lbl" id="m-agg-l">세는 방법</span>
+            <div class="ctl"><fieldset class="chips" aria-labelledby="m-agg-l"><button class="chip card" type="button" aria-pressed="true">건수</button><button class="chip card" type="button" aria-pressed="false">합계</button><button class="chip card" type="button" aria-pressed="false">평균</button></fieldset></div></div>
+          <div class="field"><span class="lbl" id="m-cond-l">조건</span>
+            <div class="ctl">
+              <ul class="conds" aria-labelledby="m-cond-l">
+                <li class="cond">
+                  <div class="sel"><select class="input" aria-label="조건 1 속성"><option>요일 구분</option></select><svg class="i s16" aria-hidden="true"><use href="#chevron-down"/></svg></div>
+                  <span class="eq" aria-hidden="true">=</span>
+                  <input class="input" aria-label="조건 1 값" value="주말" />
+                  <button class="icon-btn" type="button" aria-label="조건 1 지우기"><svg class="i s16"><use href="#x"/></svg></button>
+                </li>
+              </ul>
+              <div><button class="btn sm sub" type="button"><svg class="i s14" aria-hidden="true" style="color:var(--muted)"><use href="#plus"/></svg>조건 추가</button></div>
+            </div></div>
+          <div class="field"><label for="m-time">기준 시각</label>
+            <div class="ctl"><div class="sel"><select class="input" id="m-time"><option>없음 (지금 값을 봐요)</option><option selected>예약일</option><option>등록일</option></select><svg class="i s16" aria-hidden="true"><use href="#chevron-down"/></svg></div></div></div>
+          <div class="field"><span class="lbl" aria-hidden="true"></span>
+            <div class="ctl"><label class="check"><input type="checkbox" checked />실행 전 같은 기간과 비교해요</label></div></div>
+        </div>
+      </section>
+
+      <section class="sec" aria-labelledby="s3">
+        <h3 id="s3">목표값과 관찰</h3>
+        <div class="field"><label for="tv">목표값</label>
+          <div class="ctl"><input class="input w-160 num" id="tv" inputmode="decimal" placeholder="선택" value="40" /><p class="hint">적으면 이 값에 닿았는지도 함께 봐요.</p></div></div>
+        <div class="field"><label for="days">관찰 기간<span class="req" aria-hidden="true">*</span><span class="tag ai"><svg class="i" style="width:11px;height:11px" aria-hidden="true"><use href="#sparkles"/></svg>AI</span></label>
+          <div class="ctl"><div class="unit-wrap"><input class="input num" id="days" inputmode="numeric" value="30" /><span class="unit">일</span></div></div></div>
+        <div class="field"><span class="lbl" id="iv-l">관찰 주기<span class="tag ai"><svg class="i" style="width:11px;height:11px" aria-hidden="true"><use href="#sparkles"/></svg>AI</span></span>
+          <div class="ctl"><fieldset class="chips" aria-labelledby="iv-l"><button class="chip card" type="button" aria-pressed="false">한 번</button><button class="chip card" type="button" aria-pressed="false">매일</button><button class="chip card" type="button" aria-pressed="true">매주</button></fieldset>
+          <p class="hint">한 번 = 기간이 끝날 때만 봐요.</p></div></div>
+        <p class="end-line" aria-live="polite">관찰은 결정을 실행한 <span class="num">12. 1. 오후 2:40</span>부터 세요. <b class="num">2026. 12. 31.</b>에 끝나요.</p>
+      </section>
+    </form>
+    <div class="actions" style="margin-top:16px">
+      <button class="btn md sub" type="button">취소</button>
+      <button class="btn md primary" type="button">평가 시작</button>
+    </div>
+  </div>
+</div>
+<p class="caption" style="margin-top:10px">버튼 줄은 실제로는 폼 카드 안 맨 아래(mt-8). 시안에서는 길이를 줄이려고 카드 밖에 붙였다.</p>
+
+<!-- ===================================================================== ④ 지표 칸 상태 -->
+<h2 class="section-title">④ 지표 칸 상태</h2>
+<p class="caption">지표 묶음만 잘라 보인다. 안내 글은 <b>aria-live="polite"</b> 한 칸에서 바뀐다.</p>
+<div class="states">
+  <div class="state"><p class="cap">1. 처음 — 목표·배경이 비어 버튼 꺼짐</p>
+    <div class="hero sec">
+      <div class="sec-head"><h3 style="font-size:15px;font-weight:700">지표</h3><button class="btn md sub" type="button" aria-disabled="true" aria-describedby="h1"><svg class="i s16" aria-hidden="true"><use href="#sparkles"/></svg>지표 자동 생성</button></div>
+      <div class="box muted"><span id="h1">목표와 배경을 먼저 적어 주세요.</span> 적고 나서 [지표 자동 생성]을 누르면 AI가 지표를 골라요. <button class="text-btn" type="button" style="color:var(--brand)">직접 고르기</button></div>
+    </div></div>
+  <div class="state"><p class="cap">2. 생성 중 — 버튼 aria-disabled(포커스 유지), 목표·배경 읽기 전용</p>
+    <div class="hero sec">
+      <div class="sec-head"><h3 style="font-size:15px;font-weight:700">지표</h3><button class="btn md sub" type="button" aria-disabled="true"><span class="spin" aria-hidden="true" style="color:var(--brand)"></span>찾는 중</button></div>
+      <div class="box muted" style="display:flex;align-items:center;gap:8px" role="status"><span class="spin" aria-hidden="true"></span>지표를 찾고 있어요. 몇 초 걸려요.</div>
+    </div></div>
+  <div class="state"><p class="cap">3. 성공 — 접힌 모습(기본)</p>
+    <div class="hero sec">
+      <div class="sec-head"><h3 style="font-size:15px;font-weight:700">지표</h3><button class="btn md sub" type="button"><svg class="i s16" aria-hidden="true"><use href="#sparkles"/></svg>다시 생성</button></div>
+      <div class="metric">
+        <div class="metric-top"><div style="min-width:0"><p class="name">주말 예약 건수</p><p class="line">예약 건수 · 요일 구분 = 주말 · 예약일 기준 · 실행 전과 비교</p></div><button class="text-btn" type="button" aria-expanded="false">바꾸기</button></div>
+        <div class="why"><h4>AI가 고른 이유</h4><p>목표가 주말 예약을 늘리는 것이라 주말 예약 건수를 가격을 내리기 전과 같은 기간으로 비교하는 것이 가장 바로 보여 줘요.</p></div>
+      </div>
+    </div></div>
+  <div class="state"><p class="cap">4. 직원이 지표를 바꾼 뒤 — 이유 제목이 바뀜</p>
+    <div class="hero sec">
+      <div class="sec-head"><h3 style="font-size:15px;font-weight:700">지표</h3><button class="btn md sub" type="button"><svg class="i s16" aria-hidden="true"><use href="#sparkles"/></svg>다시 생성</button></div>
+      <div class="metric">
+        <div class="metric-top"><div style="min-width:0"><p class="name">주말 예약 결제 금액</p><p class="line">예약 결제 금액 합계 · 요일 구분 = 주말 · 예약일 기준</p></div><button class="text-btn" type="button" aria-expanded="false">바꾸기</button></div>
+        <div class="why"><h4>AI가 처음 고른 이유 (지표를 바꿨어요)</h4><p>목표가 주말 예약을 늘리는 것이라 주말 예약 건수를 …</p></div>
+      </div>
+    </div></div>
+  <div class="state"><p class="cap">5. 422 또는 AI 값이 목록과 안 맞음 — 직접 입력 칸이 펼쳐짐</p>
+    <div class="hero sec">
+      <div class="sec-head"><h3 style="font-size:15px;font-weight:700">지표</h3><button class="btn md sub" type="button"><svg class="i s16" aria-hidden="true"><use href="#sparkles"/></svg>지표 자동 생성</button></div>
+      <p class="warn-box" role="status">지표를 자동으로 찾지 못했어요. 직접 골라 주세요.</p>
+      <div class="field"><label for="x1">지표 이름<span class="req" aria-hidden="true">*</span></label><div class="ctl"><input class="input" id="x1" placeholder="예: 주말 예약 건수" /></div></div>
+      <p class="hint" style="text-align:center">… 대상 · 세는 방법 · 조건 · 기준 시각 · 비교 (③과 같음)</p>
+    </div></div>
+  <div class="state"><p class="cap">6. 503·502·504·시간 초과 — 버튼 다시 켬, 앞 지표는 그대로</p>
+    <div class="hero sec">
+      <div class="sec-head"><h3 style="font-size:15px;font-weight:700">지표</h3><button class="btn md sub" type="button"><svg class="i s16" aria-hidden="true"><use href="#sparkles"/></svg>지표 자동 생성</button></div>
+      <p class="error-box" role="alert">지금은 자동 생성을 할 수 없어요. 잠시 뒤 다시 누르거나 직접 골라 주세요.</p>
+      <div class="box muted">AI가 지표를 아직 고르지 않았어요. <button class="text-btn" type="button" style="color:var(--brand)">직접 고르기</button></div>
+    </div></div>
+  <div class="state"><p class="cap">7. 지표 목록(F2)을 못 가져옴 — 지표 묶음 전체가 막힘</p>
+    <div class="hero sec">
+      <div class="sec-head"><h3 style="font-size:15px;font-weight:700">지표</h3><button class="btn md sub" type="button" aria-disabled="true"><svg class="i s16" aria-hidden="true"><use href="#sparkles"/></svg>지표 자동 생성</button></div>
+      <div class="error-box" role="alert" style="display:flex;align-items:center;justify-content:space-between;gap:12px">지표로 쓸 데이터 목록을 가져오지 못했어요.<button class="btn sm sub" type="button">다시 시도</button></div>
+    </div></div>
+  <div class="state"><p class="cap">8. 관찰 기간이 이미 지남 / 매주인데 7일 미만</p>
+    <div class="hero sec">
+      <p class="end-line" style="background:var(--warning-soft);color:var(--warning)">관찰 기간이 이미 지났어요. 시작하면 곧 평가해요.</p>
+      <div class="field"><label for="d2">관찰 기간<span class="req" aria-hidden="true">*</span></label><div class="ctl"><div class="unit-wrap"><input class="input num" id="d2" value="5" aria-invalid="true" aria-describedby="d2e" style="border-color:var(--error)" /><span class="unit">일</span></div><p class="f-err" id="d2e">매주로 보려면 7일 이상으로 해 주세요.</p></div></div>
+    </div></div>
+</div>
+<p class="caption" style="margin-top:16px">아래 버튼 줄: 다 채우기 전에는 [평가 시작]이 꺼지고 왼쪽에 빠진 칸을 적는다.</p>
+<div class="page" style="padding-top:16px">
+  <div class="w4"><div class="hero" style="padding:20px 32px">
+    <div class="actions" style="margin-top:0"><p class="todo" aria-live="polite">관찰 기간, 지표 대상을 채워 주세요.</p><button class="btn md sub" type="button">취소</button><button class="btn md primary" type="button" disabled>평가 시작</button></div>
+  </div></div>
+</div>
+
+<!-- ===================================================================== ⑤ 확인 창 -->
+<h2 class="section-title">⑤ 확인 창 — 폼과 상세('등록됨') 공통</h2>
+<p class="caption">기존 ConfirmDialog(416px, tone primary). 취소 버튼 글자만 "돌아가기"로 바꿀 수 있게 한다. 상세에서는 목표값이 없으면 그 줄을 뺀다.</p>
+<div class="dlg-stage">
+  <div class="scrim"></div>
+  <div class="dlg" role="dialog" aria-labelledby="dlg-t">
+    <h2 id="dlg-t">평가를 시작할까요?</h2>
+    <dl>
+      <dt>결정</dt><dd>주말 콘셉트 가격 내리기</dd>
+      <dt>지표</dt><dd>주말 예약 건수<small>예약 건수 · 요일 구분 = 주말 · 예약일 기준 · 실행 전과 비교</small></dd>
+      <dt>목표값</dt><dd class="num">40</dd>
+      <dt>관찰</dt><dd class="num">30일 · 매주<small>2026. 12. 31.에 끝나요</small></dd>
+    </dl>
+    <p class="note">시작하면 soine에서 고치거나 지울 수 없어요.</p>
+    <div class="btns"><button class="btn md sub" type="button">돌아가기</button><button class="btn md primary" type="button">평가 시작</button></div>
+  </div>
+</div>
+
+<!-- ===================================================================== ⑥ 상세 -->
+<h2 class="section-title">⑥ 상세 — '등록됨'이면 제목 줄에 [평가 시작], 시작 뒤 한 줄 안내</h2>
+<p class="caption">위: 등록됨(시작 전). 아래: 시작 직후(폼에서 왔거나 상세에서 시작). 안내는 새로 고침하면 사라진다. 시트에 <b>지표</b> 칸을 더한다.</p>
+<div class="page">
+  <div class="w4">
+    <div class="head">
+      <div>
+        <p class="meta">평가 <span class="mono" translate="no">5F2C9A1B</span><button class="icon-btn" type="button" aria-label="평가 번호 복사" style="width:24px;height:24px"><svg class="i s14"><use href="#copy"/></svg></button><span class="badge t-muted">등록됨</span></p>
+        <div class="title-line"><h2>주말 콘셉트 가격 내리기</h2></div>
+      </div>
+      <div class="controls"><button class="btn md primary" type="button">평가 시작</button></div>
+    </div>
+    <section class="sheet" aria-label="평가 정보">
+      <div class="grp"><h3>평가</h3><dl>
+        <div><dt>평가일</dt><dd><span class="faint">-</span></dd></div>
+        <div><dt>판정</dt><dd><span class="faint">-</span></dd></div>
+        <div class="span2"><dt>목표</dt><dd>주말 예약을 다시 늘린다</dd></div>
+        <div class="span2"><dt>지표</dt><dd>주말 예약 건수<small>예약 건수 · 요일 구분 = 주말 · 예약일 기준 · 실행 전과 비교</small></dd></div>
+        <div><dt>관찰</dt><dd class="num">30일 · 매주</dd></div>
+        <div><dt>목표값</dt><dd class="num" style="font-weight:700">40</dd></div>
+      </dl></div>
+    </section>
+  </div>
+</div>
+<div class="page" style="padding-top:24px">
+  <div class="w4">
+    <p class="ok-box" role="status"><span>평가를 시작했어요. 관찰이 끝나면 단델리온이 평가해요.</span><button class="icon-btn" type="button" aria-label="안내 닫기"><svg class="i s16"><use href="#x"/></svg></button></p>
+    <div class="head" style="margin-top:16px">
+      <div>
+        <p class="meta">평가 <span class="mono" translate="no">5F2C9A1B</span><button class="icon-btn" type="button" aria-label="평가 번호 복사" style="width:24px;height:24px"><svg class="i s14"><use href="#copy"/></svg></button><span class="badge t-idle">관찰 중</span></p>
+        <div class="title-line"><h2>주말 콘셉트 가격 내리기</h2></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================================================================== ⑦ 모바일 -->
+<h2 class="section-title">⑦ 모바일 375 — 후보 / 폼(접힘) / 확인 창</h2>
+<p class="caption">좌우 16px, 가로 스크롤 없음. 라벨은 칸 위, 조건은 속성 한 줄 → 값 + 지우기 한 줄, 아래 버튼은 반씩.</p>
+<div class="phones">
+  <div class="phone">
+    <a class="back" href="#"><svg class="i s16" aria-hidden="true"><use href="#arrow-left"/></svg>후속 평가</a>
+    <div class="head"><div class="title-line"><h2>평가 대상 후보<em class="num">5건</em></h2></div></div>
+    <ul>
+      <li><a class="mrow" href="#form"><span class="when num">12. 1. 오후 2:40</span><span class="ttl">주말 콘셉트 가격 내리기</span><span class="sum">모던돌상 주말 가격을 25만 원에서 22만 원으로 내림</span></a></li>
+      <li><a class="mrow" href="#form"><span class="when num">11. 29. 오전 10:12</span><span class="ttl">예약 취소·환불</span><span class="sum">예약 VQR8GVCP 취소, 50,000원 환불</span></a></li>
+      <li><a class="mrow" href="#form"><span class="when num">11. 27. 오후 5:03</span><span class="ttl">인스타그램 광고 예산 늘리기</span></a></li>
+      <li><a class="mrow" href="#form"><span class="when num">11. 25. 오후 1:20</span><span class="ttl mono" translate="no" style="font-size:14px">concept.update_price</span></a></li>
+    </ul>
+  </div>
+
+  <div class="phone">
+    <a class="back" href="#"><svg class="i s16" aria-hidden="true"><use href="#arrow-left"/></svg>후보 목록</a>
+    <div class="head"><div class="title-line"><h2>평가 시작</h2></div></div>
+    <section class="card picked" aria-label="고른 결정">
+      <div><p class="lbl num">고른 결정 · 12. 1. 오후 2:40 실행</p><p class="ttl">주말 콘셉트 가격 내리기</p><p class="sum">모던돌상 주말 가격을 25만 원에서 22만 원으로 내림</p></div>
+      <a class="text-btn" href="#">다른 결정 고르기</a>
+    </section>
+    <div class="hero form" style="gap:28px">
+      <section class="sec">
+        <div class="field"><label for="mg">목표<span class="req" aria-hidden="true">*</span></label><div class="ctl"><textarea class="input" id="mg" rows="2">주말 예약을 다시 늘린다</textarea></div></div>
+        <div class="field"><label for="mb">실행 배경<span class="req" aria-hidden="true">*</span></label><div class="ctl"><textarea class="input" id="mb" rows="3">11월 주말 예약이 지난해 같은 달보다 20% 줄었다.</textarea></div></div>
+      </section>
+      <section class="sec">
+        <div class="sec-head"><h3>지표</h3><button class="btn sm sub" type="button"><svg class="i s14" aria-hidden="true"><use href="#sparkles"/></svg>다시 생성</button></div>
+        <div class="metric" style="padding:14px 16px">
+          <div class="metric-top"><div style="min-width:0"><p class="name">주말 예약 건수</p><p class="line">예약 건수 · 요일 구분 = 주말 · 예약일 기준 · 실행 전과 비교</p></div><button class="text-btn" type="button" aria-expanded="false">바꾸기</button></div>
+          <div class="why"><h4>AI가 고른 이유</h4><p>주말 예약 건수를 가격을 내리기 전과 같은 기간으로 비교하는 것이 가장 바로 보여 줘요.</p></div>
+        </div>
+      </section>
+      <section class="sec">
+        <h3 style="font-size:15px;font-weight:700">목표값과 관찰</h3>
+        <div class="field"><label for="mtv">목표값</label><div class="ctl"><input class="input w-160 num" id="mtv" placeholder="선택" /></div></div>
+        <div class="field"><label for="md">관찰 기간<span class="req" aria-hidden="true">*</span><span class="tag ai">AI</span></label><div class="ctl"><div class="unit-wrap"><input class="input num" id="md" value="30" /><span class="unit">일</span></div></div></div>
+        <div class="field"><span class="lbl">관찰 주기<span class="tag ai">AI</span></span><div class="ctl"><div class="chips"><button class="chip card" type="button" aria-pressed="false">한 번</button><button class="chip card" type="button" aria-pressed="false">매일</button><button class="chip card" type="button" aria-pressed="true">매주</button></div></div></div>
+        <p class="end-line">관찰은 <span class="num">12. 1. 오후 2:40</span>부터 세요. <b class="num">2026. 12. 31.</b>에 끝나요.</p>
+      </section>
+      <div class="actions" style="margin-top:0"><button class="btn md sub" type="button">취소</button><button class="btn md primary" type="button">평가 시작</button></div>
+    </div>
+  </div>
+
+  <div class="phone-dlg">
+    <div class="scrim"></div>
+    <div class="dlg" role="dialog" aria-labelledby="mdlg-t">
+      <h2 id="mdlg-t">평가를 시작할까요?</h2>
+      <dl>
+        <dt>결정</dt><dd>주말 콘셉트 가격 내리기</dd>
+        <dt>지표</dt><dd>주말 예약 건수<small>예약 건수 · 요일 구분 = 주말 · 예약일 기준 · 실행 전과 비교</small></dd>
+        <dt>관찰</dt><dd class="num">30일 · 매주<small>2026. 12. 31.에 끝나요</small></dd>
+      </dl>
+      <p class="note">시작하면 soine에서 고치거나 지울 수 없어요.</p>
+      <div class="btns"><button class="btn md sub" type="button" style="flex:1">돌아가기</button><button class="btn md primary" type="button" style="flex:1">평가 시작</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // 시안 보기 전용: 화면 모드 전환과 캡처용 해시(#dark, #light, #capture)
+  const root = document.documentElement;
+  const tokens = location.hash.slice(1).split(',');
+  function setTheme(theme) {
+    root.dataset.theme = theme;
+    document.querySelectorAll('[data-theme-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeBtn === theme)));
+  }
+  document.querySelectorAll('[data-theme-btn]').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.themeBtn)));
+  setTheme(tokens.includes('dark') ? 'dark' : 'light');
+  if (tokens.includes('capture')) document.body.classList.add('capture');
+</script>
+</body>
+</html>

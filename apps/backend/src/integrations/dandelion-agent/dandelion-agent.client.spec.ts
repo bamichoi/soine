@@ -286,6 +286,69 @@ describe('DandelionAgentClient', () => {
     }
   });
 
+  it('uses a per-call time limit (30 seconds for the metric suggestion) without retrying', async () => {
+    jest.useFakeTimers();
+
+    try {
+      const fake = fakeFetch(
+        () =>
+          new Promise<Response>((_resolve, reject) => {
+            const signal = fake.calls[0].init.signal!;
+            signal.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+      );
+      let settled = false;
+      const pending = client(fake.fn)
+        .json(
+          call({
+            body: { goal: '목표' },
+            method: 'POST',
+            path: '/follow-ups/metric-suggestion',
+            timeoutMs: 30_000,
+          }),
+        )
+        .finally(() => {
+          settled = true;
+        });
+      const assertion = expect(pending).rejects.toMatchObject({ code: 'agent_timeout' });
+
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(settled).toBe(false);
+      await jest.advanceTimersByTimeAsync(20_000);
+      await assertion;
+      expect(fake.calls).toHaveLength(1);
+      expect(fake.calls[0].headers['idempotency-key']).toBeUndefined();
+      expect(output).not.toContain('목표');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('applies a per-call error mapping first and logs only the op and code of a 400', async () => {
+    const fake = fakeFetch(
+      json(409, { error: { code: 'conflict', message: 'x' } }),
+      json(400, { error: { code: 'invalid_request', message: 'metric.property 틀림' } }),
+    );
+    const mapError = (status: number) =>
+      status === 409 ? new AgentError('follow_up_exists') : null;
+    const agent = client(fake.fn);
+
+    await expect(
+      agent.json(call({ mapError, method: 'POST', op: 'follow_ups.create' })),
+    ).rejects.toMatchObject({ code: 'follow_up_exists', status: 409 });
+    await expect(
+      agent.json(
+        call({ body: { goal: '비밀 목표' }, mapError, method: 'POST', op: 'follow_ups.create' }),
+      ),
+    ).rejects.toMatchObject({ code: 'agent_invalid_request', status: 400 });
+
+    expect(output).toContain('"event":"dandelion_agent.invalid_request"');
+    expect(output).toContain('"code":"invalid_request"');
+    expect(output).not.toContain('metric.property');
+    expect(output).not.toContain('비밀 목표');
+    expect(fake.calls).toHaveLength(2);
+  });
+
   it('rejects a response body over 1 MiB', async () => {
     const fake = fakeFetch(json(200, { big: 'x'.repeat(1024 * 1024 + 10) }));
 

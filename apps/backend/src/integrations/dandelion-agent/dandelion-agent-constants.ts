@@ -45,6 +45,8 @@ export const AGENT_CURSOR_MAX_LENGTH = 500;
 
 /** 단델리온 호출 시간 한도(연결·응답 전체). SSE는 응답 헤더까지만 이 한도를 쓴다. */
 export const AGENT_REQUEST_TIMEOUT_MS = 10_000;
+/** 지표 자동 생성(F5) 시간 한도. AI가 지표를 고르느라 수 초~수십 초 걸린다(ADR-0023 2). */
+export const AGENT_SUGGESTION_TIMEOUT_MS = 30_000;
 /** GET 429 자동 재시도 때 기다리는 최대 시간(Retry-After가 더 길면 재시도하지 않는다) */
 export const AGENT_GET_RETRY_MAX_WAIT_MS = 10_000;
 /** 다음 질문 직후 409 run_in_progress면 이만큼 뒤 같은 멱등 키로 한 번 다시(명세 흐름 3) */
@@ -70,3 +72,24 @@ export const SSE_BUSY_RETRY_AFTER_SECONDS = 5;
 export const AGENT_DECISION_RETENTION_MS = 365 * 24 * 60 * 60 * 1000;
 export const AGENT_DECISION_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const AGENT_DECISION_CLEANUP_BATCH = 500;
+
+/** 후속 평가 시작 본문 한도 (ADR-0023 3, 단델리온 FollowUpInput) */
+export const FOLLOW_UP_GOAL_MAX_LENGTH = 2000;
+export const FOLLOW_UP_BACKGROUND_MAX_LENGTH = 4000;
+export const FOLLOW_UP_METRIC_LABEL_MAX_LENGTH = 100;
+/** 지표 속성 이름(property·filters[].property·time_property). 보이는 ASCII 1~100자 */
+export const FOLLOW_UP_PROPERTY_MAX_LENGTH = 100;
+export const FOLLOW_UP_PROPERTY_PATTERN = /^[\x21-\x7e]{1,100}$/;
+export const FOLLOW_UP_FILTERS_MAX = 20;
+export const FOLLOW_UP_FILTER_VALUE_MAX_LENGTH = 200;
+export const FOLLOW_UP_OBSERVATION_DAYS_MAX = 365;
+/** 매주 관찰은 기간 7일 이상 */
+export const FOLLOW_UP_WEEKLY_MIN_DAYS = 7;
+export const FOLLOW_UP_AGGREGATIONS = ['count', 'sum', 'avg'] as const;
+export const FOLLOW_UP_OBSERVATION_INTERVALS = ['none', 'daily', 'weekly'] as const;
+
+/** 후속 평가 시작 응답 한도 (ADR-0023 4-2) */
+export const FOLLOW_UP_CANDIDATES_MAX = 100;
+export const FOLLOW_UP_METRIC_OBJECTS_MAX = 200;
+export const FOLLOW_UP_METRIC_PROPERTIES_MAX = 300;
+export const FOLLOW_UP_SUGGESTION_REASON_MAX_LENGTH = 2000;
