@@ -194,9 +194,7 @@ export function ChoidolsangDayDialog({
   return (
     <Modal
       closeOnBackdropClick
-      description={
-        isChooseStep ? `${heading}에 남길 일을 골라 주세요.` : getDayDescription(date, today, state)
-      }
+      description={isChooseStep ? '남길 일을 골라 주세요.' : getDayDescription(date, today, state)}
       focusTitleOnOpen
       footer={
         isChooseStep ? (
@@ -222,7 +220,7 @@ export function ChoidolsangDayDialog({
       isOpen
       onClose={onClose}
       sheetOnMobile
-      title={isChooseStep ? '일정 등록' : heading}
+      title={isChooseStep ? `${heading} 일정 등록` : heading}
       widthClassName="w-[min(34rem,calc(100vw-2rem))]"
     >
       {isChooseStep ? (
