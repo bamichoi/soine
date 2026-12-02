@@ -1,11 +1,13 @@
 'use client';
 
+import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import {
   ChoidolsangDayDialog,
   type DayReservationsState,
 } from '@/components/choidolsang-day-dialog';
+import { Icon } from '@/components/icon';
 import { ErrorNotice, PageHead, PeriodNav } from '@/components/page-parts';
 import {
   addDays,
@@ -25,7 +27,12 @@ import {
   type ReservationCalendarItem,
   type ReservationStatus,
 } from '@/lib/choidolsang-reservations-api';
-import { FAINT_CLASS_NAME, FOCUS_CLASS_NAME, SECONDARY_BUTTON_CLASS_NAME } from '@/lib/ui';
+import {
+  FAINT_CLASS_NAME,
+  FOCUS_CLASS_NAME,
+  PRIMARY_BUTTON_CLASS_NAME,
+  SECONDARY_BUTTON_CLASS_NAME,
+} from '@/lib/ui';
 
 /** 넓은 화면에서 한 칸에 보여 줄 예약 수. 넘치면 +N으로 줄인다. */
 const MAX_CHIPS_PER_DAY = 2;
@@ -366,6 +373,11 @@ export function MonthCalendar() {
         >
           오늘
         </button>
+        {/* 일정 화면에서 바로 문의를 만든다. 취소하면 일정으로 돌아온다. */}
+        <Link className={PRIMARY_BUTTON_CLASS_NAME} href="/choidolsang/inquiries/new?from=schedule">
+          <Icon className="size-4" name="plus" />
+          문의 추가
+        </Link>
         <PeriodNav
           label={`${current.year}년 ${current.month}월`}
           next={{ label: '다음 달', onClick: () => goTo(addMonths(current, 1)) }}

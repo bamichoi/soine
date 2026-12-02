@@ -34,6 +34,7 @@ import {
 } from '@/lib/ui';
 
 const LIST_PATH = '/choidolsang/inquiries';
+const SCHEDULE_PATH = '/choidolsang/schedule';
 
 // 희망 예약 날짜와 시간은 둘 다 입력하거나 둘 다 비운다. 한국 시간으로 보낸다.
 function toDesiredReservationAt(date: string, time: string): string | null | 'invalid' {
@@ -119,6 +120,25 @@ function getSubmitErrorMessage(error: unknown): string {
   return '문의를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.';
 }
 
+/**
+ * 폼의 취소 주소와 저장 뒤 상세에 붙일 목록 조건.
+ * 일정 화면의 [문의 추가](?from=schedule)에서 왔으면 취소는 일정으로, 상세에는 목록 조건을 붙이지 않는다.
+ */
+function getFormLinks(
+  searchParams: URLSearchParams,
+  editCode: string | null,
+): { cancelHref: string; querySuffix: string } {
+  const fromSchedule = editCode === null && searchParams.get('from') === 'schedule';
+  const listQuery = fromSchedule ? '' : searchParams.toString();
+  const querySuffix = listQuery ? `?${listQuery}` : '';
+
+  if (editCode !== null) {
+    return { cancelHref: `${LIST_PATH}/${editCode}${querySuffix}`, querySuffix };
+  }
+
+  return { cancelHref: fromSchedule ? SCHEDULE_PATH : `${LIST_PATH}${querySuffix}`, querySuffix };
+}
+
 type ChoidolsangInquiryFormProps = {
   /** 있으면 수정 폼. 상태는 고칠 수 없고, 거절된 문의만 거절 사유를 고친다. */
   inquiry?: InquiryDetail;
@@ -127,12 +147,8 @@ type ChoidolsangInquiryFormProps = {
 export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const listQuery = searchParams.toString();
-  const querySuffix = listQuery ? `?${listQuery}` : '';
   const isEdit = inquiry !== undefined;
-  const cancelHref = isEdit
-    ? `${LIST_PATH}/${inquiry.code}${querySuffix}`
-    : `${LIST_PATH}${querySuffix}`;
+  const { cancelHref, querySuffix } = getFormLinks(searchParams, inquiry?.code ?? null);
   const initialReservation = inquiry?.desiredReservationAt
     ? toSeoulDateAndTime(inquiry.desiredReservationAt)
     : { date: '', time: '' };
