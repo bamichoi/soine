@@ -9,6 +9,7 @@ import { GuideHelpPanel } from '@/components/guide-help';
 import { Icon } from '@/components/icon';
 import { MyPasswordDialog } from '@/components/my-password-dialog';
 import { NotificationBell } from '@/components/notification-bell';
+import { PushDeviceToggle } from '@/components/push-device-toggle';
 import { ServiceSwitchMenu } from '@/components/service-switch-menu';
 import { ThemeMenu, ThemeSegment } from '@/components/theme-menu';
 import { GUIDE_FIRST_SLUG, guideHref, isGuidePath } from '@/content/guide/registry';
@@ -22,6 +23,7 @@ type AdminShellProps = {
   service: AdminService;
   /** 계정이 쓸 수 있는 서비스. 두 개 이상이면 헤더에 서비스 전환 버튼이 보인다. */
   services: AdminService[];
+  adminId: string;
   adminName: string;
   menuItems: AdminMenuItem[];
   isLoggingOut: boolean;
@@ -48,9 +50,9 @@ const ui = {
   drawerHead: 'flex h-14 items-center justify-between pr-2 pl-5 md:hidden',
   drawerBrand: 'text-lg font-extrabold tracking-[-0.02em] text-[var(--brand)]',
   closeButton: `grid size-10 shrink-0 cursor-pointer place-items-center rounded-[10px] text-[var(--muted)] transition hover:bg-[var(--surface)] hover:text-[var(--foreground)] active:bg-[var(--line)]/70 ${FOCUS_CLASS_NAME}`,
-  // 사용 설명서 입구를 데스크톱에서는 맨 아래로 민다(docs/design/backoffice-guide.md 5절).
+  // 사용 설명서 입구를 메뉴 맨 아래로 민다(docs/design/backoffice-guide.md 5절). 좁은 화면에서는 관리자 칸 바로 위.
   nav: 'flex flex-1 flex-col overflow-y-auto px-3 py-1 md:pt-2 md:pb-4',
-  guideEntry: 'mt-3 md:mt-auto',
+  guideEntry: 'mt-auto pt-3',
   poweredBy: 'mt-3 items-center gap-1.5 px-6 text-xs font-medium text-[var(--muted)]/80 md:px-3',
   poweredByLogo: 'h-5 w-auto [filter:var(--logo-on-background-filter)]',
   menuList: 'flex flex-col gap-0.5',
@@ -70,11 +72,15 @@ type MenuEntry =
   | { kind: 'item'; item: AdminMenuItem }
   | { kind: 'group'; group: AdminMenuGroup; items: AdminMenuItem[] };
 
-/** 같은 묶음(group) 메뉴를 하나로 모은다. 묶음은 첫 메뉴 자리에 놓인다. */
+/** 같은 묶음(group) 메뉴를 하나로 모은다. 묶음은 첫 메뉴 자리에 놓인다. 숨긴 메뉴(hidden)는 뺀다. */
 function groupMenuItems(items: AdminMenuItem[]): MenuEntry[] {
   const entries: MenuEntry[] = [];
 
   for (const item of items) {
+    if (item.hidden) {
+      continue;
+    }
+
     if (!item.group) {
       entries.push({ item, kind: 'item' });
       continue;
@@ -194,6 +200,7 @@ function PoweredBy({ className }: { className: string }) {
 export function AdminShell({
   service,
   services,
+  adminId,
   adminName,
   menuItems,
   isLoggingOut,
@@ -264,7 +271,9 @@ export function AdminShell({
 
         <div className="flex shrink-0 items-center gap-1 md:gap-3">
           {/* 알림 종은 모든 화면 폭에서 헤더에 둔다(모바일도 서랍에 넣지 않는다). 서비스 설정으로 켜고 끈다. */}
-          {ADMIN_NOTIFICATION_SERVICES[service] ? <NotificationBell service={service} /> : null}
+          {ADMIN_NOTIFICATION_SERVICES[service] ? (
+            <NotificationBell adminId={adminId} service={service} />
+          ) : null}
 
           {/* 넓은 화면: 화면 모드, 관리자 이름, 로그아웃을 헤더에 둔다. */}
           <div className="hidden items-center gap-3 md:flex">
@@ -363,7 +372,7 @@ export function AdminShell({
             <PoweredBy className="hidden md:flex" />
           </nav>
 
-          {/* 좁은 화면 전용: 메뉴 맨 아래에 관리자 이름과 로그아웃, 그 아래 화면 모드. */}
+          {/* 좁은 화면 전용: 메뉴 맨 아래에 관리자 이름과 로그아웃, 그 아래 이 기기 푸시 알림과 화면 모드. */}
           <div className="m-3 grid gap-2.5 rounded-[18px] bg-[var(--surface)] py-3 pr-3 pl-4 md:hidden">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 flex-col items-start gap-0.5">
@@ -388,6 +397,10 @@ export function AdminShell({
                 <Icon className={ui.logoutIcon} name="logout" />
                 로그아웃
               </button>
+            </div>
+            {/* 이 기기 푸시 알림 스위치(ADR-0027 6-3). 서랍이 열릴 때 상태를 확인한다. */}
+            <div>
+              <PushDeviceToggle active={isMenuOpen} variant="drawer" />
             </div>
             <ThemeSegment />
           </div>

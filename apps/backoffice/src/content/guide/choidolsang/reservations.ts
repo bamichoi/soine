@@ -1,24 +1,24 @@
 import type { GuideArticlePart } from '@/content/guide/types';
 
 // 화면 코드(choidolsang-reservation-table.tsx, -detail.tsx, -form.tsx, reservation-cancel-dialog.tsx)를 읽고 쓴 글.
-// 근거: ADR-0006·0007·0012·0013, apps/backend/src/choidolsang/reservations/refund-policy.ts.
+// 근거: ADR-0006·0007·0012·0013·0028, apps/backend/src/choidolsang/reservations/refund-policy.ts.
 // 담당자 이름은 기획 문서 4-3과 Issue #30 수락 기준에 따라 적지 않는다(담당자 목록에서 고른다고만 쓴다).
 export const choidolsangReservationsGuide: GuideArticlePart = {
   checkedOn: '2026-12-02',
   intro:
-    '문의에서 만든 예약을 모아 보고, 행사를 마치면 업무 완료로, 고객이 취소하면 예약 취소로 정리해요.',
+    '일정에서 등록한 예약을 모아 보고, 행사를 마치면 업무 완료로, 고객이 취소하면 예약 취소로 정리해요.',
   scope: 'choidolsang',
   sections: [
     {
       cautions: [
-        '예약은 문의에서 만들어요. 이 화면에는 추가 버튼이 없어요. 문의 상세의 `예약 진행`이나 일정 날짜 창의 `예약 일정 추가`로 만들어요.',
+        '예약은 일정에서 등록해요. 이 화면에는 추가 버튼이 없어요. 일정에서 날짜를 눌러 연 창의 `일정 등록` → `돌잔치 예약 일정 등록`으로 만들어요.',
       ],
       does: [
         '모든 예약을 보여 줘요. 업무 완료가 필요한 예약이 맨 위에 오고, 그 아래는 행사 일시가 늦은 것부터 와요. 표 머리글을 눌러 정렬하면 그 순서만 따라요.',
         '예약 번호, 예약자, 예약자 연락처, 아기 이름, 돌상 컨셉, 행사 장소로 찾고, 담당자와 상태로 걸러 볼 수 있어요.',
         '모바일에서는 예약마다 카드로 보여요. 업무 완료가 필요한 예약은 바탕색이 달라요. 카드를 누르면 예약 상세로 가요.',
       ],
-      related: ['inquiries', 'schedule'],
+      related: ['schedule'],
       screen: 'list',
       states: [
         {
@@ -50,7 +50,7 @@ export const choidolsangReservationsGuide: GuideArticlePart = {
         },
       ],
       terms: [
-        { meaning: '예약을 만든 문의의 문의 번호와 같아요.', term: '예약 번호' },
+        { meaning: '예약마다 붙는 8자리 번호예요. 찾기에 쓸 수 있어요.', term: '예약 번호' },
         { meaning: '돌잔치 날짜와 시간이에요.', term: '행사 일시' },
         { meaning: '고객이 내는 전체 금액이에요(원).', term: '최종 결제 금액' },
         {
@@ -68,7 +68,7 @@ export const choidolsangReservationsGuide: GuideArticlePart = {
           tone: 'warning',
         },
         {
-          text: '`예약 취소`는 되돌릴 수 없어요. 예약은 취소환불, 이어진 문의는 취소가 되고, 취소 수익이 누른 날 매출에 들어가요.',
+          text: '`예약 취소`는 되돌릴 수 없어요. 예약은 취소환불이 되고, 취소 수익이 누른 날 매출에 들어가요.',
           tone: 'warning',
         },
         {
@@ -84,7 +84,7 @@ export const choidolsangReservationsGuide: GuideArticlePart = {
         '예약 하나의 예약자, 행사, 상품, 금액을 한곳에서 봐요. 제목은 예약자 이름이에요.',
         '행사를 마치면 업무 완료로, 고객이 취소하면 예약 취소로 정리해요.',
       ],
-      related: ['sales', 'inquiries'],
+      related: ['sales', 'schedule'],
       screen: 'detail',
       tasks: [
         {
@@ -112,8 +112,7 @@ export const choidolsangReservationsGuide: GuideArticlePart = {
       ],
       terms: [
         {
-          meaning:
-            '연락처, 아기 이름, 아기 성별, 이 예약을 만든 문의예요. 문의 번호를 누르면 그 문의로 가요.',
+          meaning: '연락처, 아기 이름, 아기 성별이에요.',
           term: '예약자',
         },
         { meaning: '행사 날짜·시간, 행사 장소, 참석 인원, 담당자예요.', term: '행사' },
@@ -137,7 +136,7 @@ export const choidolsangReservationsGuide: GuideArticlePart = {
     },
     {
       cautions: [
-        '예약 확정 화면은 문의 상세의 `예약 진행`이나 일정 날짜 창의 `예약 일정 추가`로 열려요. 이미 예약이 만들어진 문의면 그 예약을 보라는 안내가 보여요.',
+        '새 예약은 일정 날짜 창의 `일정 등록` → `돌잔치 예약 일정 등록`으로 만들어요. 일정 설명의 일정 등록 폼 절도 보세요.',
         '일정에서 들어왔으면 `예약 확정`이나 `취소`를 누른 뒤 일정의 그날 창으로 돌아가요.',
         '완료나 취소환불된 예약은 수정할 수 없어요.',
         '예약금은 최종 결제 금액보다 클 수 없어요.',
@@ -145,21 +144,27 @@ export const choidolsangReservationsGuide: GuideArticlePart = {
         '지운 돌상 컨셉은 새로 고를 수 없어요. 이미 고른 컨셉은 지워져도 그대로 둘 수 있어요.',
         '행사 날짜를 바꾸면 환불 마감일도 새 행사일 7일 전으로 바뀌어요.',
       ],
-      does: [
-        '문의로 새 예약을 만들거나, 예약중인 예약의 내용을 고쳐요.',
-        '위쪽에 이 예약의 문의 번호가 보여요. 새 예약이면 카카오톡 닉네임도 함께 보여요. 누르면 그 문의로 가요.',
-      ],
+      does: ['새 예약을 확정하거나, 예약중인 예약의 내용을 고쳐요.'],
+      related: ['schedule'],
       screen: 'form',
       tasks: [
         {
           steps: [
             '`담당자`에서 한 명 또는 두 명을 골라요.',
             '예약자 성함, 예약자 연락처, 행사 날짜·시간, 행사 장소, 참석 인원을 넣어요.',
+            '일정에서 등록할 때는 카카오톡 닉네임과 문의 내용 칸도 보여요. 적고 싶을 때만 적어요.',
             '아기 이름을 넣고 아기 성별(`남아`·`여아`)을 골라요.',
             '돌상 컨셉과 스냅 촬영(`포함`·`미포함`)을 고르고, 필요하면 추가 요청 구성품과 추가 요청 사항을 적어요.',
             '최종 결제 금액과 예약금, 예약 확정 날짜를 확인하고 `예약 확정`을 눌러요.',
           ],
           title: '예약 확정하기',
+        },
+        {
+          steps: [
+            '예약 상세 제목 줄의 `수정`을 눌러요.',
+            '바꿀 칸을 고치고 `저장`을 눌러요. 그만두려면 `취소`를 눌러요.',
+          ],
+          title: '예약 수정하기',
         },
         {
           steps: [
@@ -171,8 +176,7 @@ export const choidolsangReservationsGuide: GuideArticlePart = {
       ],
       terms: [
         {
-          meaning:
-            '문의의 희망 예약일시, 장소, 희망 돌상 컨셉이 행사 날짜·시간, 행사 장소, 돌상 컨셉에 미리 채워져요. 일정에서 날짜를 골라 왔으면 행사 날짜는 그날로 채워지고, 문의 희망일과 다르면 칸 아래에 문의 희망 예약일시가 보여요.',
+          meaning: '일정에서 날짜를 골라 왔으면 행사 날짜가 그날로 채워져요. 시간은 비어 있어요.',
           term: '미리 채워지는 값',
         },
         {

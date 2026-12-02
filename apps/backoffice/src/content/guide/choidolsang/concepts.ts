@@ -3,7 +3,8 @@ import type { GuideArticlePart } from '@/content/guide/types';
 // 화면 코드(choidolsang-concept-table.tsx, -detail.tsx, -form.tsx)를 읽고 쓴 글. 근거: ADR-0005. 기획담당 검토 전.
 export const choidolsangConceptsGuide: GuideArticlePart = {
   checkedOn: '2026-12-02',
-  intro: '판매하는 돌상 상품을 구성품, 가격과 함께 등록해요. 문의와 예약에서 이 목록을 골라 써요.',
+  intro:
+    '판매하는 돌상 상품을 구성품, 가격과 함께 등록해요. 일정에서 예약과 고객을 남길 때 이 목록을 골라 써요.',
   scope: 'choidolsang',
   sections: [
     {
@@ -12,7 +13,7 @@ export const choidolsangConceptsGuide: GuideArticlePart = {
         '컨셉 이름이나 구성품으로 찾을 수 있어요.',
         '모바일에서는 컨셉마다 카드로 보여요. 카드를 누르면 컨셉 상세로 가요.',
       ],
-      related: ['inquiries', 'reservations'],
+      related: ['reservations', 'schedule'],
       screen: 'list',
       tasks: [
         {
@@ -35,12 +36,12 @@ export const choidolsangConceptsGuide: GuideArticlePart = {
     {
       callouts: [
         {
-          text: '`삭제`한 컨셉은 목록에서 사라지고, 화면에서 되살릴 수 없어요. 그 컨셉을 고른 문의와 예약에는 이름 옆에 (삭제됨)이 붙은 채 남아요.',
+          text: '`삭제`한 컨셉은 목록에서 사라지고, 화면에서 되살릴 수 없어요. 그 컨셉을 고른 예약과 고객에는 이름 옆에 (삭제됨)이 붙은 채 남아요.',
           tone: 'warning',
         },
       ],
       cautions: [
-        '지운 컨셉은 새 문의나 새 예약에서 고를 수 없어요.',
+        '지운 컨셉은 새 예약이나 새로 남기는 고객에서 고를 수 없어요.',
         '가격을 바꿔도 이미 만든 예약의 최종 결제 금액은 바뀌지 않아요.',
       ],
       does: ['컨셉 하나의 가격, 구성품 수, 구성품 목록을 봐요. 제목은 컨셉 이름이에요.'],

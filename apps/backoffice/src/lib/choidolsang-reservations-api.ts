@@ -152,6 +152,25 @@ export async function createReservation(input: CreateReservationInput): Promise<
   return (await response.json()) as Reservation;
 }
 
+/** 일정에서 바로 예약할 때 보내는 값. 예약 항목에 카카오톡 닉네임·문의 내용(선택)을 더한다(ADR-0028). */
+export type CreateDirectReservationInput = ReservationFieldsInput & {
+  kakaoNickname: string | null;
+  inquiryContent: string | null;
+};
+
+/** 일정에서 바로 예약한다. 문의는 백엔드가 함께 만든다(ADR-0028). */
+export async function createDirectReservation(
+  input: CreateDirectReservationInput,
+): Promise<Reservation> {
+  const response = await requestAdminApi(`${RESERVATIONS_PATH}/direct`, {
+    body: JSON.stringify(input),
+    headers: { 'Content-Type': 'application/json' },
+    method: 'POST',
+  });
+
+  return (await response.json()) as Reservation;
+}
+
 /** 예약중인 예약을 고친다. 완료·취소환불된 예약은 409 */
 export async function updateReservation(
   code: string,

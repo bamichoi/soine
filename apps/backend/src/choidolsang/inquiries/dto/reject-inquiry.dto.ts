@@ -1,5 +1,6 @@
+import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
-import { IsIn, IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import type { ChoidolsangRejectionCategory } from '../../../generated/prisma/client';
 
 export const REJECTION_REASON_MAX_LENGTH = 1000;
@@ -14,14 +15,29 @@ export const REJECTION_CATEGORIES = [
 ] as const satisfies readonly ChoidolsangRejectionCategory[];
 export type RejectionCategoryValue = (typeof REJECTION_CATEGORIES)[number];
 
+/** 거절 사유 글 (선택, 앞뒤 공백 제거, 비면 null, 최대 1000자. ADR-0028) */
+export function OptionalRejectionReasonField() {
+  return applyDecorators(
+    IsOptional(),
+    Transform(({ value }: { value: unknown }) => {
+      if (typeof value !== 'string') {
+        return value;
+      }
+
+      const trimmed = value.trim();
+      return trimmed === '' ? null : trimmed;
+    }),
+    IsString(),
+    MaxLength(REJECTION_REASON_MAX_LENGTH),
+  );
+}
+
 export class RejectInquiryDto {
   /** 거절 사유 종류 (필수) */
   @IsIn(REJECTION_CATEGORIES)
   rejectionCategory!: RejectionCategoryValue;
 
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(REJECTION_REASON_MAX_LENGTH)
-  reason!: string;
+  /** 거절 사유 글 (선택, 비면 null. ADR-0028) */
+  @OptionalRejectionReasonField()
+  reason?: string | null;
 }

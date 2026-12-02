@@ -42,9 +42,9 @@ export type InquiryListItem = {
   code: string;
   /** 문의 날짜 (YYYY-MM-DD) */
   inquiredOn: string;
-  /** 고객 카카오톡 닉네임 */
-  kakaoNickname: string;
-  /** 첫 문의 내용 (로그 첫 기록) */
+  /** 고객 카카오톡 닉네임. 없으면 null(ADR-0028) */
+  kakaoNickname: string | null;
+  /** 첫 문의 내용 (로그 첫 기록). 기록이 없으면 빈 문자열 */
   content: string;
   /** 희망 예약 일시 (ISO 8601), 없으면 null */
   desiredReservationAt: string | null;
@@ -56,10 +56,10 @@ export type InquiryListItem = {
   rejectionCategory: ChoidolsangRejectionCategory | null;
 };
 
-/** 거절할 때 받는 사유: 종류(필수)와 글(필수) */
+/** 거절할 때 받는 사유: 종류(필수)와 글(선택, ADR-0028) */
 export type InquiryRejection = {
   category: ChoidolsangRejectionCategory;
-  reason: string;
+  reason?: string | null;
 };
 
 /** 문의 내용 로그의 기록 하나. 첫 기록이 첫 문의다. */
@@ -72,7 +72,7 @@ export type InquiryRecord = {
 };
 
 export type InquiryDetail = InquiryListItem & {
-  /** 문의 내용 로그. 기록 날짜, 등록 순으로 오래된 것부터. */
+  /** 문의 내용 로그. 기록 날짜, 등록 순으로 오래된 것부터. 비어 있을 수 있다(ADR-0028). */
   records: InquiryRecord[];
   /** 거절 사유 종류. 거절 상태일 때만 값이 있다(ADR-0025). */
   rejectionCategory: ChoidolsangRejectionCategory | null;
@@ -229,7 +229,7 @@ function toEditableFieldData(input: InquiryEditableFieldsDto) {
   return {
     desiredConceptId: input.desiredConceptId ?? null,
     desiredReservationAt: input.desiredReservationAt ? new Date(input.desiredReservationAt) : null,
-    kakaoNickname: input.kakaoNickname,
+    kakaoNickname: input.kakaoNickname ?? null,
     location: input.location ?? null,
   };
 }
@@ -299,7 +299,8 @@ export class ChoidolsangInquiriesService {
   }
 
   /**
-   * 문의를 추가한다. 문의 내용은 로그의 첫 기록으로, 문의 날짜는 그 기록 날짜로 저장한다.
+   * 문의를 추가한다. 문의 내용이 있으면 로그의 첫 기록으로, 문의 날짜는 그 기록 날짜로 저장한다.
+   * 문의 내용이 없으면 기록 없이 받은 문의 날짜만 저장한다(ADR-0028).
    * tx를 넘기면 그 트랜잭션 안에서 쓰고, 코드가 겹쳐도 다시 시도하지 않는다
    * (트랜잭션 안에서 오류가 나면 그 트랜잭션을 더 쓸 수 없다. ADR-0020 4-4).
    */
@@ -311,8 +312,10 @@ export class ChoidolsangInquiriesService {
     const data = {
       ...toEditableFieldData(input),
       inquiredOn,
-      records: { create: [{ content: input.content, recordedOn: inquiredOn }] },
-      // 거절 사유 종류·글은 거절 상태로 추가할 때만 남긴다.
+      ...(input.content
+        ? { records: { create: [{ content: input.content, recordedOn: inquiredOn }] } }
+        : {}),
+      // 거절 사유 종류·글은 거절 상태로 추가할 때만 남긴다. 글은 선택이다(ADR-0028).
       rejectionCategory: rejected ? (input.rejectionCategory ?? null) : null,
       rejectionReason: rejected ? (input.rejectionReason ?? null) : null,
       status: input.status ?? 'pending',
@@ -338,6 +341,7 @@ export class ChoidolsangInquiriesService {
   /**
    * 문의의 카카오톡 닉네임과 선택 항목(희망 예약일시·장소·컨셉)을 고친다. 상태와 문의 내용 로그는 바꾸지 않는다.
    * 거절 사유 종류·글은 거절된 문의일 때만 고치며, 보내지 않은 것은 그대로 둔다.
+   * 거절 사유 글에 null을 보내면 지운다(ADR-0028).
    */
   async update(rawCode: string, input: UpdateInquiryDto, tx?: Transaction): Promise<InquiryDetail> {
     const db = tx ?? this.prisma;
@@ -354,7 +358,9 @@ export class ChoidolsangInquiriesService {
       ...(rejected && input.rejectionCategory
         ? { rejectionCategory: input.rejectionCategory }
         : {}),
-      ...(rejected && input.rejectionReason ? { rejectionReason: input.rejectionReason } : {}),
+      ...(rejected && input.rejectionReason !== undefined
+        ? { rejectionReason: input.rejectionReason }
+        : {}),
     };
 
     // 읽은 뒤 상태가 바뀌었다면(예: 그사이 거절) 덮어쓰지 않도록 읽은 상태를 조건으로 건다.
@@ -406,7 +412,7 @@ export class ChoidolsangInquiriesService {
     );
   }
 
-  /** 대기 중인 문의를 거절한다. 거절 사유 종류와 글은 필수. */
+  /** 대기 중인 문의를 거절한다. 거절 사유 종류는 필수, 글은 선택(ADR-0028). */
   reject(
     rawCode: string,
     { category, reason }: InquiryRejection,
@@ -415,7 +421,7 @@ export class ChoidolsangInquiriesService {
     return this.changeStatus(
       rawCode,
       'pending',
-      { rejectionCategory: category, rejectionReason: reason, status: 'rejected' },
+      { rejectionCategory: category, rejectionReason: reason ?? null, status: 'rejected' },
       tx ?? this.prisma,
     );
   }

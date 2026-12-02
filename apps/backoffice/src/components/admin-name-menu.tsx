@@ -1,6 +1,7 @@
 'use client';
 
 import { Icon } from '@/components/icon';
+import { PushDeviceToggle } from '@/components/push-device-toggle';
 import {
   POPUP_MENU_BUTTON_CLASS_NAME,
   POPUP_MENU_ITEM_CLASS_NAME,
@@ -13,10 +14,11 @@ type AdminNameMenuProps = {
   onChangePassword: () => void;
 };
 
-// 넓은 화면 헤더의 관리자 이름. 누르면 '내 비밀번호 바꾸기' 메뉴가 열린다 (ADR-0015).
+// 넓은 화면 헤더의 관리자 이름. 누르면 '이 기기 푸시 알림' 스위치(ADR-0027 6-3)와
+// '내 비밀번호 바꾸기'(ADR-0015) 메뉴가 열린다.
 // 모양·키보드 동작은 화면 모드 메뉴(ThemeMenu)와 같다.
 export function AdminNameMenu({ adminName, onChangePassword }: AdminNameMenuProps) {
-  const menu = usePopupMenu(1);
+  const menu = usePopupMenu(2);
 
   function choose() {
     menu.close(false);
@@ -50,15 +52,18 @@ export function AdminNameMenu({ adminName, onChangePassword }: AdminNameMenuProp
       {menu.isOpen ? (
         <div
           aria-label="계정 메뉴"
-          className={`${POPUP_MENU_PANEL_CLASS_NAME} right-0 w-48`}
+          className={`${POPUP_MENU_PANEL_CLASS_NAME} right-0 w-60`}
           id={menu.menuId}
           onKeyDown={menu.handleMenuKeyDown}
           role="menu"
         >
+          {/* 스위치는 눌러도 메뉴를 닫지 않는다(바뀐 결과·안내를 바로 보이게). 메뉴가 열릴 때 상태를 확인한다. */}
+          <PushDeviceToggle active buttonRef={menu.setItemRef(0)} variant="menu" />
+          <hr className="mx-1.5 my-1 border-[var(--line)]/60" />
           <button
             className={`${POPUP_MENU_ITEM_CLASS_NAME} text-[var(--muted)]`}
             onClick={choose}
-            ref={menu.setItemRef(0)}
+            ref={menu.setItemRef(1)}
             role="menuitem"
             tabIndex={-1}
             type="button"

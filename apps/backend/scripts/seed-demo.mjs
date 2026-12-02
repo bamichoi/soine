@@ -976,6 +976,14 @@ const RESERVATION_PLAN = [
 ];
 const PENDING_INQUIRY_COUNT = 50;
 const REJECTED_INQUIRY_COUNT = 30;
+/** 일정에서 바로 예약한 묶음(ADR-0028). 문의 날짜 = 예약 확정 날짜, 닉네임·첫 기록이 없을 수 있다. */
+const DIRECT_RESERVATION_PLAN = [
+  { count: 4, from: -40, status: 'completed', to: -5 },
+  { count: 6, from: 3, status: 'reserved', to: 60 },
+];
+/** 일정에서 남긴 거절·예약하지 않은 고객(ADR-0028). 기록 없이 닉네임·사유 글이 비어 있을 수 있다. */
+const SCHEDULE_REJECTED_COUNT = 4;
+const SCHEDULE_PENDING_COUNT = 4;
 const DEFAULT_DEPOSIT_AMOUNT = 50_000;
 const REFUND_DEADLINE_DAYS = 7;
 const ASSIGNEES = ['choi_gilwoo', 'jo_yura'];
@@ -1260,6 +1268,54 @@ function buildOpenInquiry(ctx, concepts, status) {
   };
 }
 
+/**
+ * 일정에서 바로 예약한 문의·예약(ADR-0028). 예약은 문의에서 예약과 같게 만들고, 문의는 예약 값을 옮겨 적는다.
+ * 짝수 번째는 닉네임이 없고, 3의 배수 번째만 처음 연락 내용(첫 기록, 기록 날짜 = 예약 확정 날짜)이 있다.
+ */
+function buildDirectReservation(ctx, books, concepts, plan, index) {
+  const booked = buildBookedInquiry(ctx, books, concepts, plan);
+  const { reservation } = booked;
+  const records =
+    index % 3 === 0
+      ? [
+          {
+            ...booked.records[0],
+            createdAt: reservation.createdAt,
+            recordedOn: reservation.confirmedOn,
+          },
+        ]
+      : [];
+  const inquiry = {
+    ...booked.inquiry,
+    createdAt: reservation.createdAt,
+    desiredConceptId: reservation.conceptId,
+    desiredReservationAt: reservation.eventAt,
+    inquiredOn: reservation.confirmedOn,
+    kakaoNickname: index % 2 === 0 ? null : booked.inquiry.kakaoNickname,
+    location: reservation.eventLocation,
+    updatedAt: latest(reservation.createdAt, reservation.cancelledAt ?? reservation.createdAt),
+  };
+
+  return { inquiry, records, reservation };
+}
+
+/** 일정에서 남긴 거절·예약하지 않은 고객(ADR-0028): 기록 없이, 닉네임·거절 사유 글이 비기도 한다. */
+function buildScheduleCustomer(ctx, concepts, status, index) {
+  const open = buildOpenInquiry(ctx, concepts, status);
+  const createdAt = open.records[0].createdAt;
+
+  return {
+    inquiry: {
+      ...open.inquiry,
+      kakaoNickname: index % 2 === 0 ? null : open.inquiry.kakaoNickname,
+      rejectionReason:
+        status === 'rejected' && index % 2 === 0 ? null : open.inquiry.rejectionReason,
+      updatedAt: createdAt,
+    },
+    records: [],
+  };
+}
+
 /** 지난 예약 알림 (notifications.service.ts toOverdueDraft와 같은 모양) */
 function reservationNotification(ctx, reservation, { readAt, resolvedAt }) {
   return {
@@ -1340,6 +1396,24 @@ function buildChoidolsang(ctx) {
     inquiries.push(open.inquiry);
     records.push(...open.records);
   }
+  // 일정에서 바로 남긴 것(ADR-0028)은 뒤에 붙여, 앞의 데이터가 같은 시드에서 그대로 나오게 한다.
+  let directIndex = 0;
+  for (const plan of DIRECT_RESERVATION_PLAN) {
+    for (let i = 0; i < plan.count; i += 1) {
+      const direct = buildDirectReservation(ctx, books, concepts, plan, directIndex);
+      directIndex += 1;
+      inquiries.push(direct.inquiry);
+      records.push(...direct.records);
+      reservations.push(direct.reservation);
+    }
+  }
+  const scheduleStatuses = [
+    ...Array(SCHEDULE_REJECTED_COUNT).fill('rejected'),
+    ...Array(SCHEDULE_PENDING_COUNT).fill('pending'),
+  ];
+  scheduleStatuses.forEach((status, index) => {
+    inquiries.push(buildScheduleCustomer(ctx, concepts, status, index).inquiry);
+  });
 
   return {
     'choidolsang.concepts': concepts,

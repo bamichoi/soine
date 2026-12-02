@@ -157,7 +157,7 @@ export class DandelionChoidolsangActions {
 
   // ─── 문의 ───
 
-  /** C1 문의 추가(대기). 첫 기록이 함께 생긴다. */
+  /** C1 문의 추가(대기). 문의 내용이 있으면 첫 기록이 함께 생긴다(없으면 recordId null, ADR-0028). */
   async createInquiry(tx: Transaction, input: DandelionCreateInquiryDto) {
     const detail = await this.inquiries.create(
       {
@@ -227,7 +227,7 @@ export class DandelionChoidolsangActions {
       input.status === 'rejected'
         ? await this.inquiries.reject(
             inquiry.code,
-            { category: input.rejectionCategory!, reason: input.reason! },
+            { category: input.rejectionCategory!, reason: input.reason ?? null },
             tx,
           )
         : await this.inquiries.reopen(inquiry.code, tx);

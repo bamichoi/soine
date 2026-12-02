@@ -173,7 +173,7 @@ function InquiryBody({
         code={inquiry.code}
         codeLabel="문의"
         copyLabel="문의 번호"
-        title={getFirstLine(inquiry.content)}
+        title={getFirstLine(inquiry.content) || '-'}
       />
 
       {errorMessage ? (
@@ -188,7 +188,11 @@ function InquiryBody({
             <span className="tabular-nums">{formatInquiryDate(inquiry.inquiredOn)}</span>
           </InfoItem>
           <InfoItem label="카카오톡 닉네임">
-            <span className="break-words">{inquiry.kakaoNickname}</span>
+            {inquiry.kakaoNickname ? (
+              <span className="break-words">{inquiry.kakaoNickname}</span>
+            ) : (
+              EMPTY_VALUE
+            )}
           </InfoItem>
           <InfoItem label="희망 예약일시">
             {inquiry.desiredReservationAt ? (

@@ -34,10 +34,25 @@ describe('DandelionCreateInquiryDto (C1)', () => {
   });
 });
 
-describe('DandelionCreateInquiryDto (C1) nickname', () => {
-  it('requires a KakaoTalk nickname', async () => {
+describe('DandelionCreateInquiryDto (C1) nickname and content', () => {
+  // ADR-0028: 닉네임·문의 내용은 선택이다.
+  it('accepts an inquiry without a nickname or content', async () => {
+    expect(await fieldsOf(DandelionCreateInquiryDto, { inquiredOn: '2026-11-30' })).toEqual([]);
     expect(
-      await fieldsOf(DandelionCreateInquiryDto, { content: '문의', inquiredOn: '2026-11-30' }),
+      await fieldsOf(DandelionCreateInquiryDto, {
+        content: null,
+        inquiredOn: '2026-11-30',
+        kakaoNickname: null,
+      }),
+    ).toEqual([]);
+  });
+
+  it('still limits the nickname to 50 characters', async () => {
+    expect(
+      await fieldsOf(DandelionCreateInquiryDto, {
+        inquiredOn: '2026-11-30',
+        kakaoNickname: '가'.repeat(51),
+      }),
     ).toEqual(['kakaoNickname']);
   });
 });
@@ -91,17 +106,51 @@ describe('DandelionUpdateInquiryDto (C2)', () => {
       await fieldsOf(DandelionUpdateInquiryDto, { ...complete, desiredConceptId: 'not-a-uuid' }),
     ).toEqual(['desiredConceptId']);
   });
+
+  // ADR-0028: 닉네임 키는 필수지만 값은 null·빈 문자열(지움)을 받는다. 거절 사유 글도 null로 지울 수 있다.
+  it('accepts a null nickname and a null rejection reason', async () => {
+    expect(
+      await fieldsOf(DandelionUpdateInquiryDto, {
+        ...complete,
+        kakaoNickname: null,
+        rejectionReason: null,
+      }),
+    ).toEqual([]);
+    const dto = plainToInstance(DandelionUpdateInquiryDto, { ...complete, kakaoNickname: '  ' });
+
+    expect(await validate(dto)).toEqual([]);
+    expect(dto.kakaoNickname).toBeNull();
+    expect(
+      await fieldsOf(DandelionUpdateInquiryDto, { ...complete, kakaoNickname: '가'.repeat(51) }),
+    ).toEqual(['kakaoNickname']);
+  });
 });
 
 describe('DandelionInquiryStatusDto (C3)', () => {
-  it('requires a category and a reason to reject', async () => {
+  // ADR-0028: 거절에는 종류만 필수, 사유 글은 선택이다.
+  it('requires only a category to reject', async () => {
     expect(
       await fieldsOf(DandelionInquiryStatusDto, { expectedStatus: 'pending', status: 'rejected' }),
-    ).toEqual(['reason', 'rejectionCategory']);
+    ).toEqual(['rejectionCategory']);
+    expect(
+      await fieldsOf(DandelionInquiryStatusDto, {
+        expectedStatus: 'pending',
+        rejectionCategory: 'schedule_conflict',
+        status: 'rejected',
+      }),
+    ).toEqual([]);
     expect(
       await fieldsOf(DandelionInquiryStatusDto, {
         expectedStatus: 'pending',
         reason: '   ',
+        rejectionCategory: 'schedule_conflict',
+        status: 'rejected',
+      }),
+    ).toEqual([]);
+    expect(
+      await fieldsOf(DandelionInquiryStatusDto, {
+        expectedStatus: 'pending',
+        reason: '가'.repeat(1001),
         rejectionCategory: 'schedule_conflict',
         status: 'rejected',
       }),
@@ -142,6 +191,13 @@ describe('DandelionInquiryStatusDto (C3)', () => {
       await fieldsOf(DandelionInquiryStatusDto, {
         expectedStatus: 'rejected',
         reason: '다시',
+        status: 'pending',
+      }),
+    ).toEqual(['reason']);
+    expect(
+      await fieldsOf(DandelionInquiryStatusDto, {
+        expectedStatus: 'rejected',
+        reason: null,
         status: 'pending',
       }),
     ).toEqual(['reason']);

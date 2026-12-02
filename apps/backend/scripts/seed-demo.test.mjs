@@ -160,7 +160,13 @@ describe('buildDemoData', () => {
   it('모든 컬럼에 값이 있고, NULL은 앱 규칙상 비어야 하는 칸에만 있다', () => {
     const allowedNull = {
       'choidolsang.concepts': ['deletedAt'],
-      'choidolsang.inquiries': ['rejectionCategory', 'rejectionReason', 'deletedAt'],
+      // 일정에서 바로 남긴 고객은 닉네임이 비어 있을 수 있다(ADR-0028).
+      'choidolsang.inquiries': [
+        'kakaoNickname',
+        'rejectionCategory',
+        'rejectionReason',
+        'deletedAt',
+      ],
       'choidolsang.notifications': ['readAt', 'resolvedAt'],
       'choidolsang.reservations': ['cancelledAt', 'refundAmount', 'cancelRevenue', 'completedAt'],
       'goodplace.contracts': ['cancelReason', 'completedAt', 'cancelledAt'],
@@ -239,7 +245,10 @@ describe('buildDemoData', () => {
       assert.ok(reservation.confirmedOn >= inquiry.inquiredOn);
     }
     for (const inquiry of inquiries.values()) {
-      assert.equal(inquiry.rejectionReason !== null, inquiry.status === 'rejected');
+      // 거절 사유 글은 선택이라 거절이어도 비어 있을 수 있다(ADR-0028).
+      if (inquiry.status !== 'rejected') {
+        assert.equal(inquiry.rejectionReason, null);
+      }
       assert.equal(inquiry.rejectionCategory !== null, inquiry.status === 'rejected');
       assert.equal(inquiryIds.has(inquiry.id), ['confirmed', 'cancelled'].includes(inquiry.status));
     }
@@ -268,6 +277,33 @@ describe('buildDemoData', () => {
     }
   });
 
+  it('일정에서 바로 남긴 예약·고객이 있다 (ADR-0028)', () => {
+    const inquiries = rows('choidolsang.inquiries');
+    const withRecords = new Set(rows('choidolsang.inquiry_records').map((row) => row.inquiryId));
+    const reservations = new Map(
+      rows('choidolsang.reservations').map((row) => [row.inquiryId, row]),
+    );
+    const direct = inquiries.filter(
+      (inquiry) => reservations.has(inquiry.id) && !withRecords.has(inquiry.id),
+    );
+    assert.ok(direct.length > 0);
+    for (const inquiry of direct) {
+      const reservation = reservations.get(inquiry.id);
+      assert.equal(inquiry.inquiredOn, reservation.confirmedOn);
+      assert.equal(inquiry.desiredConceptId, reservation.conceptId);
+      assert.equal(inquiry.location, reservation.eventLocation);
+    }
+    assert.ok(inquiries.some((inquiry) => inquiry.kakaoNickname === null));
+    assert.ok(
+      inquiries.some(
+        (inquiry) => inquiry.status === 'rejected' && inquiry.rejectionReason === null,
+      ),
+    );
+    assert.ok(
+      inquiries.some((inquiry) => inquiry.status === 'pending' && !withRecords.has(inquiry.id)),
+    );
+  });
+
   it('문의 날짜는 첫 기록 날짜와 같다', () => {
     const byInquiry = new Map();
     for (const record of rows('choidolsang.inquiry_records')) {
@@ -276,8 +312,11 @@ describe('buildDemoData', () => {
       byInquiry.set(record.inquiryId, list);
     }
     for (const inquiry of rows('choidolsang.inquiries')) {
+      // 기록이 없는 문의(일정에서 바로 남긴 것, ADR-0028)는 등록 때 정한 날짜를 그대로 둔다.
       const records = byInquiry.get(inquiry.id);
-      assert.ok(records.length >= 1);
+      if (!records) {
+        continue;
+      }
       const first = [...records].sort(
         (a, b) => a.recordedOn.localeCompare(b.recordedOn) || a.createdAt - b.createdAt,
       )[0];

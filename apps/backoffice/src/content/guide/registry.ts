@@ -87,16 +87,8 @@ export const GUIDE_TOC: Record<AdminService, GuideTocGroup[]> = {
   choidolsang: [
     { slugs: ['start', 'flow'], title: null },
     {
-      slugs: [
-        'dashboard',
-        'schedule',
-        'inquiries',
-        'reservations',
-        'agent',
-        'concepts',
-        'sales',
-        'follow-up',
-      ],
+      // 문의(inquiries)는 메뉴에서 숨겨 목차에서도 뺀다(ADR-0028). 글은 GUIDE_UNLISTED_SLUGS로 남는다.
+      slugs: ['dashboard', 'schedule', 'reservations', 'agent', 'concepts', 'sales', 'follow-up'],
       title: '화면별 설명',
     },
     { slugs: ['notifications', 'accounts', 'glossary', 'faq'], title: '도움' },
@@ -121,6 +113,15 @@ export const GUIDE_TOC: Record<AdminService, GuideTocGroup[]> = {
   ],
 };
 
+/**
+ * 목차에는 없지만 주소로 열리는 글. 메뉴에서 숨긴 화면(ADR-0028)의 도움말 버튼이 이 글을 연다.
+ * 앞뒤 글 이동에는 나오지 않는다.
+ */
+const GUIDE_UNLISTED_SLUGS: Record<AdminService, GuideSlug[]> = {
+  choidolsang: ['inquiries'],
+  goodplace: [],
+};
+
 /** 설명서 첫 글 */
 export const GUIDE_FIRST_SLUG: GuideSlug = 'start';
 
@@ -143,6 +144,7 @@ const GUIDE_ROUTES: Record<AdminService, GuideRoute[]> = {
   choidolsang: [
     { path: '/choidolsang/dashboard', screen: 'main', slug: 'dashboard' },
     { path: '/choidolsang/schedule', screen: 'main', slug: 'schedule' },
+    { path: '/choidolsang/schedule/new', screen: 'form', slug: 'schedule' },
     { path: '/choidolsang/inquiries', screen: 'list', slug: 'inquiries' },
     { path: '/choidolsang/inquiries/new', screen: 'form', slug: 'inquiries' },
     { path: '/choidolsang/inquiries/[code]', screen: 'detail', slug: 'inquiries' },
@@ -262,13 +264,15 @@ function buildArticle(service: AdminService, slug: GuideSlug): GuideArticle | nu
 
 const articleCache = new Map<string, GuideArticle | null>();
 
-/** 서비스 설명서의 글 하나. 목차에 없는 주소면 null */
+/** 서비스 설명서의 글 하나. 목차에도, 목차 밖 글(GUIDE_UNLISTED_SLUGS)에도 없는 주소면 null */
 export function getGuideArticle(service: AdminService, slug: string): GuideArticle | null {
   const key = `${service}/${slug}`;
 
   if (!articleCache.has(key)) {
-    const inToc = getGuideSlugs(service).includes(slug as GuideSlug);
-    articleCache.set(key, inToc ? buildArticle(service, slug as GuideSlug) : null);
+    const known =
+      getGuideSlugs(service).includes(slug as GuideSlug) ||
+      GUIDE_UNLISTED_SLUGS[service].includes(slug as GuideSlug);
+    articleCache.set(key, known ? buildArticle(service, slug as GuideSlug) : null);
   }
 
   return articleCache.get(key) ?? null;
@@ -359,12 +363,16 @@ export type GuideMenuOverview = {
   pending: string[];
 };
 
-/** '시작하기 > 메뉴 한눈에 보기' 목록. ADMIN_MENUS 순서 */
+/** '시작하기 > 메뉴 한눈에 보기' 목록. ADMIN_MENUS 순서, 숨긴 메뉴(hidden)는 뺀다 */
 export function getGuideMenuOverview(service: AdminService): GuideMenuOverview {
   const overview: GuideMenuOverview = { items: [], pending: [], preparing: [] };
   const slugs = getGuideSlugs(service);
 
   for (const menu of ADMIN_MENUS[service]) {
+    if (menu.hidden) {
+      continue;
+    }
+
     if (PREPARING_MENU_HREFS[service].includes(menu.href)) {
       overview.preparing.push(menu.label);
       continue;

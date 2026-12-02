@@ -16,13 +16,16 @@ import {
   getFirstLine,
   getInquiry,
   getSeoulToday,
+  INQUIRY_CONTENT_MAX_LENGTH,
   type InquiryDetail,
+  KAKAO_NICKNAME_MAX_LENGTH,
   toSeoulDateAndTime,
 } from '@/lib/choidolsang-inquiries-api';
 import {
   BABY_GENDER_LABELS,
   BABY_GENDERS,
   type BabyGender,
+  createDirectReservation,
   createReservation,
   DEFAULT_DEPOSIT_AMOUNT,
   EXTRA_COMPONENT_MAX_LENGTH,
@@ -37,6 +40,7 @@ import {
   type ReservationFieldsInput,
   updateReservation,
 } from '@/lib/choidolsang-reservations-api';
+import { scheduleDayHref } from '@/lib/choidolsang-schedule-links';
 import { formatWon, parseAmountText, toAmountText } from '@/lib/money';
 import { formatPhone, isValidMobilePhone } from '@/lib/phone';
 import { type StringListItem, toStringListItems, toStringListValues } from '@/lib/string-list';
@@ -56,11 +60,6 @@ import {
 const INQUIRIES_PATH = '/choidolsang/inquiries';
 const RESERVATIONS_PATH = '/choidolsang/reservations';
 
-/** 일정 화면에서 그날 모달을 연 주소 */
-function scheduleDayHref(date: string): string {
-  return `/choidolsang/schedule?month=${date.slice(0, 7)}&day=${date}`;
-}
-
 type FormValues = {
   assignees: ReservationAssignee[];
   customerName: string;
@@ -78,6 +77,10 @@ type FormValues = {
   totalText: string;
   depositText: string;
   confirmedOn: string;
+  /** 바로 예약에서만 쓴다(ADR-0028). */
+  kakaoNickname: string;
+  /** 바로 예약에서만 쓴다. 처음 연락해 온 내용(문의의 첫 기록) */
+  inquiryContent: string;
 };
 
 // 수정할 때는 저장된 예약 값으로 폼을 채운다.
@@ -100,8 +103,34 @@ function getValuesFromReservation(reservation: Reservation): FormValues {
     extraComponents: toStringListItems(reservation.extraComponents),
     guestCountText: String(reservation.guestCount),
     hasSnap: reservation.hasSnap,
+    inquiryContent: '',
+    kakaoNickname: '',
     requests: reservation.requests ?? '',
     totalText: toAmountText(String(reservation.totalAmount)),
+  };
+}
+
+// 일정에서 바로 예약할 때 처음 값: 행사 날짜는 고른 날, 시간은 빈칸, 예약 확정 날짜는 오늘, 예약금 50,000원.
+function getDirectInitialValues(eventDate: string): FormValues {
+  return {
+    assignees: [],
+    babyGender: 'boy',
+    babyName: '',
+    conceptId: '',
+    confirmedOn: getSeoulToday(),
+    customerName: '',
+    customerPhone: '',
+    depositText: toAmountText(String(DEFAULT_DEPOSIT_AMOUNT)),
+    eventDate,
+    eventLocation: '',
+    eventTime: '',
+    extraComponents: [],
+    guestCountText: '',
+    hasSnap: false,
+    inquiryContent: '',
+    kakaoNickname: '',
+    requests: '',
+    totalText: '',
   };
 }
 
@@ -130,6 +159,8 @@ function getInitialValues(inquiry: InquiryDetail, eventDate?: string): FormValue
     extraComponents: [],
     guestCountText: '',
     hasSnap: false,
+    inquiryContent: '',
+    kakaoNickname: '',
     requests: '',
     totalText: '',
   };
@@ -214,9 +245,14 @@ function buildInput(values: FormValues): ReservationFieldsInput | string {
   };
 }
 
-function getSubmitErrorMessage(error: unknown, isEdit: boolean): string {
+function getSubmitErrorMessage(error: unknown, kind: FormTarget['kind']): string {
   if (error instanceof AdminApiError && error.status === 409) {
-    return isEdit
+    // 바로 예약의 409는 예약 번호가 계속 겹친 경우다(ADR-0028).
+    if (kind === 'direct') {
+      return '예약을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+    }
+
+    return kind === 'edit'
       ? '완료되었거나 취소된 예약은 수정할 수 없습니다. 예약 상세를 확인해 주세요.'
       : '이미 예약이 만들어졌거나 예약할 수 없는 문의입니다. 문의 상세를 확인해 주세요.';
   }
@@ -250,43 +286,84 @@ function getEventHint(inquiry: InquiryDetail | null, eventDate?: string): ReactN
 }
 
 /** [취소]로 갈 곳: 수정은 예약 상세, 일정에서 왔으면 그날 모달, 그 밖에는 문의 상세 */
-function getCancelHref(target: FormTarget, inquiryHref: string): string {
-  if (target.kind === 'edit') {
-    return `${RESERVATIONS_PATH}/${target.reservation.code}`;
+function getCancelHref(target: FormTarget): string {
+  switch (target.kind) {
+    case 'edit':
+      return `${RESERVATIONS_PATH}/${target.reservation.code}`;
+    case 'direct':
+      return scheduleDayHref(target.eventDate);
+    case 'create':
+      return target.eventDate
+        ? scheduleDayHref(target.eventDate)
+        : `${INQUIRIES_PATH}/${target.inquiry.code}`;
   }
+}
 
-  return target.eventDate ? scheduleDayHref(target.eventDate) : inquiryHref;
+function getInitialFormValues(target: FormTarget): FormValues {
+  switch (target.kind) {
+    case 'edit':
+      return getValuesFromReservation(target.reservation);
+    case 'direct':
+      return getDirectInitialValues(target.eventDate);
+    case 'create':
+      return getInitialValues(target.inquiry, target.eventDate);
+  }
+}
+
+/** 문의에서 예약을 만들 때만 맨 위에 그 문의를 보여 준다. 수정·바로 예약에는 없다(ADR-0028). */
+function InquiryRow({ inquiry }: { inquiry: InquiryDetail }) {
+  const summary = getFirstLine(inquiry.content);
+
+  return (
+    <Link
+      className={`group mb-8 flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-[var(--background)] px-4 py-3 text-sm transition hover:bg-[var(--brand-soft)] ${FOCUS_CLASS_NAME}`}
+      href={`${INQUIRIES_PATH}/${inquiry.code}`}
+    >
+      <span className="flex min-w-0 items-baseline gap-2">
+        <span className="shrink-0 font-semibold text-[var(--muted)]">문의</span>
+        <span className="shrink-0 font-mono text-[13px]" translate="no">
+          {inquiry.code}
+        </span>
+        {inquiry.kakaoNickname ? (
+          <span className="max-w-[40%] shrink-0 truncate">{inquiry.kakaoNickname}</span>
+        ) : null}
+        {summary ? <span className="truncate font-semibold">{summary}</span> : null}
+      </span>
+      <Icon
+        className="size-4 shrink-0 text-[var(--muted)] transition group-hover:translate-x-0.5"
+        name="chevron-right"
+      />
+    </Link>
+  );
 }
 
 function SectionTitle({ children }: { children: string }) {
   return <h3 className={FORM_SECTION_TITLE_CLASS_NAME}>{children}</h3>;
 }
 
-/** 문의에서 새 예약을 만들거나, 예약중인 예약을 고친다. */
+/** 문의에서 새 예약을 만들거나, 일정에서 바로 예약하거나, 예약중인 예약을 고친다. */
 type FormTarget =
   /** eventDate: 일정 화면에서 고른 날 (YYYY-MM-DD). 있으면 저장·취소 뒤 일정의 그날 모달로 돌아간다. */
   | { kind: 'create'; inquiry: InquiryDetail; eventDate?: string }
+  /** 일정에서 바로 예약(ADR-0028). 문의는 백엔드가 함께 만들고, 저장·취소 뒤 일정의 그날 모달로 간다. */
+  | { kind: 'direct'; eventDate: string }
   | { kind: 'edit'; reservation: Reservation };
 
 function ReservationForm({ target }: { target: FormTarget }) {
   const router = useRouter();
   const idPrefix = useId();
   const isEdit = target.kind === 'edit';
-  const inquiryCode = isEdit ? target.reservation.inquiryCode : target.inquiry.code;
-  const inquirySummary = isEdit ? null : getFirstLine(target.inquiry.content);
-  const inquiryNickname = isEdit ? null : target.inquiry.kakaoNickname;
-  const fromScheduleDate = isEdit ? undefined : target.eventDate;
-  const [values, setValues] = useState(() =>
-    isEdit
-      ? getValuesFromReservation(target.reservation)
-      : getInitialValues(target.inquiry, fromScheduleDate),
-  );
+  const isDirect = target.kind === 'direct';
+  const fromScheduleDate = target.kind === 'edit' ? undefined : target.eventDate;
+  const [values, setValues] = useState(() => getInitialFormValues(target));
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const id = (field: string) => `${idPrefix}-${field}`;
-  const inquiryHref = `${INQUIRIES_PATH}/${inquiryCode}`;
-  const cancelHref = getCancelHref(target, inquiryHref);
-  const eventHint = getEventHint(isEdit ? null : target.inquiry, fromScheduleDate);
+  const cancelHref = getCancelHref(target);
+  const eventHint = getEventHint(
+    target.kind === 'create' ? target.inquiry : null,
+    fromScheduleDate,
+  );
   const totalAmount = parseAmountText(values.totalText);
   const depositAmount = parseAmountText(values.depositText) ?? 0;
 
@@ -320,9 +397,16 @@ function ReservationForm({ target }: { target: FormTarget }) {
     setIsSubmitting(true);
 
     try {
-      const reservation = isEdit
-        ? await updateReservation(target.reservation.code, result)
-        : await createReservation({ ...result, inquiryCode });
+      const reservation =
+        target.kind === 'edit'
+          ? await updateReservation(target.reservation.code, result)
+          : target.kind === 'direct'
+            ? await createDirectReservation({
+                ...result,
+                inquiryContent: values.inquiryContent.trim() || null,
+                kakaoNickname: values.kakaoNickname.trim() || null,
+              })
+            : await createReservation({ ...result, inquiryCode: target.inquiry.code });
       // 일정에서 왔으면 저장된 행사일의 그날 모달로 돌아간다(새 예약이 목록에 보이는 것이 저장 확인).
       router.push(
         fromScheduleDate
@@ -330,36 +414,18 @@ function ReservationForm({ target }: { target: FormTarget }) {
           : `${RESERVATIONS_PATH}/${reservation.code}`,
       );
     } catch (error) {
-      setErrorMessage(getSubmitErrorMessage(error, isEdit));
+      setErrorMessage(getSubmitErrorMessage(error, target.kind));
       setIsSubmitting(false);
     }
   }
 
   return (
     <form
-      aria-label={isEdit ? '예약 수정' : '예약 확정'}
+      aria-label={isEdit ? '예약 수정' : isDirect ? '돌잔치 예약 일정 등록' : '예약 확정'}
       className={HERO_CLASS_NAME}
       onSubmit={handleSubmit}
     >
-      <Link
-        className={`group mb-8 flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-[var(--background)] px-4 py-3 text-sm transition hover:bg-[var(--brand-soft)] ${FOCUS_CLASS_NAME}`}
-        href={inquiryHref}
-      >
-        <span className="flex min-w-0 items-baseline gap-2">
-          <span className="shrink-0 font-semibold text-[var(--muted)]">문의</span>
-          <span className="shrink-0 font-mono text-[13px]" translate="no">
-            {inquiryCode}
-          </span>
-          {inquiryNickname ? (
-            <span className="max-w-[40%] shrink-0 truncate">{inquiryNickname}</span>
-          ) : null}
-          {inquirySummary ? <span className="truncate font-semibold">{inquirySummary}</span> : null}
-        </span>
-        <Icon
-          className="size-4 shrink-0 text-[var(--muted)] transition group-hover:translate-x-0.5"
-          name="chevron-right"
-        />
-      </Link>
+      {target.kind === 'create' ? <InquiryRow inquiry={target.inquiry} /> : null}
 
       <fieldset className="flex flex-col gap-8" disabled={isSubmitting}>
         <legend className="sr-only">예약 정보</legend>
@@ -404,6 +470,19 @@ function ReservationForm({ target }: { target: FormTarget }) {
               value={values.customerPhone}
             />
           </FormField>
+          {isDirect ? (
+            <FormField htmlFor={id('kakao-nickname')} label="카카오톡 닉네임">
+              <input
+                autoComplete="off"
+                className={`${INPUT_CLASS_NAME} sm:w-64`}
+                id={id('kakao-nickname')}
+                maxLength={KAKAO_NICKNAME_MAX_LENGTH}
+                onChange={(event) => update('kakaoNickname', event.target.value)}
+                placeholder="고객의 카카오톡 닉네임"
+                value={values.kakaoNickname}
+              />
+            </FormField>
+          ) : null}
           <FormField hint={eventHint} htmlFor={id('event-date')} label="행사 날짜·시간" required>
             <div className="flex flex-wrap gap-2">
               <input
@@ -451,6 +530,21 @@ function ReservationForm({ target }: { target: FormTarget }) {
               <span className={INPUT_UNIT_CLASS_NAME}>명</span>
             </div>
           </FormField>
+          {isDirect ? (
+            <FormField
+              hint="처음 연락해 온 내용을 남겨 두고 싶을 때만 적어요."
+              htmlFor={id('inquiry-content')}
+              label="문의 내용"
+            >
+              <textarea
+                className={`${INPUT_TEXTAREA_CLASS_NAME} min-h-28`}
+                id={id('inquiry-content')}
+                maxLength={INQUIRY_CONTENT_MAX_LENGTH}
+                onChange={(event) => update('inquiryContent', event.target.value)}
+                value={values.inquiryContent}
+              />
+            </FormField>
+          ) : null}
         </section>
 
         <section className="flex flex-col gap-5">
@@ -739,6 +833,11 @@ export function ChoidolsangReservationCreate({
       }
     </DataLoader>
   );
+}
+
+/** 일정에서 바로 예약하는 폼(ADR-0028). eventDate는 일정에서 고른 날(YYYY-MM-DD)이다. */
+export function ChoidolsangDirectReservationCreate({ eventDate }: { eventDate: string }) {
+  return <ReservationForm target={{ eventDate, kind: 'direct' }} />;
 }
 
 /** 예약을 불러와 수정 폼을 연다. 예약중이 아니면 수정할 수 없다고 안내한다. */

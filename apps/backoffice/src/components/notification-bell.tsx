@@ -31,7 +31,8 @@ const BUTTON_CLASS_NAME = `relative grid size-10 shrink-0 cursor-pointer place-i
 const PANEL_CLASS_NAME =
   'fixed inset-x-2 top-[60px] z-30 flex max-h-[calc(100dvh-72px)] flex-col rounded-[20px] bg-[var(--surface)] shadow-(--shadow-pop) md:absolute md:inset-x-auto md:top-full md:right-0 md:mt-2 md:max-h-[min(560px,calc(100dvh-88px))] md:w-[380px]';
 
-// 창 맨 아래 '푸시 알림 설정' 줄 → 계정 페이지(ADR-0027 6-3). 목록과 따로 늘 보인다.
+// 창 맨 아래 '내 푸시 알림 설정' 줄 → 내 계정 상세의 받을 서비스(#push, ADR-0027 6-3). 목록과 따로 늘 보인다.
+// 이 기기 켜기·끄기는 헤더 내 이름 메뉴(모바일은 서랍 아래 내 이름 칸)에 있다.
 const PUSH_ENTRY_CLASS_NAME = `flex h-11 w-full cursor-pointer items-center gap-2 rounded-[14px] px-3.5 text-[13px] font-semibold text-[var(--muted)] transition hover:bg-[var(--background)] hover:text-[var(--foreground)] active:bg-[var(--line)]/50 ${FOCUS_CLASS_NAME}`;
 
 const ITEM_CLASS_NAME = `block cursor-pointer rounded-[14px] px-3 py-3 transition hover:bg-[var(--background)] active:bg-[var(--line)]/50 ${FOCUS_CLASS_NAME}`;
@@ -103,7 +104,7 @@ function formatUnreadCount(count: number): string {
   return count > 9 ? '9+' : String(count);
 }
 
-export function NotificationBell({ service }: { service: AdminService }) {
+export function NotificationBell({ service, adminId }: { service: AdminService; adminId: string }) {
   const pathname = usePathname();
   const panelId = useId();
   const titleId = useId();
@@ -378,11 +379,10 @@ export function NotificationBell({ service }: { service: AdminService }) {
           <div className="shrink-0 border-t border-[var(--line)]/60 p-1.5">
             <Link
               className={PUSH_ENTRY_CLASS_NAME}
-              href={`/${service}/accounts`}
+              href={`/${service}/accounts/${adminId}#push`}
               onClick={() => close(false)}
             >
-              <Icon className="size-4 shrink-0" name="bell" />
-              푸시 알림 설정
+              <Icon className="size-4 shrink-0" name="bell" />내 푸시 알림 설정
               <Icon
                 className="ml-auto size-4 shrink-0 text-[var(--muted)]/70"
                 name="chevron-right"

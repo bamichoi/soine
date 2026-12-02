@@ -191,8 +191,3 @@ export async function disablePushOnThisDevice(endpoint: string): Promise<void> {
     await subscription.unsubscribe().catch(() => false);
   }
 }
-
-/** 이 기기에만 시험 알림. 10초 안에 다시 누르면 AdminApiError(429) */
-export async function sendPushTest(endpoint: string): Promise<void> {
-  await postJson('push/subscription/test', { endpoint });
-}

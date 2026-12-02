@@ -72,6 +72,7 @@ function createPrismaMock() {
     updateMany: jest.fn(() => Promise.resolve({ count: 1 })),
   };
   const inquiry = {
+    create: jest.fn(() => Promise.resolve({ code: '7K3FQ9AM', id: 'inquiry-1' })),
     findFirst: jest.fn(
       (): Promise<unknown> => Promise.resolve({ id: 'inquiry-1', status: 'pending' }),
     ),
@@ -97,6 +98,7 @@ function createPrismaMock() {
   return {
     concept,
     inquiry,
+    prisma,
     reservation,
     service: new ChoidolsangReservationsService(prisma as unknown as PrismaService),
     tx,
@@ -188,6 +190,121 @@ describe('ChoidolsangReservationsService create', () => {
     );
 
     await expect(mock.service.create(INPUT)).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('ChoidolsangReservationsService createDirect (ADR-0028)', () => {
+  let mock: ReturnType<typeof createPrismaMock>;
+  const { inquiryCode: _inquiryCode, ...FIELDS } = INPUT;
+  const codeTaken = () =>
+    new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+      clientVersion: 'test',
+      code: 'P2002',
+      meta: { target: ['code'] },
+    });
+
+  beforeEach(() => {
+    mock = createPrismaMock();
+  });
+
+  it('creates a confirmed inquiry that copies the reservation, then the reservation', async () => {
+    const result = await mock.service.createDirect({ ...FIELDS, kakaoNickname: '하늘맘' });
+
+    expect(mock.inquiry.create).toHaveBeenCalledWith({
+      data: {
+        code: expect.stringMatching(/^[0-9A-Z]{8}$/),
+        desiredConceptId: CONCEPT.id,
+        desiredReservationAt: new Date('2026-12-05T02:00:00.000Z'),
+        inquiredOn: new Date('2026-11-24T00:00:00.000Z'),
+        kakaoNickname: '하늘맘',
+        location: '서울 강남구',
+        rejectionCategory: null,
+        rejectionReason: null,
+        status: 'confirmed',
+      },
+      select: { code: true, id: true },
+    });
+    expect(mock.reservation.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        code: '7K3FQ9AM',
+        conceptId: CONCEPT.id,
+        depositAmount: 50000,
+        inquiryId: 'inquiry-1',
+      }),
+    });
+    // 문의에서 예약할 때와 달리 문의 행을 잠그거나 고치지 않는다.
+    expect(mock.inquiry.update).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ inquiryCode: '7K3FQ9AM' });
+  });
+
+  it('keeps the nickname null and adds no record without inquiry content', async () => {
+    await mock.service.createDirect(FIELDS);
+
+    const [{ data }] = mock.inquiry.create.mock.calls[0] as unknown as [
+      { data: Record<string, unknown> },
+    ];
+
+    expect(data.kakaoNickname).toBeNull();
+    expect(data).not.toHaveProperty('records');
+  });
+
+  it('saves the inquiry content as the first record on the confirmed date', async () => {
+    await mock.service.createDirect({ ...FIELDS, inquiryContent: '돌잔치 문의드려요' });
+
+    expect(mock.inquiry.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          records: {
+            create: [
+              { content: '돌잔치 문의드려요', recordedOn: new Date('2026-11-24T00:00:00.000Z') },
+            ],
+          },
+        }),
+      }),
+    );
+  });
+
+  it('refuses a deposit larger than the total before writing', async () => {
+    await expect(
+      mock.service.createDirect({ ...FIELDS, depositAmount: 400000 }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(mock.inquiry.create).not.toHaveBeenCalled();
+  });
+
+  it('creates no inquiry when the concept is unknown or deleted', async () => {
+    mock.concept.findFirst.mockResolvedValue(null);
+
+    await expect(mock.service.createDirect(FIELDS)).rejects.toBeInstanceOf(BadRequestException);
+    expect(mock.inquiry.create).not.toHaveBeenCalled();
+    expect(mock.reservation.create).not.toHaveBeenCalled();
+  });
+
+  it('retries the whole transaction with a new code when the code is taken', async () => {
+    mock.inquiry.create.mockRejectedValueOnce(codeTaken());
+
+    await expect(mock.service.createDirect(FIELDS)).resolves.toMatchObject({ code: 'R7K3FQ9A' });
+    expect(mock.inquiry.create).toHaveBeenCalledTimes(2);
+    // 두 번 모두 새 트랜잭션에서 시도한다.
+    expect(mock.prisma.$transaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up with 409 after repeated code collisions', async () => {
+    mock.inquiry.create.mockRejectedValue(codeTaken());
+
+    await expect(mock.service.createDirect(FIELDS)).rejects.toBeInstanceOf(ConflictException);
+    expect(mock.inquiry.create).toHaveBeenCalledTimes(5);
+  });
+
+  it('does not retry inside a transaction passed in', async () => {
+    mock.inquiry.create.mockRejectedValue(codeTaken());
+
+    await expect(
+      mock.service.createDirect(
+        FIELDS,
+        mock.tx as unknown as Parameters<typeof mock.service.createDirect>[1],
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(mock.inquiry.create).toHaveBeenCalledTimes(1);
   });
 });
 
