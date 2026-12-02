@@ -6,6 +6,7 @@ import { PAGE_SIZES, type PageSize } from '../../../common/page-size';
 export const INQUIRY_SEARCH_FIELDS = [
   'all',
   'code',
+  'kakaoNickname',
   'content',
   'location',
   'desiredConcept',

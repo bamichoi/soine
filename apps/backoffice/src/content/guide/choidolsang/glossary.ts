@@ -3,7 +3,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 // 초이돌상 용어 (기획 문서 4-4 초이돌상). 공통 용어(common/glossary.ts) 뒤에 이어 붙는다.
 // '잔금'은 굿플레이스와 뜻이 다르다. 굿플레이스 용어를 섞지 않는다.
 export const choidolsangGlossaryGuide: GuideArticlePart = {
-  checkedOn: '2026-11-30',
+  checkedOn: '2026-12-02',
   intro: '초이돌상 화면에 나오는 말이에요.',
   scope: 'choidolsang',
   sections: [
@@ -22,6 +22,11 @@ export const choidolsangGlossaryGuide: GuideArticlePart = {
         {
           meaning: '문의를 거절할 때 적는 말이에요. 고객에게 안내할 내용으로 적어요.',
           term: '거절 사유',
+        },
+        {
+          meaning:
+            '거절할 때 고르는 이유의 갈래예요. 일정 중복 · 가격 · 지역 · 연락 끊김 · 기타. 대시보드 중복 예약률은 `일정 중복`만 세요.',
+          term: '거절 사유 종류',
         },
         {
           meaning:

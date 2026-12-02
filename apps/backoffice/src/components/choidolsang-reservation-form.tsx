@@ -274,6 +274,7 @@ function ReservationForm({ target }: { target: FormTarget }) {
   const isEdit = target.kind === 'edit';
   const inquiryCode = isEdit ? target.reservation.inquiryCode : target.inquiry.code;
   const inquirySummary = isEdit ? null : getFirstLine(target.inquiry.content);
+  const inquiryNickname = isEdit ? null : target.inquiry.kakaoNickname;
   const fromScheduleDate = isEdit ? undefined : target.eventDate;
   const [values, setValues] = useState(() =>
     isEdit
@@ -349,6 +350,9 @@ function ReservationForm({ target }: { target: FormTarget }) {
           <span className="shrink-0 font-mono text-[13px]" translate="no">
             {inquiryCode}
           </span>
+          {inquiryNickname ? (
+            <span className="max-w-[40%] shrink-0 truncate">{inquiryNickname}</span>
+          ) : null}
           {inquirySummary ? <span className="truncate font-semibold">{inquirySummary}</span> : null}
         </span>
         <Icon

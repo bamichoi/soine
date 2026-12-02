@@ -4,7 +4,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 // choidolsang-inquiry-detail.tsx, choidolsang-reservation-detail.tsx, reservation-cancel-dialog.tsx,
 // apps/backend/src/choidolsang/reservations/refund-policy.ts.
 export const choidolsangFlowGuide: GuideArticlePart = {
-  checkedOn: '2026-11-30',
+  checkedOn: '2026-12-02',
   intro:
     '고객 문의를 받아 예약을 잡고, 행사를 마치거나 취소하기까지 초이돌상 백오피스로 일하는 순서예요.',
   scope: 'choidolsang',
@@ -38,7 +38,7 @@ export const choidolsangFlowGuide: GuideArticlePart = {
         },
         {
           steps: [
-            '예약을 받을 수 없으면 문의 상세에서 `거절`을 누르고 거절 사유를 적어요.',
+            '예약을 받을 수 없으면 문의 상세에서 `거절`을 누르고 거절 사유 종류를 고른 뒤 거절 사유를 적어요.',
             '`거절 확정`을 눌러요. 문의가 거절이 돼요.',
             '고객이 다시 원하면 `대기`를 눌러 대기로 되돌려요.',
           ],

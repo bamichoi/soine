@@ -160,7 +160,7 @@ describe('buildDemoData', () => {
   it('모든 컬럼에 값이 있고, NULL은 앱 규칙상 비어야 하는 칸에만 있다', () => {
     const allowedNull = {
       'choidolsang.concepts': ['deletedAt'],
-      'choidolsang.inquiries': ['rejectionReason', 'deletedAt'],
+      'choidolsang.inquiries': ['rejectionCategory', 'rejectionReason', 'deletedAt'],
       'choidolsang.notifications': ['readAt', 'resolvedAt'],
       'choidolsang.reservations': ['cancelledAt', 'refundAmount', 'cancelRevenue', 'completedAt'],
       'goodplace.contracts': ['cancelReason', 'completedAt', 'cancelledAt'],
@@ -226,6 +226,7 @@ describe('buildDemoData', () => {
     }
     for (const inquiry of inquiries.values()) {
       assert.equal(inquiry.rejectionReason !== null, inquiry.status === 'rejected');
+      assert.equal(inquiry.rejectionCategory !== null, inquiry.status === 'rejected');
       assert.equal(inquiryIds.has(inquiry.id), ['confirmed', 'cancelled'].includes(inquiry.status));
     }
   });

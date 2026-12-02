@@ -1,5 +1,6 @@
 import { requestAdminApi } from '@/lib/admin-auth-api';
 import { DEFAULT_PAGE_SIZE, parsePageSize } from '@/lib/list-query';
+import type { RejectionCategory } from '@/lib/rejection-category';
 
 export const INQUIRY_STATUSES = ['pending', 'confirmed', 'rejected', 'cancelled'] as const;
 export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
@@ -16,6 +17,7 @@ export const INQUIRY_STATUS_LABELS: Record<InquiryStatus, string> = {
 
 export const INQUIRY_CONTENT_MAX_LENGTH = 5000;
 export const INQUIRY_SHORT_TEXT_MAX_LENGTH = 200;
+export const KAKAO_NICKNAME_MAX_LENGTH = 50;
 export const REJECTION_REASON_MAX_LENGTH = 1000;
 
 /** 문의가 참조하는 돌상 컨셉 */
@@ -31,6 +33,8 @@ export type Inquiry = {
   code: string;
   /** 문의 날짜 (YYYY-MM-DD) */
   inquiredOn: string;
+  /** 고객 카카오톡 닉네임 */
+  kakaoNickname: string;
   content: string;
   /** 희망 예약 일시 (ISO 8601) */
   desiredReservationAt: string | null;
@@ -38,6 +42,8 @@ export type Inquiry = {
   /** 희망 돌상 컨셉. 숨김 삭제된 컨셉이면 isDeleted가 true */
   desiredConcept: InquiryConceptRef | null;
   status: InquiryStatus;
+  /** 거절 사유 종류. 거절 상태일 때만 값이 있다(ADR-0025). */
+  rejectionCategory: RejectionCategory | null;
 };
 
 /** 문의 내용 로그의 기록 하나. 첫 기록이 첫 문의다. */
@@ -73,6 +79,7 @@ export type InquiryListResponse = {
 export const INQUIRY_SEARCH_FIELDS = [
   'all',
   'code',
+  'kakaoNickname',
   'content',
   'location',
   'desiredConcept',
@@ -84,6 +91,7 @@ export const INQUIRY_SEARCH_FIELD_LABELS: Record<InquirySearchField, string> = {
   code: '문의 번호',
   content: '문의 내용',
   desiredConcept: '희망 돌상 컨셉',
+  kakaoNickname: '카카오톡 닉네임',
   location: '장소',
 };
 
@@ -170,12 +178,16 @@ export async function getInquiry(code: string): Promise<InquiryDetail> {
 
 export type CreateInquiryInput = {
   inquiredOn: string;
+  /** 카카오톡 닉네임 (필수, 앞뒤 공백 제거) */
+  kakaoNickname: string;
   content: string;
   desiredReservationAt: string | null;
   location: string | null;
   /** 희망 돌상 컨셉 ID */
   desiredConceptId: string | null;
   status: InquiryStatus;
+  /** 상태가 거절일 때만 보낸다. */
+  rejectionCategory: RejectionCategory | null;
   /** 상태가 거절일 때만 보낸다. */
   rejectionReason: string | null;
 };
@@ -226,12 +238,16 @@ export function getFirstLine(text: string): string {
   return text.split(/\r?\n/).find((line) => line.trim() !== '') ?? '';
 }
 
-/** 대기 중인 문의를 거절한다. 대기가 아니면 409. */
-export async function rejectInquiry(code: string, reason: string): Promise<InquiryDetail> {
+/** 대기 중인 문의를 거절한다. 사유 종류와 글은 필수. 대기가 아니면 409. */
+export async function rejectInquiry(
+  code: string,
+  rejectionCategory: RejectionCategory,
+  reason: string,
+): Promise<InquiryDetail> {
   const response = await requestAdminApi(
     `choidolsang/inquiries/${encodeURIComponent(code)}/reject`,
     {
-      body: JSON.stringify({ reason }),
+      body: JSON.stringify({ reason, rejectionCategory }),
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
     },
@@ -252,12 +268,13 @@ export async function reopenInquiry(code: string): Promise<InquiryDetail> {
 
 /**
  * 문의 수정. 상태와 문의 날짜·내용(로그)은 바꾸지 않는다.
- * 거절 사유는 거절된 문의일 때만 보낸다.
+ * 거절 사유 종류와 글은 거절된 문의일 때만 함께 보낸다.
  */
 export type UpdateInquiryInput = Pick<
   CreateInquiryInput,
-  'desiredReservationAt' | 'location' | 'desiredConceptId'
+  'kakaoNickname' | 'desiredReservationAt' | 'location' | 'desiredConceptId'
 > & {
+  rejectionCategory?: RejectionCategory;
   rejectionReason?: string;
 };
 

@@ -11,7 +11,11 @@ import {
   MaxLength,
   ValidateIf,
 } from 'class-validator';
-import { REJECTION_REASON_MAX_LENGTH } from './reject-inquiry.dto';
+import {
+  REJECTION_CATEGORIES,
+  REJECTION_REASON_MAX_LENGTH,
+  type RejectionCategoryValue,
+} from './reject-inquiry.dto';
 
 // 예약확정(confirmed)은 예약을 만들 때, 취소(cancelled)는 예약을 취소할 때만 바뀌므로
 // 문의를 추가할 때는 대기·거절만 고를 수 있다.
@@ -20,6 +24,7 @@ export type InquiryStatusValue = (typeof INQUIRY_STATUSES)[number];
 
 export const INQUIRY_CONTENT_MAX_LENGTH = 5000;
 export const INQUIRY_SHORT_TEXT_MAX_LENGTH = 200;
+export const KAKAO_NICKNAME_MAX_LENGTH = 50;
 
 function trimString({ value }: { value: unknown }) {
   return typeof value === 'string' ? value.trim() : value;
@@ -50,8 +55,24 @@ export function InquiryContentField() {
   );
 }
 
-/** 문의 추가·수정에 공통으로 쓰는 선택 항목. 문의 날짜·내용은 로그에서 따로 고친다. */
-export class InquiryOptionalFieldsDto {
+/** 카카오톡 닉네임 (필수, 앞뒤 공백 제거, 1~50자) */
+export function KakaoNicknameField() {
+  return applyDecorators(
+    Transform(trimString),
+    IsString(),
+    IsNotEmpty(),
+    MaxLength(KAKAO_NICKNAME_MAX_LENGTH),
+  );
+}
+
+/**
+ * 문의 추가·수정에 공통으로 쓰는 항목. 카카오톡 닉네임은 필수, 나머지는 선택이다.
+ * 문의 날짜·내용은 로그에서 따로 고친다.
+ */
+export class InquiryEditableFieldsDto {
+  @KakaoNicknameField()
+  kakaoNickname!: string;
+
   /** 희망 예약 일시 (시간대 포함 ISO 8601) */
   @IsOptional()
   @Transform(trimToNull)
@@ -72,7 +93,7 @@ export class InquiryOptionalFieldsDto {
   desiredConceptId?: string | null;
 }
 
-export class CreateInquiryDto extends InquiryOptionalFieldsDto {
+export class CreateInquiryDto extends InquiryEditableFieldsDto {
   /** 문의 날짜 (YYYY-MM-DD) */
   @DateOnlyField()
   inquiredOn!: string;
@@ -83,6 +104,11 @@ export class CreateInquiryDto extends InquiryOptionalFieldsDto {
   @IsOptional()
   @IsIn(INQUIRY_STATUSES)
   status?: InquiryStatusValue;
+
+  /** 거절 사유 종류. 상태가 거절이면 필수, 아니면 무시한다(ADR-0025). */
+  @ValidateIf((dto: CreateInquiryDto) => dto.status === 'rejected')
+  @IsIn(REJECTION_CATEGORIES)
+  rejectionCategory?: RejectionCategoryValue | null;
 
   /** 거절 사유. 상태가 거절이면 필수, 아니면 무시한다. */
   @ValidateIf((dto: CreateInquiryDto) => dto.status === 'rejected')

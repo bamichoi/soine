@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { buildInflowShares, buildMonthBars, currentMonthOf, toRate } from './dashboard.ts';
+import {
+  barHeight,
+  buildInflowShares,
+  buildMonthBars,
+  currentMonthOf,
+  rateAxisMax,
+  toDuplicateMonths,
+  toRate,
+} from './dashboard.ts';
 
 describe('toRate', () => {
   test('반올림한 정수 %', () => {
@@ -74,6 +82,60 @@ describe('currentMonthOf', () => {
       total: 3,
     });
     assert.deepEqual(currentMonthOf([], 5), { converted: 0, month: 5, total: 0 });
+  });
+});
+
+describe('toDuplicateMonths', () => {
+  test('분모는 전환, 분자는 일정 중복 거절', () => {
+    assert.deepEqual(
+      toDuplicateMonths([{ converted: 9, month: 12, duplicateRejected: 4, total: 30 }]),
+      [{ converted: 4, month: 12, total: 9 }],
+    );
+  });
+
+  test('중복 예약률: 반올림 정수 %, 100%를 넘을 수 있고 전환 0이면 -', () => {
+    const bars = buildMonthBars(
+      toDuplicateMonths([
+        { converted: 9, month: 1, duplicateRejected: 4, total: 30 },
+        { converted: 3, month: 2, duplicateRejected: 4, total: 10 },
+        { converted: 0, month: 3, duplicateRejected: 2, total: 5 },
+        { converted: 5, month: 4, duplicateRejected: 0, total: 6 },
+      ]),
+      4,
+    );
+
+    assert.deepEqual(
+      bars.slice(0, 4).map((bar) => [bar.state, bar.rate]),
+      [
+        ['past', 44],
+        ['past', 133],
+        ['empty', null],
+        ['current', 0],
+      ],
+    );
+  });
+});
+
+describe('rateAxisMax', () => {
+  test('100% 이하면 100', () => {
+    assert.equal(rateAxisMax([{ rate: 44 }, { rate: null }, { rate: 100 }]), 100);
+    assert.equal(rateAxisMax([]), 100);
+    assert.equal(rateAxisMax([{ rate: null }]), 100);
+  });
+
+  test('100%를 넘으면 최댓값을 50 단위로 올린다', () => {
+    assert.equal(rateAxisMax([{ rate: 133 }, { rate: 20 }]), 150);
+    assert.equal(rateAxisMax([{ rate: 150 }]), 150);
+    assert.equal(rateAxisMax([{ rate: 151 }]), 200);
+    assert.equal(rateAxisMax([{ rate: 400 }]), 400);
+  });
+});
+
+describe('barHeight', () => {
+  test('축 위끝에 견준 높이', () => {
+    assert.equal(barHeight(50, 100), 50);
+    assert.equal(barHeight(150, 200), 75);
+    assert.equal(barHeight(null, 100), 0);
   });
 });
 

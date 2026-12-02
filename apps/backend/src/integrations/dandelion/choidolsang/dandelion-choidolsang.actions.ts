@@ -165,6 +165,7 @@ export class DandelionChoidolsangActions {
         desiredConceptId: input.desiredConceptId,
         desiredReservationAt: input.desiredReservationAt,
         inquiredOn: input.inquiredOn,
+        kakaoNickname: input.kakaoNickname,
         location: input.location,
         status: 'pending',
       },
@@ -193,7 +194,9 @@ export class DandelionChoidolsangActions {
       {
         desiredConceptId: input.desiredConceptId,
         desiredReservationAt: input.desiredReservationAt,
+        kakaoNickname: input.kakaoNickname,
         location: input.location,
+        rejectionCategory: input.rejectionCategory,
         rejectionReason: input.rejectionReason,
       },
       tx,
@@ -222,7 +225,11 @@ export class DandelionChoidolsangActions {
 
     const detail =
       input.status === 'rejected'
-        ? await this.inquiries.reject(inquiry.code, input.reason!, tx)
+        ? await this.inquiries.reject(
+            inquiry.code,
+            { category: input.rejectionCategory!, reason: input.reason! },
+            tx,
+          )
         : await this.inquiries.reopen(inquiry.code, tx);
     const reservation = await tx.choidolsangReservation.findUnique({
       select: { id: true },

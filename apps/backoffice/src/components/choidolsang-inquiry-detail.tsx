@@ -24,6 +24,7 @@ import {
   type InquiryDetail,
   reopenInquiry,
 } from '@/lib/choidolsang-inquiries-api';
+import { formatRejection } from '@/lib/rejection-category';
 import {
   DANGER_BUTTON_CLASS_NAME,
   EMPTY_VALUE,
@@ -186,6 +187,9 @@ function InquiryBody({
           <InfoItem label="문의 날짜">
             <span className="tabular-nums">{formatInquiryDate(inquiry.inquiredOn)}</span>
           </InfoItem>
+          <InfoItem label="카카오톡 닉네임">
+            <span className="break-words">{inquiry.kakaoNickname}</span>
+          </InfoItem>
           <InfoItem label="희망 예약일시">
             {inquiry.desiredReservationAt ? (
               <span className="tabular-nums">
@@ -200,9 +204,9 @@ function InquiryBody({
             <DesiredConcept concept={inquiry.desiredConcept} />
           </InfoItem>
         </InfoGroup>
-        {inquiry.status === 'rejected' && inquiry.rejectionReason ? (
+        {inquiry.status === 'rejected' && (inquiry.rejectionCategory || inquiry.rejectionReason) ? (
           <InfoTextGroup
-            text={inquiry.rejectionReason}
+            text={formatRejection(inquiry.rejectionCategory, inquiry.rejectionReason)}
             title="거절 사유"
             titleClassName="text-[var(--error)]"
           />

@@ -10,15 +10,20 @@ import { ReservationStatusBadge } from '@/components/reservation-status-badge';
 import { AdminApiError } from '@/lib/admin-auth-api';
 import { formatDayHeadingFrom, formatMonthDay } from '@/lib/calendar';
 import {
+  DEFAULT_INQUIRY_LIST_QUERY,
   formatInquiryDate,
   formatSeoulDateTime,
   getFirstLine,
   getInquiry,
+  type Inquiry,
   type InquiryDetail,
+  KAKAO_NICKNAME_MAX_LENGTH,
+  listInquiries,
   toSeoulDateAndTime,
 } from '@/lib/choidolsang-inquiries-api';
 import type { ReservationCalendarItem } from '@/lib/choidolsang-reservations-api';
-import { normalizeInquiryCodeInput } from '@/lib/inquiry-code';
+import { findInquiryByCodeOrNickname, NICKNAME_SEARCH_LIMIT } from '@/lib/inquiry-search';
+import { formatPhone } from '@/lib/phone';
 import {
   EMPTY_VALUE,
   FAINT_CLASS_NAME,
@@ -30,7 +35,8 @@ import {
 } from '@/lib/ui';
 
 // 초이돌상 일정의 '일정 상세' 모달 (docs/design/choidolsang-schedule-modal.md).
-// 1단계: 그날 예약 목록. 2단계: 문의 번호로 문의를 찾아 예약 폼으로 넘긴다(같은 모달 안에서 내용만 바뀜).
+// 1단계: 그날 예약 목록. 2단계: 문의 번호나 카카오톡 닉네임으로 문의를 찾아 예약 폼으로 넘긴다
+// (같은 모달 안에서 내용만 바뀜).
 
 /** 달력이 받은 그날 예약. 모달은 따로 불러오지 않는다. */
 export type DayReservationsState =
@@ -48,13 +54,19 @@ type ChoidolsangDayDialogProps = {
   onClose: () => void;
 };
 
+/** 닉네임으로 여러 건이 맞았을 때 고를 목록 */
+type InquiryChoices = { items: Inquiry[]; total: number };
+
 type SearchState =
   | { kind: 'idle' }
-  | { kind: 'invalid' }
-  | { kind: 'searching'; code: string }
-  | { kind: 'found'; inquiry: InquiryDetail }
-  | { kind: 'not-found'; code: string }
-  | { kind: 'error'; code: string };
+  | { kind: 'searching'; query: string }
+  | { kind: 'choices'; query: string; choices: InquiryChoices }
+  /** 목록에서 고른 문의의 상세를 읽는 중 */
+  | { kind: 'loading-choice'; query: string; choices: InquiryChoices }
+  /** choices가 있으면 목록에서 고른 문의라 [다른 문의 고르기]로 돌아갈 수 있다. */
+  | { kind: 'found'; inquiry: InquiryDetail; choices?: { query: string } & InquiryChoices }
+  | { kind: 'not-found'; query: string }
+  | { kind: 'error'; query: string };
 
 const LINK_CLASS_NAME = `cursor-pointer rounded-sm font-semibold text-[var(--brand)] underline underline-offset-2 hover:text-[var(--brand-hover)] ${FOCUS_CLASS_NAME}`;
 
@@ -114,6 +126,9 @@ function DayReservationList({
               <span className="block truncate text-[15px] font-bold">{item.customerName}</span>
               <span className="block truncate text-[13px] text-[var(--muted)]">
                 {item.conceptName} · {item.eventLocation}
+              </span>
+              <span className="block text-[13px] text-[var(--muted)] tabular-nums">
+                {formatPhone(item.customerPhone)}
               </span>
             </span>
             <ReservationStatusBadge status={item.status} />
@@ -194,9 +209,28 @@ function InquiryNotes({ inquiry, date }: { inquiry: InquiryDetail; date: string 
   return <>{notes}</>;
 }
 
-function FoundInquiry({ inquiry, date }: { inquiry: InquiryDetail; date: string }) {
+function FoundInquiry({
+  inquiry,
+  date,
+  onBackToChoices,
+}: {
+  inquiry: InquiryDetail;
+  date: string;
+  /** 닉네임 목록에서 고른 문의면 목록으로 돌아간다. */
+  onBackToChoices?: () => void;
+}) {
   return (
     <>
+      {onBackToChoices ? (
+        <button
+          className={`mb-3 inline-flex cursor-pointer items-center gap-1 rounded-sm text-[13px] font-semibold text-[var(--muted)] hover:text-[var(--foreground)] ${FOCUS_CLASS_NAME}`}
+          onClick={onBackToChoices}
+          type="button"
+        >
+          <Icon className="size-3.5" name="chevron-left" />
+          다른 문의 고르기
+        </button>
+      ) : null}
       <article aria-label="찾은 문의" className="rounded-xl bg-[var(--background)] p-4">
         <div className="flex items-center justify-between gap-3">
           <span className={`font-mono text-[13px] ${FAINT_CLASS_NAME}`} translate="no">
@@ -207,7 +241,9 @@ function FoundInquiry({ inquiry, date }: { inquiry: InquiryDetail; date: string 
         <p className="mt-2 line-clamp-2 text-[15px] font-bold break-words">
           {getFirstLine(inquiry.content)}
         </p>
-        <dl className="mt-3 grid grid-cols-[84px_minmax(0,1fr)] gap-y-1 text-[13px]">
+        <dl className="mt-3 grid grid-cols-[100px_minmax(0,1fr)] gap-y-1 text-[13px]">
+          <dt className="text-[var(--muted)]">카카오톡 닉네임</dt>
+          <dd className="font-semibold break-words">{inquiry.kakaoNickname}</dd>
           <dt className="text-[var(--muted)]">문의일</dt>
           <dd className="font-semibold tabular-nums">{formatInquiryDate(inquiry.inquiredOn)}</dd>
           <dt className="text-[var(--muted)]">희망 예약일시</dt>
@@ -225,6 +261,63 @@ function FoundInquiry({ inquiry, date }: { inquiry: InquiryDetail; date: string 
   );
 }
 
+/** 닉네임이 맞는 문의가 여러 건일 때 고르는 목록 (최근 문의일 순) */
+function InquiryChoiceList({
+  choices,
+  isLoading,
+  onSelect,
+}: {
+  choices: InquiryChoices;
+  isLoading: boolean;
+  onSelect: (inquiry: Inquiry) => void;
+}) {
+  return (
+    <div>
+      <p className="mb-2 text-[13px] text-[var(--muted)]">
+        {choices.total > choices.items.length
+          ? `${choices.total.toLocaleString()}건 중 최근 ${choices.items.length}건입니다. 닉네임을 더 자세히 입력하면 좁혀집니다.`
+          : `${choices.items.length}건을 찾았습니다. 예약할 문의를 골라 주세요.`}
+      </p>
+      <ul aria-label="찾은 문의 목록" className="-mx-3 flex flex-col gap-0.5 max-md:-mx-2">
+        {choices.items.map((inquiry) => (
+          <li key={inquiry.code}>
+            <button
+              className={`group flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-[var(--background)] disabled:cursor-wait max-md:px-2 ${FOCUS_CLASS_NAME}`}
+              disabled={isLoading}
+              onClick={() => onSelect(inquiry)}
+              type="button"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline gap-2">
+                  <span className="truncate text-[15px] font-bold">{inquiry.kakaoNickname}</span>
+                  <span
+                    className={`shrink-0 font-mono text-[12px] ${FAINT_CLASS_NAME}`}
+                    translate="no"
+                  >
+                    {inquiry.code}
+                  </span>
+                </span>
+                <span className="block truncate text-[13px] text-[var(--muted)]">
+                  <span className="tabular-nums">
+                    문의일 {formatInquiryDate(inquiry.inquiredOn)}
+                  </span>
+                  {' · '}
+                  {getFirstLine(inquiry.content)}
+                </span>
+              </span>
+              <InquiryStatusBadge status={inquiry.status} />
+              <Icon
+                className="size-4 shrink-0 text-[var(--muted)] transition group-hover:translate-x-0.5 max-md:hidden"
+                name="chevron-right"
+              />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ResultMessage({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-center text-sm text-[var(--muted)]">
@@ -237,27 +330,37 @@ function SearchResult({
   state,
   date,
   onRetry,
+  onSelectChoice,
+  onBackToChoices,
 }: {
   state: SearchState;
   date: string;
   onRetry: () => void;
+  onSelectChoice: (inquiry: Inquiry) => void;
+  onBackToChoices: () => void;
 }) {
   switch (state.kind) {
     case 'idle':
-    case 'invalid':
       return null;
     case 'searching':
       return <ResultMessage>찾고 있습니다.</ResultMessage>;
+    case 'choices':
+    case 'loading-choice':
+      return (
+        <InquiryChoiceList
+          choices={state.choices}
+          isLoading={state.kind === 'loading-choice'}
+          onSelect={onSelectChoice}
+        />
+      );
     case 'not-found':
       return (
         <ResultMessage>
           <span>
-            <strong className="font-mono text-[var(--foreground)]" translate="no">
-              ‘{state.code}’
-            </strong>{' '}
-            문의를 찾지 못했습니다.
+            <strong className="break-all text-[var(--foreground)]">‘{state.query}’</strong> 문의를
+            찾지 못했습니다.
             <br />
-            번호를 다시 확인해 주세요.
+            문의 번호나 카카오톡 닉네임을 다시 확인해 주세요.
           </span>
         </ResultMessage>
       );
@@ -273,42 +376,44 @@ function SearchResult({
         </ResultMessage>
       );
     case 'found':
-      return <FoundInquiry date={date} inquiry={state.inquiry} />;
+      return (
+        <FoundInquiry
+          date={date}
+          inquiry={state.inquiry}
+          onBackToChoices={state.choices ? onBackToChoices : undefined}
+        />
+      );
   }
 }
 
 function InquirySearch({
-  date,
   query,
-  state,
   inputRef,
+  isSearching,
   onQueryChange,
   onSearch,
-  onRetry,
+  children,
 }: {
-  date: string;
   query: string;
-  state: SearchState;
   inputRef: RefObject<HTMLInputElement | null>;
+  isSearching: boolean;
   onQueryChange: (value: string) => void;
   onSearch: () => void;
-  onRetry: () => void;
+  /** 찾은 결과 */
+  children: ReactNode;
 }) {
   const messageId = useId();
-  const isInvalid = state.kind === 'invalid';
 
   return (
     <div>
       <div className="flex gap-2">
         <input
           aria-describedby={messageId}
-          aria-invalid={isInvalid || undefined}
-          aria-label="문의 번호"
-          autoCapitalize="characters"
+          aria-label="문의 번호 또는 카카오톡 닉네임"
           autoComplete="off"
-          className={`${INPUT_CLASS_NAME} font-mono tracking-wide uppercase placeholder:font-sans placeholder:tracking-normal placeholder:normal-case`}
+          className={INPUT_CLASS_NAME}
           data-autofocus
-          maxLength={20}
+          maxLength={KAKAO_NICKNAME_MAX_LENGTH}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
@@ -316,7 +421,7 @@ function InquirySearch({
               onSearch();
             }
           }}
-          placeholder="예: 7K3FQ9AM"
+          placeholder="예: 7K3FQ9AM 또는 하늘맘"
           ref={inputRef}
           spellCheck={false}
           type="text"
@@ -324,27 +429,52 @@ function InquirySearch({
         />
         <button
           className={`${SECONDARY_BUTTON_CLASS_NAME} h-11`}
-          disabled={!query.trim() || state.kind === 'searching'}
+          disabled={!query.trim() || isSearching}
           onClick={onSearch}
           type="button"
         >
           찾기
         </button>
       </div>
-      {isInvalid ? (
-        <p className="mt-1.5 text-xs text-[var(--error)]" id={messageId}>
-          문의 번호는 영문과 숫자로 입력해 주세요.
-        </p>
-      ) : (
-        <p className={`mt-1.5 text-xs ${FAINT_CLASS_NAME}`} id={messageId}>
-          문의 목록·상세에 있는 8자리 번호입니다.
-        </p>
-      )}
+      <p className={`mt-1.5 text-xs ${FAINT_CLASS_NAME}`} id={messageId}>
+        8자리 문의 번호나 카카오톡 닉네임 일부를 입력해 주세요.
+      </p>
       <div aria-live="polite" className="mt-5 min-h-40">
-        <SearchResult date={date} onRetry={onRetry} state={state} />
+        {children}
       </div>
     </div>
   );
+}
+
+function isNotFoundError(error: unknown): boolean {
+  return error instanceof AdminApiError && error.status === 404;
+}
+
+/** 문의 번호로 상세를 읽는다. 없으면 null */
+async function getInquiryOrNull(code: string): Promise<InquiryDetail | null> {
+  try {
+    return await getInquiry(code);
+  } catch (error) {
+    if (isNotFoundError(error)) {
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+/** 카카오톡 닉네임 부분 일치. 최근 문의일 순 최대 NICKNAME_SEARCH_LIMIT건 */
+async function searchInquiriesByNickname(nickname: string) {
+  const { items, pagination } = await listInquiries({
+    ...DEFAULT_INQUIRY_LIST_QUERY,
+    field: 'kakaoNickname',
+    order: 'desc',
+    q: nickname,
+    size: NICKNAME_SEARCH_LIMIT,
+    sort: 'inquiredOn',
+  });
+
+  return { items, total: pagination.total };
 }
 
 export function ChoidolsangDayDialog({
@@ -362,7 +492,7 @@ export function ChoidolsangDayDialog({
   const addButtonRef = useRef<HTMLButtonElement>(null);
   // 단계를 바꿀 때만 포커스를 옮긴다(처음 열 때는 Modal이 제목에 준다).
   const pendingFocusRef = useRef(false);
-  // 번호를 고치면 이전 요청 결과를 버리려고 요청마다 번호를 붙인다.
+  // 입력을 고치면 이전 요청 결과를 버리려고 요청마다 번호를 붙인다.
   const requestIdRef = useRef(0);
   const heading = formatDayHeadingFrom(date, today);
 
@@ -390,25 +520,79 @@ export function ChoidolsangDayDialog({
     setSearch({ kind: 'idle' });
   }
 
-  async function runSearch(code: string) {
-    const requestId = requestIdRef.current + 1;
-    requestIdRef.current = requestId;
-    setSearch({ code, kind: 'searching' });
+  /** 요청 번호를 새로 받는다. 돌아왔을 때 번호가 같아야 결과를 쓴다. */
+  function nextRequestId() {
+    requestIdRef.current += 1;
+    return requestIdRef.current;
+  }
+
+  async function runSearch(text: string) {
+    const requestId = nextRequestId();
+    setSearch({ kind: 'searching', query: text });
 
     try {
-      const inquiry = await getInquiry(code);
+      const outcome = await findInquiryByCodeOrNickname(text, {
+        getByCode: getInquiryOrNull,
+        searchByNickname: searchInquiriesByNickname,
+      });
+
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
+
+      if (outcome.kind === 'found') {
+        setSearch({ inquiry: outcome.inquiry, kind: 'found' });
+      } else if (outcome.kind === 'choices') {
+        setSearch({
+          choices: { items: outcome.items, total: outcome.total },
+          kind: 'choices',
+          query: text,
+        });
+      } else {
+        setSearch({ kind: 'not-found', query: text });
+      }
+    } catch {
+      if (requestIdRef.current === requestId) {
+        setSearch({ kind: 'error', query: text });
+      }
+    }
+  }
+
+  async function selectChoice(inquiry: Inquiry) {
+    if (search.kind !== 'choices') {
+      return;
+    }
+
+    const { choices, query: searchedQuery } = search;
+    const requestId = nextRequestId();
+    setSearch({ choices, kind: 'loading-choice', query: searchedQuery });
+
+    try {
+      const detail = await getInquiry(inquiry.code);
 
       if (requestIdRef.current === requestId) {
-        setSearch({ inquiry, kind: 'found' });
+        setSearch({
+          choices: { ...choices, query: searchedQuery },
+          inquiry: detail,
+          kind: 'found',
+        });
       }
     } catch (error) {
       if (requestIdRef.current === requestId) {
         setSearch(
-          error instanceof AdminApiError && error.status === 404
-            ? { code, kind: 'not-found' }
-            : { code, kind: 'error' },
+          isNotFoundError(error)
+            ? { kind: 'not-found', query: searchedQuery }
+            : { kind: 'error', query: searchedQuery },
         );
       }
+    }
+  }
+
+  function backToChoices() {
+    if (search.kind === 'found' && search.choices) {
+      const { query: searchedQuery, ...choices } = search.choices;
+      nextRequestId();
+      setSearch({ choices, kind: 'choices', query: searchedQuery });
     }
   }
 
@@ -417,15 +601,7 @@ export function ChoidolsangDayDialog({
       return;
     }
 
-    const code = normalizeInquiryCodeInput(query);
-
-    if (!code) {
-      resetSearch();
-      setSearch({ kind: 'invalid' });
-      return;
-    }
-
-    void runSearch(code);
+    void runSearch(query.trim());
   }
 
   const canReserve = search.kind === 'found' && isReservable(search.inquiry);
@@ -437,7 +613,7 @@ export function ChoidolsangDayDialog({
       closeOnBackdropClick
       description={
         isAddStep
-          ? `${heading}에 연결할 문의 번호를 입력해 주세요.`
+          ? `${heading}에 연결할 문의를 문의 번호나 카카오톡 닉네임으로 찾아 주세요.`
           : getDayDescription(date, today, state)
       }
       focusTitleOnOpen
@@ -489,23 +665,32 @@ export function ChoidolsangDayDialog({
     >
       {isAddStep ? (
         <InquirySearch
-          date={date}
           inputRef={inputRef}
+          isSearching={search.kind === 'searching'}
           onQueryChange={(value) => {
             setQuery(value);
             resetSearch();
           }}
-          onRetry={() => {
-            if (search.kind === 'error') {
-              void runSearch(search.code);
-            }
-          }}
           onSearch={handleSearch}
           query={query}
-          state={search}
-        />
+        >
+          <SearchResult
+            date={date}
+            onBackToChoices={backToChoices}
+            onRetry={() => {
+              if (search.kind === 'error') {
+                void runSearch(search.query);
+              }
+            }}
+            onSelectChoice={(inquiry) => void selectChoice(inquiry)}
+            state={search}
+          />
+        </InquirySearch>
       ) : (
-        <DayReservationList label={heading} onRetry={onRetry} state={state} />
+        // 예약이 적어도 목록이 버튼 바로 위에 붙지 않게 최소 높이와 아래 여백을 둔다.
+        <div className="min-h-48 pb-6 max-md:min-h-40">
+          <DayReservationList label={heading} onRetry={onRetry} state={state} />
+        </div>
       )}
     </Modal>
   );

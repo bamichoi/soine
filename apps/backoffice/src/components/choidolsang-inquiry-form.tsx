@@ -6,6 +6,7 @@ import { type FormEvent, useId, useState } from 'react';
 import { ConceptSelect } from '@/components/concept-select';
 import { DataLoader } from '@/components/data-loader';
 import { FormField } from '@/components/form-field';
+import { RejectionCategoryPicker } from '@/components/rejection-category-picker';
 import { AdminApiError } from '@/lib/admin-auth-api';
 import {
   CREATABLE_INQUIRY_STATUSES,
@@ -18,11 +19,13 @@ import {
   INQUIRY_STATUS_LABELS,
   type InquiryDetail,
   type InquiryStatus,
+  KAKAO_NICKNAME_MAX_LENGTH,
   REJECTION_REASON_MAX_LENGTH,
   toSeoulDateAndTime,
   type UpdateInquiryInput,
   updateInquiry,
 } from '@/lib/choidolsang-inquiries-api';
+import type { RejectionCategory } from '@/lib/rejection-category';
 import {
   chipClassName,
   ERROR_BOX_CLASS_NAME,
@@ -51,17 +54,23 @@ function toDesiredReservationAt(date: string, time: string): string | null | 'in
 
 type FormValues = {
   inquiredOn: string;
+  kakaoNickname: string;
   content: string;
   reservationDate: string;
   reservationTime: string;
   location: string;
   desiredConceptId: string;
   status: InquiryStatus;
+  rejectionCategory: RejectionCategory | null;
   rejectionReason: string;
 };
 
 /** 입력값을 검사해 보낼 값을 만든다. 문제가 있으면 안내 문구를 돌려준다. */
 function buildCreateInput(values: FormValues): CreateInquiryInput | string {
+  if (!values.kakaoNickname.trim()) {
+    return '카카오톡 닉네임을 입력해 주세요.';
+  }
+
   if (!values.content.trim()) {
     return '문의 내용을 입력해 주세요.';
   }
@@ -77,6 +86,10 @@ function buildCreateInput(values: FormValues): CreateInquiryInput | string {
 
   const isRejected = values.status === 'rejected';
 
+  if (isRejected && !values.rejectionCategory) {
+    return '거절 사유 종류를 골라 주세요.';
+  }
+
   if (isRejected && !values.rejectionReason.trim()) {
     return '거절 사유를 입력해 주세요.';
   }
@@ -86,7 +99,9 @@ function buildCreateInput(values: FormValues): CreateInquiryInput | string {
     desiredConceptId: values.desiredConceptId || null,
     desiredReservationAt,
     inquiredOn: values.inquiredOn,
+    kakaoNickname: values.kakaoNickname.trim(),
     location: values.location.trim() || null,
+    rejectionCategory: isRejected ? values.rejectionCategory : null,
     rejectionReason: isRejected ? values.rejectionReason.trim() : null,
     status: values.status,
   };
@@ -96,11 +111,17 @@ function toUpdateInput(input: CreateInquiryInput, isRejected: boolean): UpdateIn
   const fields = {
     desiredConceptId: input.desiredConceptId,
     desiredReservationAt: input.desiredReservationAt,
+    kakaoNickname: input.kakaoNickname,
     location: input.location,
   };
 
-  return isRejected && input.rejectionReason
-    ? { ...fields, rejectionReason: input.rejectionReason }
+  // 거절된 문의는 사유 종류와 글을 함께 보낸다(서버가 둘을 같이 받는다).
+  return isRejected && input.rejectionCategory && input.rejectionReason
+    ? {
+        ...fields,
+        rejectionCategory: input.rejectionCategory,
+        rejectionReason: input.rejectionReason,
+      }
     : fields;
 }
 
@@ -142,8 +163,64 @@ function getFormLinks(
     : { cancelHref: `${LIST_PATH}${querySuffix}`, detailSuffix: querySuffix };
 }
 
+/** 수정 폼의 희망 예약 날짜·시간 처음 값. 없으면 빈 칸 */
+function getInitialReservation(inquiry: InquiryDetail | undefined): { date: string; time: string } {
+  return inquiry?.desiredReservationAt
+    ? toSeoulDateAndTime(inquiry.desiredReservationAt)
+    : { date: '', time: '' };
+}
+
+/** 수정 폼의 거절 사유 종류·글 처음 값. 거절된 문의가 아니면 빈 값 */
+function getInitialRejection(inquiry: InquiryDetail | undefined): {
+  category: RejectionCategory | null;
+  reason: string;
+} {
+  return { category: inquiry?.rejectionCategory ?? null, reason: inquiry?.rejectionReason ?? '' };
+}
+
+type RejectionFieldsProps = {
+  category: RejectionCategory | null;
+  onCategoryChange: (value: RejectionCategory) => void;
+  reason: string;
+  onReasonChange: (value: string) => void;
+  reasonId: string;
+};
+
+/** 거절일 때만 보이는 칸: 거절 사유 종류(필수 칩)와 거절 사유 글(필수) */
+function RejectionFields({
+  category,
+  onCategoryChange,
+  reason,
+  onReasonChange,
+  reasonId,
+}: RejectionFieldsProps) {
+  return (
+    <>
+      <FormField label="거절 사유 종류" required>
+        <RejectionCategoryPicker onChange={onCategoryChange} value={category} />
+      </FormField>
+      <FormField
+        hint={`${reason.length.toLocaleString()} / ${REJECTION_REASON_MAX_LENGTH.toLocaleString()}자`}
+        htmlFor={reasonId}
+        label="거절 사유"
+        required
+      >
+        <textarea
+          className={`${INPUT_TEXTAREA_CLASS_NAME} min-h-28`}
+          id={reasonId}
+          maxLength={REJECTION_REASON_MAX_LENGTH}
+          onChange={(event) => onReasonChange(event.target.value)}
+          placeholder="고객에게 안내할 거절 사유를 입력해 주세요."
+          required
+          value={reason}
+        />
+      </FormField>
+    </>
+  );
+}
+
 type ChoidolsangInquiryFormProps = {
-  /** 있으면 수정 폼. 상태는 고칠 수 없고, 거절된 문의만 거절 사유를 고친다. */
+  /** 있으면 수정 폼. 상태는 고칠 수 없고, 거절된 문의만 거절 사유 종류와 글을 고친다. */
   inquiry?: InquiryDetail;
 };
 
@@ -152,18 +229,19 @@ export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps)
   const searchParams = useSearchParams();
   const isEdit = inquiry !== undefined;
   const { cancelHref, detailSuffix } = getFormLinks(searchParams, inquiry?.code ?? null);
-  const initialReservation = inquiry?.desiredReservationAt
-    ? toSeoulDateAndTime(inquiry.desiredReservationAt)
-    : { date: '', time: '' };
+  const initialReservation = getInitialReservation(inquiry);
   const idPrefix = useId();
   const [inquiredOn, setInquiredOn] = useState(() => inquiry?.inquiredOn ?? getSeoulToday());
+  const [kakaoNickname, setKakaoNickname] = useState(inquiry?.kakaoNickname ?? '');
   const [content, setContent] = useState(inquiry?.content ?? '');
   const [reservationDate, setReservationDate] = useState(initialReservation.date);
   const [reservationTime, setReservationTime] = useState(initialReservation.time);
   const [location, setLocation] = useState(inquiry?.location ?? '');
   const [desiredConceptId, setDesiredConceptId] = useState(inquiry?.desiredConcept?.id ?? '');
   const [status, setStatus] = useState<InquiryStatus>(inquiry?.status ?? 'pending');
-  const [rejectionReason, setRejectionReason] = useState(inquiry?.rejectionReason ?? '');
+  const initialRejection = getInitialRejection(inquiry);
+  const [rejectionCategory, setRejectionCategory] = useState(initialRejection.category);
+  const [rejectionReason, setRejectionReason] = useState(initialRejection.reason);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -173,7 +251,9 @@ export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps)
       content,
       desiredConceptId,
       inquiredOn,
+      kakaoNickname,
       location,
+      rejectionCategory,
       rejectionReason,
       reservationDate,
       reservationTime,
@@ -212,35 +292,48 @@ export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps)
 
         {/* 수정할 때 문의 날짜·내용은 상세의 문의 내용 로그에서 기록별로 고친다. */}
         {isEdit ? null : (
-          <>
-            <FormField htmlFor={id('inquired-on')} label="문의 날짜" required>
-              <input
-                className={`${INPUT_CLASS_NAME} sm:w-48`}
-                id={id('inquired-on')}
-                onChange={(event) => setInquiredOn(event.target.value)}
-                required
-                type="date"
-                value={inquiredOn}
-              />
-            </FormField>
-
-            <FormField
-              hint={`${content.length.toLocaleString()} / ${INQUIRY_CONTENT_MAX_LENGTH.toLocaleString()}자`}
-              htmlFor={id('content')}
-              label="문의 내용"
+          <FormField htmlFor={id('inquired-on')} label="문의 날짜" required>
+            <input
+              className={`${INPUT_CLASS_NAME} sm:w-48`}
+              id={id('inquired-on')}
+              onChange={(event) => setInquiredOn(event.target.value)}
               required
-            >
-              <textarea
-                className={`${INPUT_TEXTAREA_CLASS_NAME} min-h-40`}
-                id={id('content')}
-                maxLength={INQUIRY_CONTENT_MAX_LENGTH}
-                onChange={(event) => setContent(event.target.value)}
-                placeholder="고객이 남긴 문의 내용을 입력해 주세요."
-                required
-                value={content}
-              />
-            </FormField>
-          </>
+              type="date"
+              value={inquiredOn}
+            />
+          </FormField>
+        )}
+
+        <FormField htmlFor={id('kakao-nickname')} label="카카오톡 닉네임" required>
+          <input
+            autoComplete="off"
+            className={`${INPUT_CLASS_NAME} sm:w-72`}
+            id={id('kakao-nickname')}
+            maxLength={KAKAO_NICKNAME_MAX_LENGTH}
+            onChange={(event) => setKakaoNickname(event.target.value)}
+            placeholder="고객의 카카오톡 닉네임"
+            required
+            value={kakaoNickname}
+          />
+        </FormField>
+
+        {isEdit ? null : (
+          <FormField
+            hint={`${content.length.toLocaleString()} / ${INQUIRY_CONTENT_MAX_LENGTH.toLocaleString()}자`}
+            htmlFor={id('content')}
+            label="문의 내용"
+            required
+          >
+            <textarea
+              className={`${INPUT_TEXTAREA_CLASS_NAME} min-h-40`}
+              id={id('content')}
+              maxLength={INQUIRY_CONTENT_MAX_LENGTH}
+              onChange={(event) => setContent(event.target.value)}
+              placeholder="고객이 남긴 문의 내용을 입력해 주세요."
+              required
+              value={content}
+            />
+          </FormField>
         )}
 
         <FormField
@@ -308,22 +401,13 @@ export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps)
         )}
 
         {status === 'rejected' ? (
-          <FormField
-            hint={`${rejectionReason.length.toLocaleString()} / ${REJECTION_REASON_MAX_LENGTH.toLocaleString()}자`}
-            htmlFor={id('rejection-reason')}
-            label="거절 사유"
-            required
-          >
-            <textarea
-              className={`${INPUT_TEXTAREA_CLASS_NAME} min-h-28`}
-              id={id('rejection-reason')}
-              maxLength={REJECTION_REASON_MAX_LENGTH}
-              onChange={(event) => setRejectionReason(event.target.value)}
-              placeholder="고객에게 안내할 거절 사유를 입력해 주세요."
-              required
-              value={rejectionReason}
-            />
-          </FormField>
+          <RejectionFields
+            category={rejectionCategory}
+            onCategoryChange={setRejectionCategory}
+            onReasonChange={setRejectionReason}
+            reason={rejectionReason}
+            reasonId={id('rejection-reason')}
+          />
         ) : null}
       </fieldset>
 

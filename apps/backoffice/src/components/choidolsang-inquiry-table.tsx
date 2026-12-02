@@ -69,6 +69,16 @@ const COLUMNS: ListColumn<Inquiry>[] = [
     sortField: 'inquiredOn',
   },
   {
+    className: 'w-36',
+    key: 'kakaoNickname',
+    label: '카카오톡 닉네임',
+    render: (inquiry) => (
+      <p className="truncate" title={inquiry.kakaoNickname}>
+        {inquiry.kakaoNickname}
+      </p>
+    ),
+  },
+  {
     key: 'content',
     label: '문의 내용',
     render: (inquiry) => (
@@ -125,11 +135,12 @@ const COLUMNS: ListColumn<Inquiry>[] = [
   },
 ];
 
-/** 모바일 카드: 번호·문의 날짜·상태 / 문의 내용 첫 줄 / 희망 예약일시·장소·희망 컨셉 */
+/** 모바일 카드: 번호·문의 날짜·상태 / 문의 내용 첫 줄 / 카카오톡 닉네임·희망 예약일시·장소·희망 컨셉 */
 function getMobileCard(inquiry: Inquiry): ListMobileCard {
   return {
     badges: <InquiryStatusBadge status={inquiry.status} />,
     details: [
+      inquiry.kakaoNickname,
       // 날짜가 둘이라 무슨 날짜인지 글로 붙인다(사용자 요청).
       inquiry.desiredReservationAt ? `희망 예약 ${formatDesiredReservationAt(inquiry)}` : null,
       inquiry.location,
@@ -248,7 +259,7 @@ export function ChoidolsangInquiryTable() {
       fixedLayout
       hasFilter={hasFilter}
       listQuery={detailQuery}
-      minWidth="60rem"
+      minWidth="69rem"
       mobileCard={getMobileCard}
       onPage={(page) => updateQuery({ page })}
       onPageSize={(size) => updateQuery({ page: 1, size })}

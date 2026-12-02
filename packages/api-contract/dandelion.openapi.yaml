@@ -39,6 +39,7 @@ info:
     - 본문 `{"status":"rejected","expectedStatus":"pending","reason":"일정이 맞지 않습니다."}`
     - 본문 SHA-256 `6c4c35ffb523eba8c85189600e9511e11c316493c72c3f273953af1e72da218a`
     - 서명 헤더 `v1=b0d6fb64c88029f356ba9240196a93bca0ddfe8528cb973bcc111996b4aa8a19`
+    - 이 본문은 서명 계산을 맞춰 보는 예시일 뿐이다. 실제 C3 거절에는 `rejectionCategory`도 넣어야 한다(ADR-0025).
 
     쿼리 문자열은 쓰지 않는다(붙이면 400). 끝 `/`, `//`, `/./`는 404다. 리다이렉트는 없다.
 
@@ -190,7 +191,7 @@ paths:
       summary: 문의 추가
       description: |
         C1. 초이돌상 문의를 하나 추가한다. 상태는 늘 pending(대기)이고, 문의 날짜·내용으로 첫 기록이 함께 생긴다.
-        희망 예약 일시·장소·희망 컨셉은 선택이다.
+        카카오톡 닉네임은 필수이고, 희망 예약 일시·장소·희망 컨셉은 선택이다.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -200,7 +201,7 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [inquiredOn, content]
+              required: [inquiredOn, content, kakaoNickname]
               properties:
                 actor: { $ref: '#/components/schemas/Actor' }
                 context: { $ref: '#/components/schemas/RunContext' }
@@ -210,6 +211,11 @@ paths:
                   minLength: 1
                   maxLength: 5000
                   description: 문의 내용(첫 기록). 앞뒤 공백은 지운다.
+                kakaoNickname:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+                  description: 고객 카카오톡 닉네임(필수). 앞뒤 공백은 지운다.
                 desiredReservationAt:
                   type: [string, 'null']
                   format: date-time
@@ -237,9 +243,10 @@ paths:
       operationId: updateInquiry
       summary: 문의 수정
       description: |
-        C2. 문의의 선택 항목(희망 예약 일시·장소·희망 컨셉)을 전체 교체한다.
-        세 키를 모두 보내야 한다(값은 null 가능, 빠진 키는 400). 받은 updatedAt을 expectedUpdatedAt으로 보낸다.
-        rejectionReason은 거절된 문의일 때만 반영된다.
+        C2. 문의의 카카오톡 닉네임과 선택 항목(희망 예약 일시·장소·희망 컨셉)을 전체 교체한다.
+        네 키를 모두 보내야 한다(카카오톡 닉네임은 1~50자, 선택 항목 값은 null 가능, 빠진 키는 400).
+        받은 updatedAt을 expectedUpdatedAt으로 보낸다.
+        rejectionCategory·rejectionReason은 거절된 문의일 때만 반영되며, 보내지 않은 것은 그대로 둔다.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/InquiryId'
@@ -250,10 +257,15 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [desiredReservationAt, location, desiredConceptId, expectedUpdatedAt]
+              required: [kakaoNickname, desiredReservationAt, location, desiredConceptId, expectedUpdatedAt]
               properties:
                 actor: { $ref: '#/components/schemas/Actor' }
                 context: { $ref: '#/components/schemas/RunContext' }
+                kakaoNickname:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+                  description: 고객 카카오톡 닉네임(필수). 앞뒤 공백은 지운다.
                 desiredReservationAt:
                   type: [string, 'null']
                   format: date-time
@@ -266,6 +278,8 @@ paths:
                   type: [string, 'null']
                   format: uuid
                   description: 희망 돌상 컨셉 id
+                rejectionCategory:
+                  $ref: '#/components/schemas/RejectionCategory'
                 rejectionReason:
                   type: string
                   minLength: 1
@@ -289,7 +303,7 @@ paths:
       description: |
         C3. 문의를 거절(pending → rejected)하거나 재개(rejected → pending)한다.
         confirmed는 예약 만들기(C6), cancelled는 예약 취소(C9)로만 바뀐다.
-        reason은 거절일 때 필수이고, 재개에 보내면 400이다.
+        rejectionCategory(거절 사유 종류)와 reason(자세한 사유)은 거절일 때 필수이고, 재개에 보내면 400이다.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/InquiryId'
@@ -309,6 +323,8 @@ paths:
                   enum: [rejected, pending]
                   description: 바꿀 상태
                 expectedStatus: { $ref: '#/components/schemas/InquiryStatus' }
+                rejectionCategory:
+                  $ref: '#/components/schemas/RejectionCategory'
                 reason:
                   type: string
                   minLength: 1
@@ -1382,6 +1398,12 @@ components:
       type: string
       enum: [pending, confirmed, rejected, cancelled]
       description: 문의 상태(대기·예약확정·거절·취소)
+    RejectionCategory:
+      type: string
+      enum: [schedule_conflict, price, location, no_response, other]
+      description: |
+        거절 사유 종류(ADR-0025): 일정 중복(schedule_conflict)·가격(price)·지역(location)·
+        연락 끊김(no_response)·기타(other). C3 거절(rejected)일 때 필수, 재개(pending)에 보내면 400.
     ReservationStatus:
       type: string
       enum: [reserved, completed, cancelled]

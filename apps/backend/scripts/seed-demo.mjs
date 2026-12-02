@@ -47,15 +47,21 @@ export const BUSINESS_TABLES = [
     table: 'concepts',
   },
   {
-    casts: { inquiredOn: 'date', status: `${CS}."inquiry_status"` },
+    casts: {
+      inquiredOn: 'date',
+      rejectionCategory: `${CS}."rejection_category"`,
+      status: `${CS}."inquiry_status"`,
+    },
     columns: [
       'id',
       'code',
       'inquiredOn',
+      'kakaoNickname',
       'desiredReservationAt',
       'location',
       'desiredConceptId',
       'status',
+      'rejectionCategory',
       'rejectionReason',
       'deletedAt',
       'createdAt',
@@ -723,14 +729,21 @@ const PENDING_FOLLOW_UPS = [
   '컨셉 사진 몇 장 더 보내드렸어요.',
   '남편분과 상의 후 연락 주신다고 하셨어요.',
 ];
-const REJECTION_REASONS = [
-  '희망 날짜에 이미 예약이 차 있어 다른 날짜를 안내했지만 어렵다고 하셨어요.',
-  '출장 가능 지역(서울·경기·인천) 밖이라 진행이 어려워요.',
-  '예산이 가장 작은 구성보다 낮아 정중히 안내드렸어요.',
-  '다른 업체로 결정하셨다고 연락 주셨어요.',
-  '행사 장소에 설치 공간이 없어 진행이 어려워요.',
-  '희망 시간이 이른 아침 7시라 설치 인원을 맞출 수 없어요.',
-  '연락이 닿지 않아 문의를 마감했어요.',
+// 거절 사유 종류(ADR-0025)와 글. 하나를 통째로 골라 난수 사용 횟수를 그대로 둔다.
+const REJECTIONS = [
+  {
+    category: 'schedule_conflict',
+    reason: '희망 날짜에 이미 예약이 차 있어 다른 날짜를 안내했지만 어렵다고 하셨어요.',
+  },
+  { category: 'location', reason: '출장 가능 지역(서울·경기·인천) 밖이라 진행이 어려워요.' },
+  { category: 'price', reason: '예산이 가장 작은 구성보다 낮아 정중히 안내드렸어요.' },
+  { category: 'other', reason: '다른 업체로 결정하셨다고 연락 주셨어요.' },
+  { category: 'other', reason: '행사 장소에 설치 공간이 없어 진행이 어려워요.' },
+  {
+    category: 'schedule_conflict',
+    reason: '희망 시간이 이른 아침 7시라 설치 인원을 맞출 수 없어요.',
+  },
+  { category: 'no_response', reason: '연락이 닿지 않아 문의를 마감했어요.' },
 ];
 
 const GP_AREAS = [
@@ -1172,7 +1185,10 @@ function buildBookedInquiry(ctx, books, concepts, plan) {
       : seoulTime(addDays(eventKey, rng.int(-14, 14)), hour, minute),
     id: inquiryId,
     inquiredOn,
+    // 아이 이름(성 뺀 부분)으로 만든다. 난수를 더 쓰지 않아 다른 시드 값이 그대로다.
+    kakaoNickname: `${babyName.slice(1)}맘`,
     location: eventLocation,
+    rejectionCategory: null,
     rejectionReason: null,
     status: plan.status === 'cancelled' ? 'cancelled' : 'confirmed',
     updatedAt: latest(records.at(-1).createdAt, createdAt, reservation.cancelledAt ?? createdAt),
@@ -1192,10 +1208,13 @@ function buildOpenInquiry(ctx, concepts, status) {
   const concept = rng.pick(concepts);
   const location = makeEventLocation(rng);
   const inquiryId = ctx.uuid();
+  // 난수를 쓰는 순서는 그대로 둔다(기록 개수 → 아이 이름).
+  const count = status === 'pending' ? rng.int(1, 2) : rng.int(1, 3);
+  const babyName = rng.pick(BABY_NAMES);
   const records = buildInquiryRecords(ctx, {
-    count: status === 'pending' ? rng.int(1, 2) : rng.int(1, 3),
+    count,
     firstContent: firstInquiryContent(rng, {
-      babyName: rng.pick(BABY_NAMES),
+      babyName,
       conceptName: concept.name,
       eventKey: desiredKey,
       guestCount: rng.int(4, 30),
@@ -1211,18 +1230,23 @@ function buildOpenInquiry(ctx, concepts, status) {
     status === 'rejected'
       ? ctx.past(plusMinutes(lastRecordAt, rng.int(60, 48 * 60)), lastRecordAt)
       : lastRecordAt;
+  // 전과 같은 순서로 난수를 쓴다(updatedAt → 문의 번호 → 거절 사유).
+  const code = ctx.code();
+  const rejection = status === 'rejected' ? rng.pick(REJECTIONS) : null;
 
   return {
     inquiry: {
-      code: ctx.code(),
+      code,
       createdAt: records[0].createdAt,
       deletedAt: null,
       desiredConceptId: concept.id,
       desiredReservationAt: seoulTime(desiredKey, hour, minute),
       id: inquiryId,
       inquiredOn,
+      kakaoNickname: `${babyName}맘`,
       location,
-      rejectionReason: status === 'rejected' ? rng.pick(REJECTION_REASONS) : null,
+      rejectionCategory: rejection?.category ?? null,
+      rejectionReason: rejection?.reason ?? null,
       status,
       updatedAt,
     },
