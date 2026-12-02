@@ -403,6 +403,52 @@ describe('DandelionChoidolsangActions reservations', () => {
     expect(reservations.update).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+  ])('C7 keeps the current extraComponents when the key is %s', async (_label, value) => {
+    const { actions, reservations, tx, txClient } = setup();
+    tx.choidolsangReservation.findUnique.mockResolvedValueOnce({ inquiryId: INQUIRY_ID });
+    tx.choidolsangReservation.findUniqueOrThrow
+      .mockResolvedValueOnce({
+        code: '7K3FQ9AM',
+        id: RESERVATION_ID,
+        inquiryId: INQUIRY_ID,
+        status: 'reserved',
+        updatedAt: UPDATED_AT,
+      })
+      .mockResolvedValueOnce({ extraComponents: ['풍선', '케이크'] } as never);
+    const { extraComponents: _omit, ...rest } = FIELDS;
+
+    await actions.updateReservation(txClient, RESERVATION_ID, {
+      ...rest,
+      ...(value === undefined ? {} : { extraComponents: value as unknown as string[] }),
+      expectedUpdatedAt: UPDATED_AT.toISOString(),
+    });
+
+    expect(reservations.update).toHaveBeenCalledWith(
+      '7K3FQ9AM',
+      expect.objectContaining({ extraComponents: ['풍선', '케이크'] }),
+      txClient,
+    );
+  });
+
+  it('C7 replaces extraComponents with an empty list when [] is sent', async () => {
+    const { actions, reservations, tx, txClient } = setup();
+    tx.choidolsangReservation.findUnique.mockResolvedValueOnce({ inquiryId: INQUIRY_ID });
+
+    await actions.updateReservation(txClient, RESERVATION_ID, {
+      ...FIELDS,
+      expectedUpdatedAt: UPDATED_AT.toISOString(),
+    });
+
+    expect(reservations.update).toHaveBeenCalledWith(
+      '7K3FQ9AM',
+      expect.objectContaining({ extraComponents: [] }),
+      txClient,
+    );
+  });
+
   it('C8 completes and reports completedAt and the inquiry status', async () => {
     const { actions, reservations, tx, txClient } = setup();
     tx.choidolsangReservation.findUnique.mockResolvedValueOnce({ inquiryId: INQUIRY_ID });
@@ -493,6 +539,47 @@ describe('DandelionChoidolsangActions concepts', () => {
     );
 
     expect(error.details).toEqual({ resource: 'concept' });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+  ])('C11 keeps the current components when the key is %s', async (_label, value) => {
+    const { actions, concepts, tx, txClient } = setup();
+    tx.choidolsangConcept.findUniqueOrThrow.mockResolvedValueOnce({
+      components: ['떡', '과일'],
+    } as never);
+
+    await actions.updateConcept(txClient, CONCEPT_ID, {
+      ...(value === undefined ? {} : { components: value as unknown as string[] }),
+      expectedUpdatedAt: UPDATED_AT.toISOString(),
+      name: '한복',
+      price: 1,
+    });
+
+    expect(concepts.update).toHaveBeenCalledWith(
+      CONCEPT_ID,
+      { components: ['떡', '과일'], name: '한복', price: 1 },
+      txClient,
+    );
+  });
+
+  it('C11 replaces components when a list is sent', async () => {
+    const { actions, concepts, tx, txClient } = setup();
+
+    await actions.updateConcept(txClient, CONCEPT_ID, {
+      components: [],
+      expectedUpdatedAt: UPDATED_AT.toISOString(),
+      name: '한복',
+      price: 1,
+    });
+
+    expect(concepts.update).toHaveBeenCalledWith(
+      CONCEPT_ID,
+      { components: [], name: '한복', price: 1 },
+      txClient,
+    );
+    expect(tx.choidolsangConcept.findUniqueOrThrow).not.toHaveBeenCalled();
   });
 
   it('C12 soft-deletes and reports deletedAt', async () => {
