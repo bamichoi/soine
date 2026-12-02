@@ -365,19 +365,25 @@ export function MonthCalendar() {
     <div>
       {/* 이번 달을 보고 있으면 '오늘'을 누를 수 없다. 모달은 열지 않는다. */}
       <PageHead title="일정">
-        <button
-          className={SECONDARY_BUTTON_CLASS_NAME}
-          disabled={isThisMonth}
-          onClick={() => goTo(thisMonth)}
-          type="button"
-        >
-          오늘
-        </button>
-        {/* 일정 화면에서 바로 문의를 만든다. 취소하면 일정으로 돌아온다. */}
-        <Link className={PRIMARY_BUTTON_CLASS_NAME} href="/choidolsang/inquiries/new?from=schedule">
-          <Icon className="size-4" name="plus" />
-          문의 추가
-        </Link>
+        {/* 두 버튼을 붙여 둔다. 넓은 화면은 [문의 추가]를 [오늘] 왼쪽에, 좁은 화면은 [오늘] 다음에. */}
+        <div className="flex items-center gap-2">
+          <button
+            className={`${SECONDARY_BUTTON_CLASS_NAME} md:order-2`}
+            disabled={isThisMonth}
+            onClick={() => goTo(thisMonth)}
+            type="button"
+          >
+            오늘
+          </button>
+          {/* 일정 화면에서 바로 문의를 만든다. 취소하면 일정으로 돌아온다. */}
+          <Link
+            className={`${PRIMARY_BUTTON_CLASS_NAME} md:order-1`}
+            href="/choidolsang/inquiries/new?from=schedule"
+          >
+            <Icon className="size-4" name="plus" />
+            문의 추가
+          </Link>
+        </div>
         <PeriodNav
           label={`${current.year}년 ${current.month}월`}
           next={{ label: '다음 달', onClick: () => goTo(addMonths(current, 1)) }}
