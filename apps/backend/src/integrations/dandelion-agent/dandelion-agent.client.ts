@@ -3,6 +3,7 @@
 // - 요청 헤더는 매번 새로 만든다(브라우저 헤더를 복사하지 않는다). 직원 헤더는 세션 값(buildActorHeaders).
 // - 401이면 이전 키가 있을 때만 한 번 같은 요청(같은 Idempotency-Key)을 이전 키로 다시 보낸다.
 // - GET만 429에서 Retry-After(최대 10초)만큼 기다렸다 한 번 다시. POST는 자동 재시도하지 않는다.
+// - 시간 한도는 호출마다 정할 수 있다(기본 10초, 지표 자동 생성만 30초, ADR-0023 2).
 // - 리다이렉트는 따라가지 않는다(키가 다른 주소로 새지 않게). 3xx는 502.
 // - 키·주소·헤더·fetch 오류 객체는 로그·오류·응답에 넣지 않는다.
 import { Inject, Injectable } from '@nestjs/common';
@@ -40,6 +41,13 @@ export type AgentCall = {
   query?: Record<string, string | number | undefined>;
   body?: unknown;
   idempotencyKey?: string;
+  /** 이 호출의 시간 한도(연결·응답 전체). 없으면 AGENT_REQUEST_TIMEOUT_MS(10초) */
+  timeoutMs?: number;
+  /**
+   * 호출별 오류 대응(후속 평가, ADR-0023 8). null을 돌려주면 mapUpstreamError로 넘긴다.
+   * 이 값이 있는 호출은 단델리온 400의 code를 로그에 남긴다(본문·message는 남기지 않는다).
+   */
+  mapError?: (status: number, code: string | null) => AgentError | null;
 };
 
 export type AgentJsonResult = {
@@ -178,12 +186,20 @@ export class DandelionAgentClient {
         };
       }
 
+      const code = upstreamErrorCode(body);
+
+      if (call.mapError && status === 400) {
+        writeAgentLog('dandelion_agent.invalid_request', {
+          code: code ?? undefined,
+          op: call.op,
+          service: call.service,
+        });
+      }
+
       return {
-        error: mapUpstreamError(
-          status,
-          upstreamErrorCode(body),
-          parseRetryAfter(headers.get('retry-after')),
-        ),
+        error:
+          call.mapError?.(status, code) ??
+          mapUpstreamError(status, code, parseRetryAfter(headers.get('retry-after'))),
         kind: 'error',
       };
     } catch (error) {
@@ -267,7 +283,7 @@ export class DandelionAgentClient {
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, AGENT_REQUEST_TIMEOUT_MS);
+    }, call.timeoutMs ?? AGENT_REQUEST_TIMEOUT_MS);
     const onOuterAbort = () => controller.abort();
     signal?.addEventListener('abort', onOuterAbort, { once: true });
     const clearTimer = () => {

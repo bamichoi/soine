@@ -1,4 +1,10 @@
-import { AgentError, mapUpstreamError, parseRetryAfter } from './dandelion-agent-errors';
+import {
+  AgentError,
+  type FollowUpOp,
+  mapFollowUpError,
+  mapUpstreamError,
+  parseRetryAfter,
+} from './dandelion-agent-errors';
 
 describe('dandelion agent error mapping (ADR-0021 8-1)', () => {
   it.each([
@@ -51,5 +57,46 @@ describe('dandelion agent error mapping (ADR-0021 8-1)', () => {
     [null, undefined],
   ])('parses Retry-After %p as %p', (value, expected) => {
     expect(parseRetryAfter(value)).toBe(expected);
+  });
+});
+
+describe('follow-up error mapping (ADR-0023 8)', () => {
+  it.each<[FollowUpOp, number, string | null, number, string]>([
+    ['candidates', 403, 'scope_denied', 403, 'follow_up_write_disabled'],
+    ['metric_objects', 403, 'scope_denied', 403, 'follow_up_write_disabled'],
+    ['create', 403, 'scope_denied', 403, 'follow_up_write_disabled'],
+    ['start', 403, 'scope_denied', 403, 'follow_up_write_disabled'],
+    ['suggest', 403, 'scope_denied', 403, 'follow_up_write_disabled'],
+    ['create', 409, 'conflict', 409, 'follow_up_exists'],
+    ['start', 409, 'conflict', 409, 'follow_up_not_startable'],
+    ['create', 422, 'idempotency_mismatch', 422, 'idempotency_mismatch'],
+    ['start', 422, 'idempotency_mismatch', 422, 'idempotency_mismatch'],
+    ['suggest', 422, 'suggestion_failed', 422, 'follow_up_suggestion_not_found'],
+    ['suggest', 422, null, 422, 'follow_up_suggestion_not_found'],
+    ['suggest', 422, 'invalid_request', 422, 'follow_up_suggestion_not_found'],
+  ])('maps %s %i %s to %i %s', (op, status, code, expectedStatus, expectedCode) => {
+    const error = mapFollowUpError(op, status, code);
+
+    expect(error?.status).toBe(expectedStatus);
+    expect(error?.code).toBe(expectedCode);
+  });
+
+  it.each<[FollowUpOp, number, string | null]>([
+    ['create', 400, 'invalid_request'],
+    ['suggest', 400, 'invalid_request'],
+    ['create', 404, 'not_found'],
+    ['start', 404, 'not_found'],
+    ['create', 409, 'request_in_progress'],
+    ['start', 409, 'request_in_progress'],
+    ['create', 403, 'role_not_allowed'],
+    ['create', 422, 'something_else'],
+    ['suggest', 503, 'busy'],
+    ['suggest', 409, 'conflict'],
+  ])('leaves %s %i %s to the common mapping', (op, status, code) => {
+    expect(mapFollowUpError(op, status, code)).toBeNull();
+  });
+
+  it('keeps soine wording, not the upstream code, in follow-up messages', () => {
+    expect(mapFollowUpError('create', 409, 'conflict')?.message).not.toMatch(/conflict/);
   });
 });

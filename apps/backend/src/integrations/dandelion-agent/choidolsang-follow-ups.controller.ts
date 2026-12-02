@@ -5,7 +5,7 @@ import { FollowUpsControllerBase } from './agent-controller-base';
 import { DandelionAgentService } from './dandelion-agent.service';
 import { AgentNoStoreInterceptor, DandelionAgentExceptionFilter } from './dandelion-agent-http';
 
-/** 초이돌상 후속 평가 (ADR-0021 U-2 A). 단델리온에서 그때그때 가져오고 soine에 저장하지 않는다. */
+/** 초이돌상 후속 평가 (ADR-0021 U-2 A, 시작은 ADR-0023). 단델리온에서 그때그때 가져오고 soine에 저장하지 않는다. */
 @Controller('admin/choidolsang/follow-ups')
 @RequireAdminService('choidolsang')
 @UseGuards(AdminSessionGuard)

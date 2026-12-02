@@ -10,6 +10,7 @@ import { choidolsangSalesGuide } from '@/content/guide/choidolsang/sales';
 import { choidolsangScheduleGuide } from '@/content/guide/choidolsang/schedule';
 import { commonAccountsGuide } from '@/content/guide/common/accounts';
 import { commonFaqGuide } from '@/content/guide/common/faq';
+import { commonFollowUpGuide } from '@/content/guide/common/follow-up';
 import { commonGlossaryGuide } from '@/content/guide/common/glossary';
 import { commonNotificationsGuide } from '@/content/guide/common/notifications';
 import { commonStartGuide } from '@/content/guide/common/start';
@@ -43,6 +44,7 @@ const ARTICLE_PARTS: Record<AdminService, Partial<Record<GuideSlug, GuideArticle
     dashboard: [choidolsangDashboardGuide],
     faq: [commonFaqGuide, choidolsangFaqGuide],
     flow: [choidolsangFlowGuide],
+    'follow-up': [commonFollowUpGuide],
     glossary: [commonGlossaryGuide, choidolsangGlossaryGuide],
     inquiries: [choidolsangInquiriesGuide],
     notifications: [commonNotificationsGuide, choidolsangNotificationsGuide],
@@ -58,6 +60,7 @@ const ARTICLE_PARTS: Record<AdminService, Partial<Record<GuideSlug, GuideArticle
     dashboard: [goodplaceDashboardGuide],
     faq: [commonFaqGuide, goodplaceFaqGuide],
     flow: [goodplaceFlowGuide],
+    'follow-up': [commonFollowUpGuide],
     glossary: [commonGlossaryGuide, goodplaceGlossaryGuide],
     income: [goodplaceIncomeGuide],
     listings: [goodplaceListingsGuide],
@@ -81,7 +84,15 @@ export const GUIDE_TOC: Record<AdminService, GuideTocGroup[]> = {
   choidolsang: [
     { slugs: ['start', 'flow'], title: null },
     {
-      slugs: ['dashboard', 'schedule', 'inquiries', 'reservations', 'concepts', 'sales'],
+      slugs: [
+        'dashboard',
+        'schedule',
+        'inquiries',
+        'reservations',
+        'concepts',
+        'sales',
+        'follow-up',
+      ],
       title: '화면별 설명',
     },
     { slugs: ['notifications', 'accounts', 'glossary', 'faq'], title: '도움' },
@@ -89,7 +100,16 @@ export const GUIDE_TOC: Record<AdminService, GuideTocGroup[]> = {
   goodplace: [
     { slugs: ['start', 'flow'], title: null },
     {
-      slugs: ['dashboard', 'schedule', 'listings', 'meetings', 'contracts', 'customers', 'income'],
+      slugs: [
+        'dashboard',
+        'schedule',
+        'listings',
+        'meetings',
+        'contracts',
+        'customers',
+        'income',
+        'follow-up',
+      ],
       title: '화면별 설명',
     },
     { slugs: ['notifications', 'accounts', 'glossary', 'faq'], title: '도움' },
@@ -101,8 +121,8 @@ export const GUIDE_FIRST_SLUG: GuideSlug = 'start';
 
 /** 빈 화면·준비 중 화면 메뉴 (ADR-0018 결정 5). 도움말이 없고 '메뉴 한눈에 보기'에 한 줄만 둔다. */
 const PREPARING_MENU_HREFS: Record<AdminService, string[]> = {
-  choidolsang: ['/choidolsang/marketing', '/choidolsang/agent', '/choidolsang/follow-up'],
-  goodplace: ['/goodplace/ads', '/goodplace/agent', '/goodplace/follow-up'],
+  choidolsang: ['/choidolsang/marketing', '/choidolsang/agent'],
+  goodplace: ['/goodplace/ads', '/goodplace/agent'],
 };
 
 // ---------------------------------------------------------------- 화면 경로 → (글, 절)
@@ -131,6 +151,9 @@ const GUIDE_ROUTES: Record<AdminService, GuideRoute[]> = {
     { path: '/choidolsang/concepts/[id]', screen: 'detail', slug: 'concepts' },
     { path: '/choidolsang/concepts/[id]/edit', screen: 'form', slug: 'concepts' },
     { path: '/choidolsang/sales', screen: 'main', slug: 'sales' },
+    { path: '/choidolsang/follow-up', screen: 'list', slug: 'follow-up' },
+    { path: '/choidolsang/follow-up/new', screen: 'form', slug: 'follow-up' },
+    { path: '/choidolsang/follow-up/[id]', screen: 'detail', slug: 'follow-up' },
     { path: '/choidolsang/accounts', screen: 'list', slug: 'accounts' },
     { path: '/choidolsang/accounts/new', screen: 'form', slug: 'accounts' },
     { path: '/choidolsang/accounts/[id]', screen: 'detail', slug: 'accounts' },
@@ -155,6 +178,9 @@ const GUIDE_ROUTES: Record<AdminService, GuideRoute[]> = {
     { path: '/goodplace/customers/[code]', screen: 'detail', slug: 'customers' },
     { path: '/goodplace/customers/[code]/edit', screen: 'form', slug: 'customers' },
     { path: '/goodplace/income', screen: 'main', slug: 'income' },
+    { path: '/goodplace/follow-up', screen: 'list', slug: 'follow-up' },
+    { path: '/goodplace/follow-up/new', screen: 'form', slug: 'follow-up' },
+    { path: '/goodplace/follow-up/[id]', screen: 'detail', slug: 'follow-up' },
     { path: '/goodplace/accounts', screen: 'list', slug: 'accounts' },
     { path: '/goodplace/accounts/new', screen: 'form', slug: 'accounts' },
     { path: '/goodplace/accounts/[id]', screen: 'detail', slug: 'accounts' },

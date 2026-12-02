@@ -5,13 +5,15 @@ import { Body, Get, HttpCode, HttpStatus, Param, Post, Query, Req, Res } from '@
 import type { Request, Response } from 'express';
 import type { AdminService } from '../../admin-session/admin-service';
 import type { DandelionAgentService } from './dandelion-agent.service';
-import { AgentIdPipe, IdempotencyKey } from './dandelion-agent-http';
+import { AgentIdPipe, EmptyBodyPipe, IdempotencyKey } from './dandelion-agent-http';
 // biome-ignore lint/style/useImportType: ValidationPipe가 DTO 클래스(design:paramtypes)를 읽어야 검증한다.
 import {
   AddAgentMessageDto,
   AgentListQueryDto,
   CreateAgentConversationDto,
 } from './dto/agent-request.dto';
+// biome-ignore lint/style/useImportType: ValidationPipe가 DTO 클래스(design:paramtypes)를 읽어야 검증한다.
+import { CreateFollowUpDto, FollowUpMetricSuggestionDto } from './dto/follow-up-request.dto';
 
 export abstract class AgentControllerBase {
   /** 서비스는 컨트롤러 상수. 요청 경로·본문·헤더에서 읽지 않는다. */
@@ -117,8 +119,53 @@ export abstract class FollowUpsControllerBase {
     return this.agent.listFollowUps(this.service, request, query);
   }
 
+  // 고정 경로(candidates, metric-objects, metric-suggestion)를 :followUpId보다 먼저 선언한다
+  // (AgentIdPipe가 UUID가 아니면 400을 내므로 순서가 틀리면 고정 경로가 깨진다. ADR-0023 2).
+
+  /** F1 평가 대상 후보 */
+  @Get('candidates')
+  candidates(@Req() request: Request) {
+    return this.agent.listFollowUpCandidates(this.service, request);
+  }
+
+  /** F2 지표에 쓸 객체와 속성 */
+  @Get('metric-objects')
+  metricObjects(@Req() request: Request) {
+    return this.agent.listMetricObjects(this.service, request);
+  }
+
+  /** F5 지표 자동 생성 → 200. 멱등 키 없음, 30초 */
+  @Post('metric-suggestion')
+  @HttpCode(HttpStatus.OK)
+  suggestMetric(@Req() request: Request, @Body() dto: FollowUpMetricSuggestionDto) {
+    return this.agent.suggestMetric(this.service, request, dto);
+  }
+
+  /** F3 평가 시작(등록하고 바로 관찰) → 201. 되돌릴 수 없다. 사람이 확정해야 함 */
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  create(
+    @Req() request: Request,
+    @IdempotencyKey() idempotencyKey: string,
+    @Body() dto: CreateFollowUpDto,
+  ) {
+    return this.agent.createFollowUp(this.service, request, idempotencyKey, dto);
+  }
+
   @Get(':followUpId')
   get(@Req() request: Request, @Param('followUpId', AgentIdPipe) followUpId: string) {
     return this.agent.getFollowUp(this.service, request, followUpId);
+  }
+
+  /** F4 '등록됨' 평가 시작 → 200. 본문을 받지 않는다. 사람이 확정해야 함 */
+  @Post(':followUpId/start')
+  @HttpCode(HttpStatus.OK)
+  start(
+    @Req() request: Request,
+    @Param('followUpId', AgentIdPipe) followUpId: string,
+    @IdempotencyKey() idempotencyKey: string,
+    @Body(EmptyBodyPipe) _body: undefined,
+  ) {
+    return this.agent.startFollowUp(this.service, request, followUpId, idempotencyKey);
   }
 }
