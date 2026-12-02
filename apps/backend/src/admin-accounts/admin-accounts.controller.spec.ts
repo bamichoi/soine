@@ -1,12 +1,13 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
-import { AdminAccountsController } from './admin-accounts.controller';
+import { AdminAccountsController, parseServiceParam } from './admin-accounts.controller';
 import type { AdminAccountsService } from './admin-accounts.service';
 import {
   CreateAccountDto,
   ReplaceAccountServicesDto,
   ResetAccountPasswordDto,
   UpdateAccountDto,
+  UpdateAccountPushSettingDto,
 } from './dto/admin-account.dto';
 
 function requestOf(adminId?: string): Request {
@@ -22,6 +23,7 @@ describe('AdminAccountsController', () => {
       remove: jest.fn(() => Promise.resolve()),
       replaceServices: jest.fn(() => Promise.resolve({})),
       resetPassword: jest.fn(() => Promise.resolve()),
+      setPushEnabled: jest.fn(() => Promise.resolve({})),
     };
     controller = new AdminAccountsController(service as unknown as AdminAccountsService);
   });
@@ -49,6 +51,29 @@ describe('AdminAccountsController', () => {
     expect(service.resetPassword).toHaveBeenCalledWith('account-1', 'temporary-pass-1', 'me');
   });
 
+  it('passes the logged-in admin as the one who changed a push setting', async () => {
+    await controller.updatePushSetting(
+      'account-1',
+      'goodplace',
+      { enabled: false },
+      requestOf('me'),
+    );
+
+    expect(service.setPushEnabled).toHaveBeenCalledWith('account-1', 'goodplace', false, 'me');
+  });
+
+  it('accepts only known services in the push-settings path (404 otherwise)', () => {
+    expect(parseServiceParam('choidolsang')).toBe('choidolsang');
+    expect(() => parseServiceParam('kkiru')).toThrow(NotFoundException);
+  });
+
+  it('rejects a push setting change without a logged-in admin with 401', () => {
+    expect(() =>
+      controller.updatePushSetting('account-1', 'goodplace', { enabled: true }, requestOf()),
+    ).toThrow(UnauthorizedException);
+    expect(service.setPushEnabled).not.toHaveBeenCalled();
+  });
+
   it('rejects a request without a logged-in admin with 401', () => {
     expect(() => controller.remove('account-1', requestOf())).toThrow(UnauthorizedException);
     expect(service.remove).not.toHaveBeenCalled();
@@ -60,6 +85,7 @@ describe('AdminAccountsController', () => {
     ['update', 1, UpdateAccountDto],
     ['replaceServices', 1, ReplaceAccountServicesDto],
     ['resetPassword', 1, ResetAccountPasswordDto],
+    ['updatePushSetting', 2, UpdateAccountPushSettingDto],
   ])('%s validates its body with the runtime DTO class', (method, index, dto) => {
     const types: unknown[] = Reflect.getMetadata(
       'design:paramtypes',

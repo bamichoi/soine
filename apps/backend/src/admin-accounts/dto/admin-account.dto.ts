@@ -5,6 +5,7 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsEmail,
   IsIn,
   IsOptional,
@@ -101,4 +102,10 @@ export class ReplaceAccountServicesDto {
 export class ResetAccountPasswordDto {
   @NewPassword()
   password!: string;
+}
+
+/** 푸시 받을 서비스 하나 켜기·끄기 (ADR-0027 2-1-1) */
+export class UpdateAccountPushSettingDto {
+  @IsBoolean()
+  enabled!: boolean;
 }

@@ -1,4 +1,4 @@
-import { type AdminService, requestAdminApi } from '@/lib/admin-auth-api';
+import { ADMIN_SERVICE_LABELS, type AdminService, requestAdminApi } from '@/lib/admin-auth-api';
 import { type ListQuery, type Paginated, withListParams } from '@/lib/list-query';
 
 // 관리자 계정 메뉴 API (ADR-0015). 계정은 서비스 공통이라 /admin/accounts 하나를 두 서비스가 같이 쓴다.
@@ -17,6 +17,13 @@ export type AdminAccount = {
   /** 로그인 잠금 중 */
   locked: boolean;
   createdAt: string;
+  /** 푸시를 받을 서비스(관리자별, ADR-0027). 권한 있는 서비스 중 켠 것. 처음엔 모두 */
+  pushServices: AdminService[];
+  /** 이 관리자가 푸시를 켠 기기 수(기기 자체는 보이지 않는다) */
+  pushDeviceCount: number;
+  /** 푸시 알림를 마지막으로 바꾼 시각·사람. 바꾼 적이 없으면 null */
+  pushUpdatedAt: string | null;
+  pushUpdatedBy: { id: string; name: string } | null;
 };
 
 export type AdminAccountInput = {
@@ -85,6 +92,18 @@ export function replaceAdminAccountServices(
   return sendJson(accountPath(id, '/services'), 'PUT', { currentService, services });
 }
 
+/**
+ * 한 관리자의 서비스 하나 푸시 받기 켜기·끄기(ADR-0027). 본인·다른 관리자 모두 같은 API.
+ * 그 계정에 그 서비스 권한이 없으면 AdminApiError(400), 계정이 없으면 404.
+ */
+export function setAdminAccountPushService(
+  id: string,
+  service: AdminService,
+  enabled: boolean,
+): Promise<AdminAccount> {
+  return sendJson(accountPath(id, `/push-settings/${service}`), 'PUT', { enabled });
+}
+
 /** 비밀번호 재설정. 그 계정의 로그인(세션)은 모두 끊긴다. 자기 계정이면 409 */
 export function resetAdminAccountPassword(id: string, password: string): Promise<void> {
   return send(accountPath(id, '/password'), 'POST', { password });
@@ -102,6 +121,13 @@ export function deleteAdminAccount(id: string): Promise<void> {
 /** 내 비밀번호 바꾸기. 현재 비밀번호가 틀리면 AdminApiError(400). 지금 로그인은 유지된다. */
 export function changeMyPassword(currentPassword: string, newPassword: string): Promise<void> {
   return send('auth/password', 'POST', { currentPassword, newPassword });
+}
+
+/** 받는 푸시 서비스를 · 로 이은 글. 없으면 '안 받음' (계정 목록 모바일 카드 한 줄) */
+export function formatPushServices(pushServices: readonly AdminService[]): string {
+  return pushServices.length === 0
+    ? '안 받음'
+    : pushServices.map((service) => ADMIN_SERVICE_LABELS[service]).join('·');
 }
 
 /** 지금 서비스의 계정 메뉴 주소 */

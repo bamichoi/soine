@@ -21,7 +21,8 @@ function isDandelionController(path: string): boolean {
 
 // 서비스 공통 컨트롤러(경로): 로그인했고 어느 서비스든 권한이 있으면 통과한다(ADR-0015).
 // RequireAnyAdminService + AdminSessionGuard를 달아야 한다. 여기에 넣을 때는 사람이 확인한다.
-const ANY_SERVICE_CONTROLLER_PATHS = new Set(['admin/accounts']);
+// admin/push: 기기 웹 푸시 구독(본인 구독만 다룬다, ADR-0027 3절). 사람이 확정해야 함.
+const ANY_SERVICE_CONTROLLER_PATHS = new Set(['admin/accounts', 'admin/push']);
 
 // 공개 컨트롤러 안에서 로그인을 확인하는 메서드. [컨트롤러, 메서드 이름]
 const GUARDED_PUBLIC_HANDLERS: [Type, string][] = [[AdminAuthController, 'changePassword']];

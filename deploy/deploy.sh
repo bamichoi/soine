@@ -7,6 +7,7 @@
 #   1. SSM /soine/prod/* 값을 읽어 env 파일(600, root)을 쓴다.
 #      단델리온 연동 비밀(/soine/prod/dandelion/webhook-hmac/*)은 backend.env에 DANDELION_HMAC_*로 함께 쓴다(ADR-0020 3-3).
 #      단델리온 외부 API 키·주소(/soine/prod/dandelion/external-key/*, external-api/BASE_URL)는 DANDELION_AGENT_*로 함께 쓴다(ADR-0021 3-2).
+#      웹 푸시 VAPID 키(/soine/prod/web-push/*)는 VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY로 함께 쓴다(ADR-0027 9절).
 #   2. ECR 로그인 → 이 태그의 이미지 3개를 pull한다.
 #   3. 마이그레이션(prisma migrate deploy)을 일회성 컨테이너로 돌린다.
 #   4. 최초 관리자(admin:bootstrap)를 일회성 컨테이너로 돌린다. 관리자가 있으면 건너뛴다.
@@ -223,6 +224,65 @@ append_dandelion_external() {
 }
 # <<< dandelion-external
 
+# >>> web-push (scripts/deploy-web-push.test.mjs가 이 구간만 떼어 시험한다)
+# 백오피스 웹 푸시 VAPID 키(ADR-0027 9절). 사람이 확정해야 함: 비밀키 보관·전달 방식.
+#   비밀키: SSM /soine/prod/web-push/VAPID_PRIVATE_KEY (SecureString, base64url 43자) → VAPID_PRIVATE_KEY
+#   공개키: SSM /soine/prod/web-push/VAPID_PUBLIC_KEY  (String, base64url 87자)      → VAPID_PUBLIC_KEY
+#   - 둘 중 하나만 있거나, 이름·타입·형식이 틀리면 멈춘다.
+#   - 둘 다 없으면 배포는 계속한다. 푸시만 꺼진다(GET /admin/push/config 503, 예약 작업은 알림만 맞춘다).
+#   - 키를 바꾸면 모든 기기가 다시 켜야 한다. 한 번 만들고 고정한다.
+#   - 값은 출력하지 않는다. 로그에는 키가 있는지만 남긴다.
+#   $1: 이어 쓸 임시 파일
+append_web_push() {
+  local tmp="$1"
+  local prefix="${SSM_PREFIX}/web-push/"
+  local parameters name type value key public_key='' private_key=''
+
+  parameters="$(aws ssm get-parameters-by-path \
+    --region "$AWS_REGION" \
+    --path "$prefix" \
+    --with-decryption \
+    --query 'Parameters[].[Name,Type,Value]' \
+    --output text)"
+
+  while IFS=$'\t' read -r name type value; do
+    [[ -n "$name" && "$name" != None ]] || continue
+    key="${name##*/}"
+    [[ "$name" == "${prefix}${key}" ]] || die "unexpected SSM parameter path under web-push"
+
+    case "$key" in
+      VAPID_PRIVATE_KEY)
+        [[ "$type" == SecureString ]] || die "web-push/VAPID_PRIVATE_KEY must be a SecureString"
+        [[ "$value" =~ ^[A-Za-z0-9_-]{43}$ ]] ||
+          die "web-push/VAPID_PRIVATE_KEY must be 43 base64url characters"
+        private_key="$value"
+        ;;
+      VAPID_PUBLIC_KEY)
+        [[ "$type" == String ]] || die "web-push/VAPID_PUBLIC_KEY must be a String"
+        [[ "$value" =~ ^[A-Za-z0-9_-]{87}$ ]] ||
+          die "web-push/VAPID_PUBLIC_KEY must be 87 base64url characters"
+        public_key="$value"
+        ;;
+      *)
+        die "only VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are allowed under web-push"
+        ;;
+    esac
+  done <<<"$parameters"
+
+  if [[ -z "$public_key" && -z "$private_key" ]]; then
+    log "web push keys: none (push disabled)"
+    return 0
+  fi
+
+  [[ -n "$public_key" ]] || die "web-push/VAPID_PUBLIC_KEY is required when VAPID_PRIVATE_KEY is set"
+  [[ -n "$private_key" ]] || die "web-push/VAPID_PRIVATE_KEY is required when VAPID_PUBLIC_KEY is set"
+
+  printf "VAPID_PUBLIC_KEY='%s'\n" "$public_key" >>"$tmp"
+  printf "VAPID_PRIVATE_KEY='%s'\n" "$private_key" >>"$tmp"
+  log "web push keys: set"
+}
+# <<< web-push
+
 # SSM 경로 하나를 env 파일 하나로 쓴다. 값은 출력하지 않는다.
 #   $1: SSM 하위 경로(backend, caddy, bootstrap)  $2: 파일 이름  $3...: 꼭 있어야 하는 키
 write_env_file() {
@@ -253,6 +313,8 @@ write_env_file() {
     [[ "$key" != DANDELION_HMAC_* ]] || die "${section}/${key}: put dandelion secrets under dandelion/webhook-hmac"
     # 단델리온 외부 API 키·주소는 dandelion/external-key, dandelion/external-api 경로에서만 받는다.
     [[ "$key" != DANDELION_AGENT_* ]] || die "${section}/${key}: put dandelion agent keys under dandelion/external-key or external-api"
+    # 웹 푸시 VAPID 키는 web-push 경로에서만 받는다(ADR-0027 9절).
+    [[ "$key" != VAPID_* ]] || die "${section}/${key}: put web push keys under web-push"
     # compose env_file에서 작은따옴표 값은 글자 그대로 읽는다($ 치환 없음). 작은따옴표 자체는 못 쓴다.
     [[ "$value" != *"'"* ]] || die "${section}/${key} must not contain a single quote"
     printf "%s='%s'\n" "$key" "$value" >>"$tmp"
@@ -263,10 +325,11 @@ write_env_file() {
     [[ " ${found[*]-} " == *" ${key} "* ]] || die "missing SSM parameter ${SSM_PREFIX}/${section}/${key}"
   done
 
-  # backend.env에는 단델리온 연동 비밀을 같은 임시 파일에 이어 쓴 뒤 한 번에 옮긴다(반쯤 쓰인 파일이 남지 않게).
+  # backend.env에는 단델리온 연동 비밀·웹 푸시 키를 같은 임시 파일에 이어 쓴 뒤 한 번에 옮긴다(반쯤 쓰인 파일이 남지 않게).
   if [[ "$section" == backend ]]; then
     append_dandelion_hmac "$tmp"
     append_dandelion_external "$tmp"
+    append_web_push "$tmp"
   fi
 
   chmod 600 "$tmp"

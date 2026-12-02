@@ -30,11 +30,13 @@ import { GoodplaceScheduleService } from './schedule/schedule.service';
     GoodplaceScheduleController,
   ],
   // 단델리온 연동 API(ADR-0022 결정 4)가 같은 서비스 계층을 쓴다.
+  // 웹 푸시 예약 작업(ADR-0027 4절)은 알림 맞추기 함수를 쓴다.
   exports: [
     GoodplaceContractsService,
     GoodplaceCustomersService,
     GoodplaceListingsService,
     GoodplaceMeetingsService,
+    GoodplaceNotificationsService,
   ],
   imports: [AdminAuthModule],
   providers: [

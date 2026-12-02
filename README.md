@@ -157,6 +157,23 @@ eval "$(node scripts/dandelion-sign.mjs --method POST --path /integrations/dande
 - 키 끄기(유출 의심 등): `/soine/prod/backend/DANDELION_DISABLED_KEY_IDS`에 키 id를 쉼표로 넣고 재배포한다.
   그 키는 서명이 맞아도 403이다. 유출이면 `-previous` 없이 새 값으로 바꾸거나 새 키 id(`-02`)를 만든다.
 
+## 백오피스 웹 푸시 (ADR-0027)
+
+백오피스 알림(종 목록)을 표준 Web Push(VAPID)로도 보낸다. 백엔드 예약 작업이 10분마다(한국 시각) 알림을 맞추고
+새 알림을 그 서비스 권한이 있고 푸시를 켠 관리자의 기기로 하나씩 보낸다. 22~08시에는 보내지 않고 08시에 보낸다.
+기기 켜기·시험·끄기는 백오피스 `계정` 페이지 맨 위 카드에서, 관리자별 받을 서비스는 계정 상세에서 바꾼다.
+
+| 환경변수 | 비밀 | 설명 |
+| --- | --- | --- |
+| `VAPID_PUBLIC_KEY` | 아니오 | base64url 공개키. `GET /admin/push/config`로 화면에 나간다 |
+| `VAPID_PRIVATE_KEY` | 예 | base64url 비밀키. 로그·응답에 쓰지 않는다 |
+| `VAPID_SUBJECT` | 아니오 | 선택. 없으면 `BACKOFFICE_URL`의 https 주소(로컬은 운영 백오피스 주소)를 쓴다 |
+
+- 둘 다 없으면 푸시만 꺼지고 앱은 그대로 돈다(`config` 503).
+- 로컬: `npx web-push generate-vapid-keys`로 개발용 키를 만들어 `apps/backend/.env`에 넣는다(운영 키와 다른 값).
+- 운영: SSM `/soine/prod/web-push/VAPID_PRIVATE_KEY`(SecureString), `/soine/prod/web-push/VAPID_PUBLIC_KEY`(String)를
+  사람이 직접 넣고, `deploy.sh`가 `backend.env`에 이어 쓴다. 키를 바꾸면 모든 기기가 다시 켜야 하므로 한 번 만들고 고정한다.
+
 ## 검증
 
 ```bash

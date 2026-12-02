@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -17,6 +18,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { AdminSessionGuard, RequireAnyAdminService } from '../admin-auth/admin-session.guard';
+import { type AdminService, isAdminService } from '../admin-session/admin-service';
 import type { AdminAccount, AdminAccountListResponse } from './admin-accounts.service';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { AdminAccountsService } from './admin-accounts.service';
@@ -27,11 +29,23 @@ import {
   ReplaceAccountServicesDto,
   ResetAccountPasswordDto,
   UpdateAccountDto,
+  UpdateAccountPushSettingDto,
 } from './dto/admin-account.dto';
 
 /** 주소의 계정 ID. UUID가 아니면 없는 계정과 같게 404 */
 const AccountId = () =>
   Param('id', new ParseUUIDPipe({ errorHttpStatusCode: HttpStatus.NOT_FOUND }));
+
+/** 주소의 서비스 이름. 모르는 서비스면 404 */
+export function parseServiceParam(value: unknown): AdminService {
+  if (!isAdminService(value)) {
+    throw new NotFoundException('Unknown service');
+  }
+
+  return value;
+}
+
+const ServiceParam = () => Param('service', { transform: parseServiceParam });
 
 function getActorId(request: Request): string {
   const adminId = request.session?.adminId;
@@ -88,6 +102,21 @@ export class AdminAccountsController {
       getActorId(request),
       body.currentService,
     );
+  }
+
+  /**
+   * 푸시 받을 서비스 하나 켜기·끄기 (ADR-0027 2-1-1). 본인·다른 관리자 모두 이 API로 바꾼다.
+   * 그 계정에 그 서비스 권한이 없으면 400, 계정이 없으면 404. 바꾼 사람·시각을 남긴다.
+   * 사람이 확정해야 함: 로그인한 관리자 누구나 다른 관리자의 푸시 설정을 바꿀 수 있다(ADR-0015 2절, ADR-0027 8절 D-7).
+   */
+  @Put(':id/push-settings/:service')
+  updatePushSetting(
+    @AccountId() id: string,
+    @ServiceParam() service: AdminService,
+    @Body() body: UpdateAccountPushSettingDto,
+    @Req() request: Request,
+  ): Promise<AdminAccount> {
+    return this.accountsService.setPushEnabled(id, service, body.enabled, getActorId(request));
   }
 
   /** 비밀번호 재설정. 그 계정의 세션을 모두 지운다. 자기 계정이면 409 */

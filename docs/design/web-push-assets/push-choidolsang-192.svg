@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 192 192" width="192" height="192">
+  <!-- 초이돌상 푸시 아이콘. 흰 192 바탕 전체에 기존 로고(128×128)를 1.5배로 채운다. 로고 안 흰 여백이 테두리 여백이 된다. 선이 가늘어 원래 크기로 두면 알림에서 거의 안 보인다. 고해상도 원본이 생기면 바꾼다.
+       로고 원본: apps/backoffice/public/images/choidolsang-logo.png (이 파일 기준 상대 경로).
+       192 PNG로 내보낸다 → public/images/push/choidolsang-192.png. 명세: docs/design/web-push.md 6절 -->
+  <rect width="192" height="192" fill="#ffffff"/>
+  <image x="0" y="0" width="192" height="192" href="../../../apps/backoffice/public/images/choidolsang-logo.png" xlink:href="../../../apps/backoffice/public/images/choidolsang-logo.png"/>
+</svg>

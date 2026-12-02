@@ -12,6 +12,7 @@ import {
   CreateAccountDto,
   ReplaceAccountServicesDto,
   ResetAccountPasswordDto,
+  UpdateAccountPushSettingDto,
 } from './dto/admin-account.dto';
 
 const NOW = new Date('2026-11-29T03:00:00.000Z');
@@ -26,7 +27,11 @@ function accountRecord(overrides: Record<string, unknown> = {}) {
     lockedUntil: null as Date | null,
     name: '김관리',
     passwordHash: '$argon2id$secret-hash',
-    services: [{ service: 'goodplace' }, { service: 'choidolsang' }],
+    services: [
+      { pushEnabled: false, pushUpdatedAt: null, pushUpdatedBy: null, service: 'goodplace' },
+      { pushEnabled: true, pushUpdatedAt: null, pushUpdatedBy: null, service: 'choidolsang' },
+    ],
+    _count: { pushSubscriptions: 2 },
     ...overrides,
   };
 }
@@ -44,6 +49,7 @@ function createService() {
   const adminServiceAccess = {
     createMany: jest.fn(() => 'access.createMany'),
     deleteMany: jest.fn(() => 'access.deleteMany'),
+    updateMany: jest.fn((): Promise<{ count: number }> => Promise.resolve({ count: 1 })),
   };
   const executeRaw = jest.fn(() => 'executeRaw');
   const transaction = jest.fn((operations: unknown[]) =>
@@ -89,9 +95,41 @@ describe('toAccount', () => {
       id: 'account-1',
       locked: false,
       name: '김관리',
+      pushDeviceCount: 2,
+      pushServices: ['choidolsang'],
+      pushUpdatedAt: null,
+      pushUpdatedBy: null,
       services: ['choidolsang', 'goodplace'],
     });
     expect(JSON.stringify(account)).not.toContain('argon2');
+  });
+
+  it('shows who changed the push settings last, across services', () => {
+    const lee = { id: 'account-2', name: '이관리' };
+    const park = { id: 'account-3', name: '박관리' };
+    const account = toAccount(
+      accountRecord({
+        services: [
+          {
+            pushEnabled: true,
+            pushUpdatedAt: new Date('2026-11-20T00:00:00.000Z'),
+            pushUpdatedBy: lee,
+            service: 'choidolsang',
+          },
+          {
+            pushEnabled: false,
+            pushUpdatedAt: new Date('2026-11-25T00:00:00.000Z'),
+            pushUpdatedBy: park,
+            service: 'goodplace',
+          },
+        ],
+      }),
+      NOW,
+    );
+
+    expect(account.pushUpdatedAt).toBe('2026-11-25T00:00:00.000Z');
+    expect(account.pushUpdatedBy).toEqual(park);
+    expect(account.pushServices).toEqual(['choidolsang']);
   });
 
   it('is locked only while lockedUntil is in the future', () => {
@@ -283,6 +321,83 @@ describe('AdminAccountsService', () => {
       await expect(
         service.replaceServices('missing', ['goodplace'], 'me', 'goodplace'),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('keeps the push setting of services that stay (only adds new rows)', async () => {
+      const { adminServiceAccess, service } = createService();
+
+      await service.replaceServices('account-1', ['choidolsang', 'goodplace'], 'me', 'goodplace');
+
+      // 남는 서비스 행은 지우지도 고치지도 않는다: pushEnabled가 그대로다. 새 행은 기본값(켬)으로 생긴다.
+      expect(adminServiceAccess.deleteMany).toHaveBeenCalledWith({
+        where: { adminId: 'account-1', service: { notIn: ['choidolsang', 'goodplace'] } },
+      });
+      expect(adminServiceAccess.createMany).toHaveBeenCalledWith({
+        data: [
+          { adminId: 'account-1', service: 'choidolsang' },
+          { adminId: 'account-1', service: 'goodplace' },
+        ],
+        skipDuplicates: true,
+      });
+      expect(adminServiceAccess.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('setPushEnabled', () => {
+    const at = new Date('2026-11-29T04:00:00.000Z');
+
+    it("lets an admin turn off another admin's push for a service and records who did it", async () => {
+      const { adminServiceAccess, service } = createService();
+
+      const account = await service.setPushEnabled('account-1', 'goodplace', false, 'me', at);
+
+      expect(adminServiceAccess.updateMany).toHaveBeenCalledWith({
+        data: { pushEnabled: false, pushUpdatedAt: at, pushUpdatedById: 'me' },
+        where: { adminId: 'account-1', service: 'goodplace' },
+      });
+      expect(account.id).toBe('account-1');
+    });
+
+    it('lets an admin change their own push setting with the same API', async () => {
+      const { adminServiceAccess, service } = createService();
+
+      await service.setPushEnabled('me', 'choidolsang', true, 'me', at);
+
+      expect(adminServiceAccess.updateMany).toHaveBeenCalledWith({
+        data: { pushEnabled: true, pushUpdatedAt: at, pushUpdatedById: 'me' },
+        where: { adminId: 'me', service: 'choidolsang' },
+      });
+    });
+
+    it('rejects a service the account has no access to with 400', async () => {
+      const { adminServiceAccess, service } = createService();
+      adminServiceAccess.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.setPushEnabled('account-1', 'goodplace', true, 'me', at),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('returns 404 for a missing account', async () => {
+      const { admin, adminServiceAccess, service } = createService();
+      admin.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.setPushEnabled('missing', 'goodplace', true, 'me', at),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(adminServiceAccess.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('accepts only a boolean enabled value', async () => {
+      await expect(validate(UpdateAccountPushSettingDto, { enabled: false })).resolves.toEqual({
+        enabled: false,
+      });
+      await expect(
+        validate(UpdateAccountPushSettingDto, { enabled: 'yes' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(validate(UpdateAccountPushSettingDto, {})).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
     });
   });
 

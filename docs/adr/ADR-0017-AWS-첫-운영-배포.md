@@ -156,6 +156,8 @@ Elastic IP가 `3.35.10.20`(예시)이면:
 | `/soine/prod/backend/BACKOFFICE_URL`      | 아니오 | backend        | `https://<ADMIN_HOST>`                     |
 | `/soine/prod/caddy/WEB_HOST` 등 3개       | 아니오 | caddy          |                                           |
 | `/soine/prod/bootstrap/INITIAL_ADMIN_*`   | 일부 | 최초 관리자 명령 | 6절. 만든 뒤 비밀번호 값은 지운다          |
+| `/soine/prod/web-push/VAPID_PRIVATE_KEY`  | 예 (SecureString) | backend | ADR-0027 9절. base64url 43자. 없으면 푸시만 꺼짐 |
+| `/soine/prod/web-push/VAPID_PUBLIC_KEY`   | 아니오 (String) | backend, 화면(공개키) | ADR-0027 9절. base64url 87자. 비밀키와 함께 둔다 |
 
 - `NODE_ENV=production`, `PORT=4001`은 비밀이 아니므로 compose 파일에 둔다.
 - `BACKEND_API_URL=http://backend:4001`은 백오피스 **빌드 인자**다(배경 2). compose 서비스 이름이 고정이라 주소가 바뀌지 않는다.
