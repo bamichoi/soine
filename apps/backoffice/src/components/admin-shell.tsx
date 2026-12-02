@@ -9,6 +9,7 @@ import { GuideHelpPanel } from '@/components/guide-help';
 import { Icon } from '@/components/icon';
 import { MyPasswordDialog } from '@/components/my-password-dialog';
 import { NotificationBell } from '@/components/notification-bell';
+import { PushDeviceToggle } from '@/components/push-device-toggle';
 import { ServiceSwitchMenu } from '@/components/service-switch-menu';
 import { ThemeMenu, ThemeSegment } from '@/components/theme-menu';
 import { GUIDE_FIRST_SLUG, guideHref, isGuidePath } from '@/content/guide/registry';
@@ -22,6 +23,7 @@ type AdminShellProps = {
   service: AdminService;
   /** 계정이 쓸 수 있는 서비스. 두 개 이상이면 헤더에 서비스 전환 버튼이 보인다. */
   services: AdminService[];
+  adminId: string;
   adminName: string;
   menuItems: AdminMenuItem[];
   isLoggingOut: boolean;
@@ -198,6 +200,7 @@ function PoweredBy({ className }: { className: string }) {
 export function AdminShell({
   service,
   services,
+  adminId,
   adminName,
   menuItems,
   isLoggingOut,
@@ -268,7 +271,9 @@ export function AdminShell({
 
         <div className="flex shrink-0 items-center gap-1 md:gap-3">
           {/* 알림 종은 모든 화면 폭에서 헤더에 둔다(모바일도 서랍에 넣지 않는다). 서비스 설정으로 켜고 끈다. */}
-          {ADMIN_NOTIFICATION_SERVICES[service] ? <NotificationBell service={service} /> : null}
+          {ADMIN_NOTIFICATION_SERVICES[service] ? (
+            <NotificationBell adminId={adminId} service={service} />
+          ) : null}
 
           {/* 넓은 화면: 화면 모드, 관리자 이름, 로그아웃을 헤더에 둔다. */}
           <div className="hidden items-center gap-3 md:flex">
@@ -367,7 +372,7 @@ export function AdminShell({
             <PoweredBy className="hidden md:flex" />
           </nav>
 
-          {/* 좁은 화면 전용: 메뉴 맨 아래에 관리자 이름과 로그아웃, 그 아래 화면 모드. */}
+          {/* 좁은 화면 전용: 메뉴 맨 아래에 관리자 이름과 로그아웃, 그 아래 이 기기 푸시 알림과 화면 모드. */}
           <div className="m-3 grid gap-2.5 rounded-[18px] bg-[var(--surface)] py-3 pr-3 pl-4 md:hidden">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 flex-col items-start gap-0.5">
@@ -392,6 +397,10 @@ export function AdminShell({
                 <Icon className={ui.logoutIcon} name="logout" />
                 로그아웃
               </button>
+            </div>
+            {/* 이 기기 푸시 알림 스위치(ADR-0027 6-3). 서랍이 열릴 때 상태를 확인한다. */}
+            <div>
+              <PushDeviceToggle active={isMenuOpen} variant="drawer" />
             </div>
             <ThemeSegment />
           </div>

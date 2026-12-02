@@ -3,13 +3,10 @@ import { describe, test } from 'node:test';
 import {
   base64UrlToBytes,
   formatChangedAt,
-  formatPushTime,
-  hasRecentFailure,
   isIosDevice,
   isSameServerKey,
   type PushEnvironment,
   pickEnvironmentKind,
-  pickResultLine,
 } from './admin-push-state.ts';
 
 const IPHONE_UA =
@@ -78,36 +75,7 @@ describe('공개키 비교', () => {
   });
 });
 
-describe('결과 줄', () => {
-  test('기기와 내 받을 서비스를 합쳐 한 줄로 말한다', () => {
-    assert.deepEqual(pickResultLine('checking', null), { kind: 'checking' });
-    assert.deepEqual(pickResultLine('off', ['초이돌상']), { kind: 'device-off' });
-    assert.deepEqual(pickResultLine('blocked', ['초이돌상']), { kind: 'device-off' });
-    assert.deepEqual(pickResultLine('on', []), { kind: 'no-services' });
-    assert.deepEqual(pickResultLine('on', ['초이돌상', '굿플레이스']), {
-      kind: 'receiving',
-      services: ['초이돌상', '굿플레이스'],
-    });
-    assert.deepEqual(pickResultLine('on', null), { kind: 'device-on' });
-  });
-
-  test('마지막 실패가 마지막 성공보다 나중이면 최근에 보내지 못한 것', () => {
-    assert.equal(hasRecentFailure(null, null), false);
-    assert.equal(hasRecentFailure(null, '2026-12-02T06:00:00.000Z'), true);
-    assert.equal(hasRecentFailure('2026-12-02T07:00:00.000Z', '2026-12-02T06:00:00.000Z'), false);
-    assert.equal(hasRecentFailure('2026-12-02T05:00:00.000Z', '2026-12-02T06:00:00.000Z'), true);
-  });
-});
-
 describe('시각 표시', () => {
-  const now = new Date('2026-12-02T09:00:00.000Z');
-
-  test('올해면 연도 없이 한국 시각으로 보인다', () => {
-    assert.equal(formatPushTime('2026-12-02T06:10:00.000Z', now), '12월 2일 오후 3:10');
-    assert.equal(formatPushTime('2025-12-31T16:05:00.000Z', now), '1월 1일 오전 1:05');
-    assert.equal(formatPushTime('2025-06-01T03:00:00.000Z', now), '2025년 6월 1일 오후 12:00');
-  });
-
   test('마지막 변경 시각은 YYYY.MM.DD HH:mm', () => {
     assert.equal(formatChangedAt('2026-12-02T06:10:00.000Z'), '2026.12.02 15:10');
   });

@@ -110,6 +110,7 @@ export function AdminServiceGate({ service, children }: AdminServiceGateProps) {
 
   return (
     <AdminShell
+      adminId={admin.id}
       adminName={admin.name}
       isLoggingOut={isLoggingOut}
       menuItems={ADMIN_MENUS[service]}

@@ -1,4 +1,4 @@
-// 계정 페이지 '이 기기 푸시 알림' 카드의 상태 판단 (ADR-0027 6-3, docs/design/web-push.md 3절).
+// '이 기기 푸시 알림' 스위치의 상태 판단 (ADR-0027 6-3, docs/design/web-push.md 3절).
 // 순수 모듈: node --test가 바로 읽는다(경로 별칭 import 금지). 브라우저 API 호출은 admin-push.ts에 둔다.
 
 export type PushDeviceKind =
@@ -87,47 +87,6 @@ export function isSameServerKey(
   );
 }
 
-export type PushResultLine =
-  | { kind: 'checking' }
-  | { kind: 'device-off' }
-  | { kind: 'no-services' }
-  | { kind: 'receiving'; services: string[] }
-  | { kind: 'device-on' };
-
-/**
- * 맨 위 결과 줄: 기기와 내 받을 서비스를 합친 답 한 줄 (명세 3-2).
- * myServiceLabels: 내가 받을 서비스 이름(화면 순서). 못 읽었으면 null.
- */
-export function pickResultLine(
-  kind: PushDeviceKind,
-  myServiceLabels: string[] | null,
-): PushResultLine {
-  if (kind === 'checking') {
-    return { kind: 'checking' };
-  }
-
-  if (kind !== 'on') {
-    return { kind: 'device-off' };
-  }
-
-  if (myServiceLabels === null) {
-    return { kind: 'device-on' };
-  }
-
-  return myServiceLabels.length === 0
-    ? { kind: 'no-services' }
-    : { kind: 'receiving', services: myServiceLabels };
-}
-
-/** 마지막 성공이 마지막 실패보다 앞이면(또는 성공이 없으면) 최근에 보내지 못한 것 */
-export function hasRecentFailure(lastSuccessAt: string | null, lastFailureAt: string | null) {
-  if (!lastFailureAt) {
-    return false;
-  }
-
-  return !lastSuccessAt || new Date(lastFailureAt).getTime() > new Date(lastSuccessAt).getTime();
-}
-
 function seoulParts(date: Date): Record<string, string> {
   return Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', {
@@ -142,17 +101,6 @@ function seoulParts(date: Date): Record<string, string> {
       .formatToParts(date)
       .map((part) => [part.type, part.value]),
   );
-}
-
-/** 12월 2일 오후 3:10 (한국 시각, 올해가 아니면 연도를 붙인다). 오전·오후는 글꼴 데이터와 상관없이 직접 붙인다. */
-export function formatPushTime(isoDateTime: string, now = new Date()): string {
-  const parts = seoulParts(new Date(isoDateTime));
-  const hour = Number(parts.hour);
-  const period = hour < 12 ? '오전' : '오후';
-  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
-  const year = parts.year === seoulParts(now).year ? '' : `${parts.year}년 `;
-
-  return `${year}${Number(parts.month)}월 ${Number(parts.day)}일 ${period} ${hour12}:${parts.minute}`;
 }
 
 /** 2026.12.02 15:10 (한국 시각) — 계정 상세의 마지막 변경 */
