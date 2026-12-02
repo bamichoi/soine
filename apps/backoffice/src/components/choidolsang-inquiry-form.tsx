@@ -121,22 +121,25 @@ function getSubmitErrorMessage(error: unknown): string {
 }
 
 /**
- * 폼의 취소 주소와 저장 뒤 상세에 붙일 목록 조건.
- * 일정 화면의 [문의 추가](?from=schedule)에서 왔으면 취소는 일정으로, 상세에는 목록 조건을 붙이지 않는다.
+ * 폼의 취소 주소와 저장 뒤 상세 주소에 붙일 값.
+ * 일정 화면의 [문의 추가](?from=schedule)에서 왔으면 취소는 일정으로, 상세에는 from=schedule만 붙인다.
  */
 function getFormLinks(
   searchParams: URLSearchParams,
   editCode: string | null,
-): { cancelHref: string; querySuffix: string } {
+): { cancelHref: string; detailSuffix: string } {
   const fromSchedule = editCode === null && searchParams.get('from') === 'schedule';
-  const listQuery = fromSchedule ? '' : searchParams.toString();
+  const listQuery = searchParams.toString();
   const querySuffix = listQuery ? `?${listQuery}` : '';
 
   if (editCode !== null) {
-    return { cancelHref: `${LIST_PATH}/${editCode}${querySuffix}`, querySuffix };
+    return { cancelHref: `${LIST_PATH}/${editCode}${querySuffix}`, detailSuffix: querySuffix };
   }
 
-  return { cancelHref: fromSchedule ? SCHEDULE_PATH : `${LIST_PATH}${querySuffix}`, querySuffix };
+  // 일정에서 왔으면 상세에도 from=schedule만 넘겨 '일정으로'를 보이게 한다.
+  return fromSchedule
+    ? { cancelHref: SCHEDULE_PATH, detailSuffix: '?from=schedule' }
+    : { cancelHref: `${LIST_PATH}${querySuffix}`, detailSuffix: querySuffix };
 }
 
 type ChoidolsangInquiryFormProps = {
@@ -148,7 +151,7 @@ export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps)
   const router = useRouter();
   const searchParams = useSearchParams();
   const isEdit = inquiry !== undefined;
-  const { cancelHref, querySuffix } = getFormLinks(searchParams, inquiry?.code ?? null);
+  const { cancelHref, detailSuffix } = getFormLinks(searchParams, inquiry?.code ?? null);
   const initialReservation = inquiry?.desiredReservationAt
     ? toSeoulDateAndTime(inquiry.desiredReservationAt)
     : { date: '', time: '' };
@@ -189,7 +192,7 @@ export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps)
       const saved = isEdit
         ? await updateInquiry(inquiry.code, toUpdateInput(result, status === 'rejected'))
         : await createInquiry(result);
-      router.push(`${LIST_PATH}/${saved.code}${querySuffix}`);
+      router.push(`${LIST_PATH}/${saved.code}${detailSuffix}`);
     } catch (error) {
       setErrorMessage(getSubmitErrorMessage(error));
       setIsSubmitting(false);
