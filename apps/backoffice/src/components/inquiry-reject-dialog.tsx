@@ -23,7 +23,7 @@ type InquiryRejectDialogProps = {
   onRejected: (inquiry: InquiryDetail) => void;
 };
 
-// 거절 사유 종류(필수)와 글(필수)을 받아 문의를 거절한다(ADR-0025). 네이티브 <dialog>라 Esc 닫기와 포커스 가두기가 기본으로 된다.
+// 거절 사유 종류(필수)와 글(선택, ADR-0028)을 받아 문의를 거절한다(ADR-0025). 네이티브 <dialog>라 Esc 닫기와 포커스 가두기가 기본으로 된다.
 export function InquiryRejectDialog({
   code,
   isOpen,
@@ -63,16 +63,11 @@ export function InquiryRejectDialog({
       return;
     }
 
-    if (!reason.trim()) {
-      setErrorMessage('거절 사유를 입력해 주세요.');
-      return;
-    }
-
     setErrorMessage('');
     setIsSubmitting(true);
 
     try {
-      onRejected(await rejectInquiry(code, category, reason.trim()));
+      onRejected(await rejectInquiry(code, category, reason.trim() || null));
     } catch (error) {
       setErrorMessage(
         error instanceof AdminApiError && error.status === 409
@@ -121,9 +116,6 @@ export function InquiryRejectDialog({
         <div className="flex flex-col gap-2">
           <label className="text-sm font-semibold" htmlFor={reasonId}>
             거절 사유
-            <span aria-hidden="true" className="ml-0.5 text-[var(--error)]">
-              *
-            </span>
           </label>
           <textarea
             className={`${INPUT_TEXTAREA_CLASS_NAME} min-h-32`}
@@ -131,8 +123,7 @@ export function InquiryRejectDialog({
             id={reasonId}
             maxLength={REJECTION_REASON_MAX_LENGTH}
             onChange={(event) => setReason(event.target.value)}
-            placeholder="고객에게 안내할 거절 사유를 입력해 주세요."
-            required
+            placeholder="거절 사유를 입력해 주세요."
             value={reason}
           />
           <p className="text-xs text-[var(--muted)]">
@@ -153,9 +144,10 @@ export function InquiryRejectDialog({
           >
             취소
           </button>
+          {/* 거절 사유 종류만 고르면 누를 수 있다. 사유 글은 선택이다. */}
           <button
             className={DANGER_PRIMARY_BUTTON_CLASS_NAME}
-            disabled={isSubmitting}
+            disabled={isSubmitting || !category}
             type="submit"
           >
             {isSubmitting ? '거절 중...' : '거절 확정'}

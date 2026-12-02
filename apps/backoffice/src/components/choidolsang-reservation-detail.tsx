@@ -190,7 +190,8 @@ function ReservationBody({ reservation, onChange }: ReservationActionsProps) {
 
       <NeedsCompletionBanner reservation={reservation} />
 
-      {/* 예약자 이름은 제목에만 둔다. 묶음 순서(사람 → 행사 → 상품 → 금액)로만 중요도를 준다. */}
+      {/* 예약자 이름은 제목에만 둔다. 묶음 순서(사람 → 행사 → 상품 → 금액)로만 중요도를 준다.
+          문의는 메뉴에서 숨겨 문의 줄을 두지 않는다(ADR-0028). */}
       <InfoSheet label="예약 정보">
         <InfoGroup title="예약자">
           <InfoItem label="연락처">
@@ -198,13 +199,6 @@ function ReservationBody({ reservation, onChange }: ReservationActionsProps) {
           </InfoItem>
           <InfoItem label="아기 이름">{reservation.babyName}</InfoItem>
           <InfoItem label="아기 성별">{BABY_GENDER_LABELS[reservation.babyGender]}</InfoItem>
-          <InfoItem label="문의">
-            <InfoLink href={`/choidolsang/inquiries/${reservation.inquiryCode}`}>
-              <span className="font-mono text-[13px]" translate="no">
-                {reservation.inquiryCode}
-              </span>
-            </InfoLink>
-          </InfoItem>
         </InfoGroup>
         <InfoGroup title="행사">
           <InfoItem label="행사 날짜·시간">

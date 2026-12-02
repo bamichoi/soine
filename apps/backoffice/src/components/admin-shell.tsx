@@ -70,11 +70,15 @@ type MenuEntry =
   | { kind: 'item'; item: AdminMenuItem }
   | { kind: 'group'; group: AdminMenuGroup; items: AdminMenuItem[] };
 
-/** 같은 묶음(group) 메뉴를 하나로 모은다. 묶음은 첫 메뉴 자리에 놓인다. */
+/** 같은 묶음(group) 메뉴를 하나로 모은다. 묶음은 첫 메뉴 자리에 놓인다. 숨긴 메뉴(hidden)는 뺀다. */
 function groupMenuItems(items: AdminMenuItem[]): MenuEntry[] {
   const entries: MenuEntry[] = [];
 
   for (const item of items) {
+    if (item.hidden) {
+      continue;
+    }
+
     if (!item.group) {
       entries.push({ item, kind: 'item' });
       continue;

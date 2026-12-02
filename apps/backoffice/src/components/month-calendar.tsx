@@ -1,13 +1,11 @@
 'use client';
 
-import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import {
   ChoidolsangDayDialog,
   type DayReservationsState,
 } from '@/components/choidolsang-day-dialog';
-import { Icon } from '@/components/icon';
 import { ErrorNotice, PageHead, PeriodNav } from '@/components/page-parts';
 import {
   addDays,
@@ -28,11 +26,11 @@ import {
   type ReservationStatus,
 } from '@/lib/choidolsang-reservations-api';
 import {
-  FAINT_CLASS_NAME,
-  FOCUS_CLASS_NAME,
-  PRIMARY_BUTTON_CLASS_NAME,
-  SECONDARY_BUTTON_CLASS_NAME,
-} from '@/lib/ui';
+  readScheduleSaved,
+  SCHEDULE_SAVED_MESSAGES,
+  type ScheduleCustomerType,
+} from '@/lib/choidolsang-schedule-links';
+import { FAINT_CLASS_NAME, FOCUS_CLASS_NAME, SECONDARY_BUTTON_CLASS_NAME } from '@/lib/ui';
 
 /** 넓은 화면에서 한 칸에 보여 줄 예약 수. 넘치면 +N으로 줄인다. */
 const MAX_CHIPS_PER_DAY = 2;
@@ -237,6 +235,7 @@ function CalendarTop() {
 
 // 월 달력. 보고 있는 달(?month=2026-11)과 열린 날 모달(?day=2026-11-24)을 주소에 남겨 새로고침해도 유지한다.
 // 예약중·완료 예약을 행사 날짜 칸에 표시하고, 날짜를 누르면 그날 일정 상세 모달을 연다.
+// 등록 폼에서 고객을 남기고 오면 ?saved=rejected|pending이 붙는다. 확인 한 줄만 띄우고 주소에서는 바로 지운다.
 export function MonthCalendar() {
   const router = useRouter();
   const pathname = usePathname();
@@ -260,6 +259,12 @@ export function MonthCalendar() {
   const [reloadKey, setReloadKey] = useState(0);
   // 로빙 tabindex: 마지막으로 포커스한 칸. 보이는 칸이 아니면 오늘(이번 달) 또는 그 달 1일.
   const [focusDate, setFocusDate] = useState<string | null>(null);
+  // 고객을 남기고 돌아온 날과 종류. 그날 창을 닫거나 다른 날을 열면 지운다.
+  const [savedNotice, setSavedNotice] = useState<{
+    date: string;
+    type: ScheduleCustomerType;
+  } | null>(null);
+  const savedParam = readScheduleSaved(searchParams.get('saved'));
   const cellRefs = useRef(new Map<string, HTMLButtonElement>());
   const previousOpenDateRef = useRef<string | null>(null);
   const isVisible = (date: string | null) => days.some((day) => day.date === date);
@@ -294,6 +299,18 @@ export function MonthCalendar() {
       isActive = false;
     };
   }, [rangeFrom, rangeTo, reloadKey]);
+
+  // 저장 확인은 한 번만 띄운다. 새로고침해도 다시 뜨지 않게 주소에서 saved를 지운다.
+  useEffect(() => {
+    if (!(savedParam && dayParam)) {
+      return;
+    }
+
+    setSavedNotice({ date: dayParam, type: savedParam });
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('saved');
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  }, [dayParam, pathname, router, savedParam, searchParams]);
 
   // 모달이 닫히면(주소에서 day가 빠지면) 그 날 칸으로 포커스를 돌린다.
   useEffect(() => {
@@ -332,10 +349,12 @@ export function MonthCalendar() {
 
   function openDay(date: string) {
     setFocusDate(date);
+    setSavedNotice(null);
     router.replace(buildHref(current, date), { scroll: false });
   }
 
   function closeDay() {
+    setSavedNotice(null);
     router.replace(buildHref(current, null), { scroll: false });
   }
 
@@ -365,25 +384,15 @@ export function MonthCalendar() {
     <div>
       {/* 이번 달을 보고 있으면 '오늘'을 누를 수 없다. 모달은 열지 않는다. */}
       <PageHead title="일정">
-        {/* 두 버튼을 붙여 둔다. 넓은 화면은 [문의 추가]를 [오늘] 왼쪽에, 좁은 화면은 [오늘] 다음에. */}
-        <div className="flex items-center gap-2">
-          <button
-            className={`${SECONDARY_BUTTON_CLASS_NAME} md:order-2`}
-            disabled={isThisMonth}
-            onClick={() => goTo(thisMonth)}
-            type="button"
-          >
-            오늘
-          </button>
-          {/* 일정 화면에서 바로 문의를 만든다. 취소하면 일정으로 돌아온다. */}
-          <Link
-            className={`${PRIMARY_BUTTON_CLASS_NAME} md:order-1`}
-            href="/choidolsang/inquiries/new?from=schedule"
-          >
-            <Icon className="size-4" name="plus" />
-            문의 추가
-          </Link>
-        </div>
+        {/* 예약·고객은 날짜를 눌러 연 창의 [일정 등록]에서 남긴다(ADR-0028). */}
+        <button
+          className={SECONDARY_BUTTON_CLASS_NAME}
+          disabled={isThisMonth}
+          onClick={() => goTo(thisMonth)}
+          type="button"
+        >
+          오늘
+        </button>
         <PeriodNav
           label={`${current.year}년 ${current.month}월`}
           next={{ label: '다음 달', onClick: () => goTo(addMonths(current, 1)) }}
@@ -456,6 +465,9 @@ export function MonthCalendar() {
           key={openDate}
           onClose={closeDay}
           onRetry={() => setReloadKey((key) => key + 1)}
+          savedMessage={
+            savedNotice?.date === openDate ? SCHEDULE_SAVED_MESSAGES[savedNotice.type] : null
+          }
           state={dayState}
           today={today}
         />

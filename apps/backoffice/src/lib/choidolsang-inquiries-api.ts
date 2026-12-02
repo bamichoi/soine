@@ -33,8 +33,9 @@ export type Inquiry = {
   code: string;
   /** 문의 날짜 (YYYY-MM-DD) */
   inquiredOn: string;
-  /** 고객 카카오톡 닉네임 */
-  kakaoNickname: string;
+  /** 고객 카카오톡 닉네임. 없으면 null(ADR-0028) */
+  kakaoNickname: string | null;
+  /** 첫 문의 내용. 기록이 없으면 빈 문자열(ADR-0028) */
   content: string;
   /** 희망 예약 일시 (ISO 8601) */
   desiredReservationAt: string | null;
@@ -178,9 +179,10 @@ export async function getInquiry(code: string): Promise<InquiryDetail> {
 
 export type CreateInquiryInput = {
   inquiredOn: string;
-  /** 카카오톡 닉네임 (필수, 앞뒤 공백 제거) */
-  kakaoNickname: string;
-  content: string;
+  /** 카카오톡 닉네임 (선택, 비면 null. ADR-0028) */
+  kakaoNickname: string | null;
+  /** 첫 문의 내용 (선택, 비면 null이고 기록을 만들지 않는다. ADR-0028) */
+  content: string | null;
   desiredReservationAt: string | null;
   location: string | null;
   /** 희망 돌상 컨셉 ID */
@@ -188,7 +190,7 @@ export type CreateInquiryInput = {
   status: InquiryStatus;
   /** 상태가 거절일 때만 보낸다. */
   rejectionCategory: RejectionCategory | null;
-  /** 상태가 거절일 때만 보낸다. */
+  /** 상태가 거절일 때만 보낸다. 거절이어도 선택이다(ADR-0028). */
   rejectionReason: string | null;
 };
 
@@ -238,11 +240,11 @@ export function getFirstLine(text: string): string {
   return text.split(/\r?\n/).find((line) => line.trim() !== '') ?? '';
 }
 
-/** 대기 중인 문의를 거절한다. 사유 종류와 글은 필수. 대기가 아니면 409. */
+/** 대기 중인 문의를 거절한다. 사유 종류는 필수, 글은 선택(ADR-0028). 대기가 아니면 409. */
 export async function rejectInquiry(
   code: string,
   rejectionCategory: RejectionCategory,
-  reason: string,
+  reason: string | null,
 ): Promise<InquiryDetail> {
   const response = await requestAdminApi(
     `choidolsang/inquiries/${encodeURIComponent(code)}/reject`,
@@ -275,7 +277,8 @@ export type UpdateInquiryInput = Pick<
   'kakaoNickname' | 'desiredReservationAt' | 'location' | 'desiredConceptId'
 > & {
   rejectionCategory?: RejectionCategory;
-  rejectionReason?: string;
+  /** null이면 거절 사유 글을 지운다(ADR-0028). */
+  rejectionReason?: string | null;
 };
 
 export async function updateInquiry(

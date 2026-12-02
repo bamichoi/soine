@@ -190,13 +190,13 @@ function NeedsCompletionSummary({
   );
 }
 
-// 예약 목록. 예약은 문의에서 만들므로 여기에는 추가 버튼이 없다.
+// 예약 목록. 예약은 일정에서 만들므로 여기에는 추가 버튼이 없다(ADR-0028).
 export function ChoidolsangReservationTable() {
   return (
     <ListTable
       columns={COLUMNS}
       defaultSort={{ field: 'eventAt', order: 'desc' }}
-      emptyText="아직 예약이 없습니다. 문의 상세에서 예약 진행을 눌러 예약을 만들어 주세요."
+      emptyText="아직 예약이 없습니다. 일정에서 날짜를 눌러 돌잔치 예약 일정을 등록해 주세요."
       hiddenFilters={HIDDEN_FILTERS}
       load={listReservations}
       minWidth="64rem"

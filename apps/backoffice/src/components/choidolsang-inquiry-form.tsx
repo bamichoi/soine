@@ -25,6 +25,11 @@ import {
   type UpdateInquiryInput,
   updateInquiry,
 } from '@/lib/choidolsang-inquiries-api';
+import {
+  type ScheduleCustomerType,
+  scheduleDayHref,
+  toDesiredReservationAt,
+} from '@/lib/choidolsang-schedule-links';
 import type { RejectionCategory } from '@/lib/rejection-category';
 import {
   chipClassName,
@@ -37,20 +42,6 @@ import {
 } from '@/lib/ui';
 
 const LIST_PATH = '/choidolsang/inquiries';
-const SCHEDULE_PATH = '/choidolsang/schedule';
-
-// 희망 예약 날짜와 시간은 둘 다 입력하거나 둘 다 비운다. 한국 시간으로 보낸다.
-function toDesiredReservationAt(date: string, time: string): string | null | 'invalid' {
-  if (!date && !time) {
-    return null;
-  }
-
-  if (!date || !time) {
-    return 'invalid';
-  }
-
-  return `${date}T${time}:00+09:00`;
-}
 
 type FormValues = {
   inquiredOn: string;
@@ -65,23 +56,22 @@ type FormValues = {
   rejectionReason: string;
 };
 
-/** 입력값을 검사해 보낼 값을 만든다. 문제가 있으면 안내 문구를 돌려준다. */
-function buildCreateInput(values: FormValues): CreateInquiryInput | string {
-  if (!values.kakaoNickname.trim()) {
-    return '카카오톡 닉네임을 입력해 주세요.';
-  }
-
-  if (!values.content.trim()) {
-    return '문의 내용을 입력해 주세요.';
-  }
-
+/**
+ * 입력값을 검사해 보낼 값을 만든다. 문제가 있으면 안내 문구를 돌려준다.
+ * 카카오톡 닉네임·문의 내용·거절 사유 글은 선택이고, 거절이면 사유 종류만 필수다(ADR-0028).
+ * fromSchedule이면 희망 예약 날짜만 있고 시간이 비어도 막지 않는다(Q-5).
+ */
+function buildCreateInput(values: FormValues, fromSchedule: boolean): CreateInquiryInput | string {
   const desiredReservationAt = toDesiredReservationAt(
     values.reservationDate,
     values.reservationTime,
+    fromSchedule,
   );
 
   if (desiredReservationAt === 'invalid') {
-    return '희망 예약은 날짜와 시간을 함께 입력하거나 둘 다 비워 주세요.';
+    return fromSchedule
+      ? '희망 예약 시간만 입력할 수는 없습니다. 날짜도 함께 입력해 주세요.'
+      : '희망 예약은 날짜와 시간을 함께 입력하거나 둘 다 비워 주세요.';
   }
 
   const isRejected = values.status === 'rejected';
@@ -90,19 +80,15 @@ function buildCreateInput(values: FormValues): CreateInquiryInput | string {
     return '거절 사유 종류를 골라 주세요.';
   }
 
-  if (isRejected && !values.rejectionReason.trim()) {
-    return '거절 사유를 입력해 주세요.';
-  }
-
   return {
-    content: values.content.trim(),
+    content: values.content.trim() || null,
     desiredConceptId: values.desiredConceptId || null,
     desiredReservationAt,
     inquiredOn: values.inquiredOn,
-    kakaoNickname: values.kakaoNickname.trim(),
+    kakaoNickname: values.kakaoNickname.trim() || null,
     location: values.location.trim() || null,
     rejectionCategory: isRejected ? values.rejectionCategory : null,
-    rejectionReason: isRejected ? values.rejectionReason.trim() : null,
+    rejectionReason: isRejected ? values.rejectionReason.trim() || null : null,
     status: values.status,
   };
 }
@@ -115,8 +101,8 @@ function toUpdateInput(input: CreateInquiryInput, isRejected: boolean): UpdateIn
     location: input.location,
   };
 
-  // 거절된 문의는 사유 종류와 글을 함께 보낸다(서버가 둘을 같이 받는다).
-  return isRejected && input.rejectionCategory && input.rejectionReason
+  // 거절된 문의는 사유 종류와 글을 함께 보낸다(서버가 둘을 같이 받는다). 글을 비우면 null로 지운다.
+  return isRejected && input.rejectionCategory
     ? {
         ...fields,
         rejectionCategory: input.rejectionCategory,
@@ -142,40 +128,73 @@ function getSubmitErrorMessage(error: unknown): string {
 }
 
 /**
- * 폼의 취소 주소와 저장 뒤 상세 주소에 붙일 값.
- * 일정 화면의 [문의 추가](?from=schedule)에서 왔으면 취소는 일정으로, 상세에는 from=schedule만 붙인다.
+ * 폼의 취소 주소와 저장 뒤 상세 주소에 붙일 값(목록에서 넘어온 검색·정렬 조건).
+ * 일정에서 고객을 남길 때는 이 값을 쓰지 않는다(취소·저장 뒤 일정의 그날 창으로 간다).
  */
 function getFormLinks(
   searchParams: URLSearchParams,
   editCode: string | null,
 ): { cancelHref: string; detailSuffix: string } {
-  const fromSchedule = editCode === null && searchParams.get('from') === 'schedule';
   const listQuery = searchParams.toString();
   const querySuffix = listQuery ? `?${listQuery}` : '';
 
-  if (editCode !== null) {
-    return { cancelHref: `${LIST_PATH}/${editCode}${querySuffix}`, detailSuffix: querySuffix };
+  return {
+    cancelHref:
+      editCode !== null ? `${LIST_PATH}/${editCode}${querySuffix}` : `${LIST_PATH}${querySuffix}`,
+    detailSuffix: querySuffix,
+  };
+}
+
+/**
+ * 폼 처음 값. 수정이면 저장된 값, 일정에서 왔으면 상태는 고른 종류,
+ * 희망 예약은 고른 날짜만(시간은 빈칸, Q-5). 거절 사유는 거절된 문의가 아니면 빈 값.
+ */
+function getInitialValues(
+  inquiry: InquiryDetail | undefined,
+  schedule: ScheduleCustomerEntry | undefined,
+): FormValues {
+  const reservation = inquiry?.desiredReservationAt
+    ? toSeoulDateAndTime(inquiry.desiredReservationAt)
+    : { date: schedule?.date ?? '', time: '' };
+
+  return {
+    content: inquiry?.content ?? '',
+    desiredConceptId: inquiry?.desiredConcept?.id ?? '',
+    inquiredOn: inquiry?.inquiredOn ?? getSeoulToday(),
+    kakaoNickname: inquiry?.kakaoNickname ?? '',
+    location: inquiry?.location ?? '',
+    rejectionCategory: inquiry?.rejectionCategory ?? null,
+    rejectionReason: inquiry?.rejectionReason ?? '',
+    reservationDate: reservation.date,
+    reservationTime: reservation.time,
+    status: inquiry?.status ?? schedule?.type ?? 'pending',
+  };
+}
+
+/** 폼 이름, 희망 예약일시 안내, 취소 주소, 저장 뒤 갈 주소 */
+function getFormSetup(
+  searchParams: URLSearchParams,
+  inquiry: InquiryDetail | undefined,
+  schedule: ScheduleCustomerEntry | undefined,
+) {
+  if (schedule) {
+    return {
+      ariaLabel: '고객 등록',
+      cancelHref: scheduleDayHref(schedule.date),
+      reservationHint: '시간은 알면 입력해 주세요. 한국 시간 기준입니다.',
+      // 일정에서 남긴 고객은 달력에 보이지 않으므로 그날 창에 저장 확인 한 줄을 띄운다(Q-4).
+      savedHref: () => scheduleDayHref(schedule.date, schedule.type),
+    };
   }
 
-  // 일정에서 왔으면 상세에도 from=schedule만 넘겨 '일정으로'를 보이게 한다.
-  return fromSchedule
-    ? { cancelHref: SCHEDULE_PATH, detailSuffix: '?from=schedule' }
-    : { cancelHref: `${LIST_PATH}${querySuffix}`, detailSuffix: querySuffix };
-}
+  const links = getFormLinks(searchParams, inquiry?.code ?? null);
 
-/** 수정 폼의 희망 예약 날짜·시간 처음 값. 없으면 빈 칸 */
-function getInitialReservation(inquiry: InquiryDetail | undefined): { date: string; time: string } {
-  return inquiry?.desiredReservationAt
-    ? toSeoulDateAndTime(inquiry.desiredReservationAt)
-    : { date: '', time: '' };
-}
-
-/** 수정 폼의 거절 사유 종류·글 처음 값. 거절된 문의가 아니면 빈 값 */
-function getInitialRejection(inquiry: InquiryDetail | undefined): {
-  category: RejectionCategory | null;
-  reason: string;
-} {
-  return { category: inquiry?.rejectionCategory ?? null, reason: inquiry?.rejectionReason ?? '' };
+  return {
+    ariaLabel: inquiry ? '문의 수정' : '문의 추가',
+    cancelHref: links.cancelHref,
+    reservationHint: '날짜와 시간을 함께 입력해 주세요. 한국 시간 기준입니다.',
+    savedHref: (code: string) => `${LIST_PATH}/${code}${links.detailSuffix}`,
+  };
 }
 
 type RejectionFieldsProps = {
@@ -186,7 +205,7 @@ type RejectionFieldsProps = {
   reasonId: string;
 };
 
-/** 거절일 때만 보이는 칸: 거절 사유 종류(필수 칩)와 거절 사유 글(필수) */
+/** 거절일 때만 보이는 칸: 거절 사유 종류(필수 칩)와 거절 사유 글(선택, ADR-0028) */
 function RejectionFields({
   category,
   onCategoryChange,
@@ -203,15 +222,13 @@ function RejectionFields({
         hint={`${reason.length.toLocaleString()} / ${REJECTION_REASON_MAX_LENGTH.toLocaleString()}자`}
         htmlFor={reasonId}
         label="거절 사유"
-        required
       >
         <textarea
           className={`${INPUT_TEXTAREA_CLASS_NAME} min-h-28`}
           id={reasonId}
           maxLength={REJECTION_REASON_MAX_LENGTH}
           onChange={(event) => onReasonChange(event.target.value)}
-          placeholder="고객에게 안내할 거절 사유를 입력해 주세요."
-          required
+          placeholder="거절 사유를 입력해 주세요."
           value={reason}
         />
       </FormField>
@@ -219,46 +236,53 @@ function RejectionFields({
   );
 }
 
+/** 일정 날짜 창에서 고객을 남길 때(ADR-0028): 상태를 고정하고 고른 날을 희망 예약 날짜로 채운다. */
+export type ScheduleCustomerEntry = { type: ScheduleCustomerType; date: string };
+
 type ChoidolsangInquiryFormProps = {
   /** 있으면 수정 폼. 상태는 고칠 수 없고, 거절된 문의만 거절 사유 종류와 글을 고친다. */
   inquiry?: InquiryDetail;
+  /** 있으면 일정에서 고객을 남기는 폼. 상태 칸이 없고 저장·취소 뒤 일정의 그날 창으로 간다. */
+  schedule?: ScheduleCustomerEntry;
 };
 
-export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps) {
+export function ChoidolsangInquiryForm({ inquiry, schedule }: ChoidolsangInquiryFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const isEdit = inquiry !== undefined;
-  const { cancelHref, detailSuffix } = getFormLinks(searchParams, inquiry?.code ?? null);
-  const initialReservation = getInitialReservation(inquiry);
+  const setup = getFormSetup(searchParams, inquiry, schedule);
+  const [initial] = useState(() => getInitialValues(inquiry, schedule));
   const idPrefix = useId();
-  const [inquiredOn, setInquiredOn] = useState(() => inquiry?.inquiredOn ?? getSeoulToday());
-  const [kakaoNickname, setKakaoNickname] = useState(inquiry?.kakaoNickname ?? '');
-  const [content, setContent] = useState(inquiry?.content ?? '');
-  const [reservationDate, setReservationDate] = useState(initialReservation.date);
-  const [reservationTime, setReservationTime] = useState(initialReservation.time);
-  const [location, setLocation] = useState(inquiry?.location ?? '');
-  const [desiredConceptId, setDesiredConceptId] = useState(inquiry?.desiredConcept?.id ?? '');
-  const [status, setStatus] = useState<InquiryStatus>(inquiry?.status ?? 'pending');
-  const initialRejection = getInitialRejection(inquiry);
-  const [rejectionCategory, setRejectionCategory] = useState(initialRejection.category);
-  const [rejectionReason, setRejectionReason] = useState(initialRejection.reason);
+  const [inquiredOn, setInquiredOn] = useState(initial.inquiredOn);
+  const [kakaoNickname, setKakaoNickname] = useState(initial.kakaoNickname);
+  const [content, setContent] = useState(initial.content);
+  const [reservationDate, setReservationDate] = useState(initial.reservationDate);
+  const [reservationTime, setReservationTime] = useState(initial.reservationTime);
+  const [location, setLocation] = useState(initial.location);
+  const [desiredConceptId, setDesiredConceptId] = useState(initial.desiredConceptId);
+  const [status, setStatus] = useState<InquiryStatus>(initial.status);
+  const [rejectionCategory, setRejectionCategory] = useState(initial.rejectionCategory);
+  const [rejectionReason, setRejectionReason] = useState(initial.rejectionReason);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const result = buildCreateInput({
-      content,
-      desiredConceptId,
-      inquiredOn,
-      kakaoNickname,
-      location,
-      rejectionCategory,
-      rejectionReason,
-      reservationDate,
-      reservationTime,
-      status,
-    });
+    const result = buildCreateInput(
+      {
+        content,
+        desiredConceptId,
+        inquiredOn,
+        kakaoNickname,
+        location,
+        rejectionCategory,
+        rejectionReason,
+        reservationDate,
+        reservationTime,
+        status,
+      },
+      schedule !== undefined,
+    );
 
     if (typeof result === 'string') {
       setErrorMessage(result);
@@ -272,7 +296,7 @@ export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps)
       const saved = isEdit
         ? await updateInquiry(inquiry.code, toUpdateInput(result, status === 'rejected'))
         : await createInquiry(result);
-      router.push(`${LIST_PATH}/${saved.code}${detailSuffix}`);
+      router.push(setup.savedHref(saved.code));
     } catch (error) {
       setErrorMessage(getSubmitErrorMessage(error));
       setIsSubmitting(false);
@@ -282,11 +306,7 @@ export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps)
   const id = (name: string) => `${idPrefix}-${name}`;
 
   return (
-    <form
-      aria-label={isEdit ? '문의 수정' : '문의 추가'}
-      className={HERO_CLASS_NAME}
-      onSubmit={handleSubmit}
-    >
+    <form aria-label={setup.ariaLabel} className={HERO_CLASS_NAME} onSubmit={handleSubmit}>
       <fieldset className="flex flex-col gap-5" disabled={isSubmitting}>
         <legend className="sr-only">문의 정보</legend>
 
@@ -304,7 +324,7 @@ export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps)
           </FormField>
         )}
 
-        <FormField htmlFor={id('kakao-nickname')} label="카카오톡 닉네임" required>
+        <FormField htmlFor={id('kakao-nickname')} label="카카오톡 닉네임">
           <input
             autoComplete="off"
             className={`${INPUT_CLASS_NAME} sm:w-72`}
@@ -312,7 +332,6 @@ export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps)
             maxLength={KAKAO_NICKNAME_MAX_LENGTH}
             onChange={(event) => setKakaoNickname(event.target.value)}
             placeholder="고객의 카카오톡 닉네임"
-            required
             value={kakaoNickname}
           />
         </FormField>
@@ -322,7 +341,6 @@ export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps)
             hint={`${content.length.toLocaleString()} / ${INQUIRY_CONTENT_MAX_LENGTH.toLocaleString()}자`}
             htmlFor={id('content')}
             label="문의 내용"
-            required
           >
             <textarea
               className={`${INPUT_TEXTAREA_CLASS_NAME} min-h-40`}
@@ -330,14 +348,13 @@ export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps)
               maxLength={INQUIRY_CONTENT_MAX_LENGTH}
               onChange={(event) => setContent(event.target.value)}
               placeholder="고객이 남긴 문의 내용을 입력해 주세요."
-              required
               value={content}
             />
           </FormField>
         )}
 
         <FormField
-          hint="날짜와 시간을 함께 입력해 주세요. 한국 시간 기준입니다."
+          hint={setup.reservationHint}
           htmlFor={id('reservation-date')}
           label="희망 예약일시"
         >
@@ -380,7 +397,8 @@ export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps)
           />
         </FormField>
 
-        {isEdit ? null : (
+        {/* 수정과 일정에서 남길 때는 상태를 고르지 않는다(일정은 종류로 정해진다). */}
+        {isEdit || schedule ? null : (
           <FormField label="상태" required>
             {/* 여러 개 중 하나를 반드시 고른다 (흰 카드 안 칩). */}
             <fieldset className="flex flex-wrap gap-2">
@@ -418,7 +436,7 @@ export function ChoidolsangInquiryForm({ inquiry }: ChoidolsangInquiryFormProps)
           </p>
         ) : null}
         <div className="flex justify-end gap-2">
-          <Link className={SECONDARY_BUTTON_CLASS_NAME} href={cancelHref}>
+          <Link className={SECONDARY_BUTTON_CLASS_NAME} href={setup.cancelHref}>
             취소
           </Link>
           <button className={PRIMARY_BUTTON_CLASS_NAME} disabled={isSubmitting} type="submit">
