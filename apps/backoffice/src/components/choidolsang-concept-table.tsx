@@ -6,6 +6,7 @@ import {
   type ListColumn,
   ListFilterBar,
   type ListLoadState,
+  type ListMobileCard,
   ListView,
 } from '@/components/list-table';
 import {
@@ -50,6 +51,19 @@ const COLUMNS: ListColumn<Concept>[] = [
     sortField: 'price',
   },
 ];
+
+/** 모바일 카드: 이름 / 가격·구성품. 번호·상태가 없어 1줄은 두지 않는다. */
+function getMobileCard(concept: Concept): ListMobileCard {
+  return {
+    details: [
+      <span className="font-bold text-[var(--foreground)]" key="price">
+        {formatPrice(concept.price)}
+      </span>,
+      concept.components.join(', '),
+    ],
+    title: concept.name,
+  };
+}
 
 // '전체 항목'은 필터 바가 맨 앞에 붙인다.
 const SEARCH_OPTIONS = CONCEPT_SEARCH_FIELDS.filter((field) => field !== 'all').map((field) => ({
@@ -144,6 +158,7 @@ export function ChoidolsangConceptTable() {
       hasFilter={Boolean(query.q)}
       listQuery={detailQuery}
       minWidth="40rem"
+      mobileCard={getMobileCard}
       onPage={(page) => updateQuery({ page })}
       onPageSize={(size) => updateQuery({ page: 1, size })}
       onRetry={() => setReloadKey((key) => key + 1)}

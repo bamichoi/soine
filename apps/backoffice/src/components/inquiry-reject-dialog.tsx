@@ -1,12 +1,14 @@
 'use client';
 
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { RejectionCategoryPicker } from '@/components/rejection-category-picker';
 import { AdminApiError } from '@/lib/admin-auth-api';
 import {
   type InquiryDetail,
   REJECTION_REASON_MAX_LENGTH,
   rejectInquiry,
 } from '@/lib/choidolsang-inquiries-api';
+import type { RejectionCategory } from '@/lib/rejection-category';
 import {
   DANGER_PRIMARY_BUTTON_CLASS_NAME,
   ERROR_BOX_CLASS_NAME,
@@ -21,7 +23,7 @@ type InquiryRejectDialogProps = {
   onRejected: (inquiry: InquiryDetail) => void;
 };
 
-// 거절 사유를 받아 문의를 거절한다. 네이티브 <dialog>라 Esc 닫기와 포커스 가두기가 기본으로 된다.
+// 거절 사유 종류(필수)와 글(필수)을 받아 문의를 거절한다(ADR-0025). 네이티브 <dialog>라 Esc 닫기와 포커스 가두기가 기본으로 된다.
 export function InquiryRejectDialog({
   code,
   isOpen,
@@ -31,6 +33,7 @@ export function InquiryRejectDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const reasonId = useId();
+  const [category, setCategory] = useState<RejectionCategory | null>(null);
   const [reason, setReason] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -43,6 +46,7 @@ export function InquiryRejectDialog({
     }
 
     if (isOpen && !dialog.open) {
+      setCategory(null);
       setReason('');
       setErrorMessage('');
       dialog.showModal();
@@ -54,6 +58,11 @@ export function InquiryRejectDialog({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
+    if (!category) {
+      setErrorMessage('거절 사유 종류를 골라 주세요.');
+      return;
+    }
+
     if (!reason.trim()) {
       setErrorMessage('거절 사유를 입력해 주세요.');
       return;
@@ -63,7 +72,7 @@ export function InquiryRejectDialog({
     setIsSubmitting(true);
 
     try {
-      onRejected(await rejectInquiry(code, reason.trim()));
+      onRejected(await rejectInquiry(code, category, reason.trim()));
     } catch (error) {
       setErrorMessage(
         error instanceof AdminApiError && error.status === 409
@@ -92,6 +101,23 @@ export function InquiryRejectDialog({
         <h2 className="text-lg font-extrabold" id={titleId}>
           문의 거절
         </h2>
+        <div className="flex flex-col gap-2">
+          {/* 보이는 이름. 화면 읽기 프로그램은 칩 묶음의 legend로 같은 이름을 읽는다. */}
+          <span aria-hidden="true" className="text-sm font-semibold">
+            거절 사유 종류
+            <span aria-hidden="true" className="ml-0.5 text-[var(--error)]">
+              *
+            </span>
+          </span>
+          <RejectionCategoryPicker
+            disabled={isSubmitting}
+            onChange={(value) => {
+              setCategory(value);
+              setErrorMessage('');
+            }}
+            value={category}
+          />
+        </div>
         <div className="flex flex-col gap-2">
           <label className="text-sm font-semibold" htmlFor={reasonId}>
             거절 사유

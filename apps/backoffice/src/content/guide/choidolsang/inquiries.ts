@@ -3,7 +3,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 // 화면 코드(choidolsang-inquiry-table.tsx, -detail.tsx, -form.tsx, inquiry-reject-dialog.tsx)를 읽고 쓴 글.
 // 근거: ADR-0004, ADR-0006. 기획담당 검토 전.
 export const choidolsangInquiriesGuide: GuideArticlePart = {
-  checkedOn: '2026-11-30',
+  checkedOn: '2026-12-02',
   intro: '고객이 남긴 돌상 문의를 기록으로 쌓고, 거절하거나 예약으로 넘겨요.',
   scope: 'choidolsang',
   sections: [
@@ -82,8 +82,9 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
         {
           steps: [
             '제목 줄의 `거절`을 눌러요.',
+            '거절 사유 종류를 하나 골라요. `일정 중복`, `가격`, `지역`, `연락 끊김`, `기타` 중에서 골라요.',
             '고객에게 안내할 거절 사유를 적어요.',
-            '`거절 확정`을 눌러요. 거절 사유가 문의 정보 아래에 보여요.',
+            '`거절 확정`을 눌러요. 거절 사유가 `일정 중복 · 적은 글`처럼 문의 정보 아래에 보여요.',
           ],
           title: '문의 거절하기',
         },
@@ -109,7 +110,10 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
           meaning: '날짜별로 쌓는 기록이에요. 첫 기록이 처음 문의예요.',
           term: '문의 내용',
         },
-        { meaning: '거절한 문의에만 보여요.', term: '거절 사유' },
+        {
+          meaning: '거절한 문의에만 보여요. 사유 종류와 적은 글이 함께 보여요.',
+          term: '거절 사유',
+        },
       ],
       title: '문의 상세',
     },
@@ -117,7 +121,7 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
       cautions: [
         '희망 예약일시는 날짜와 시간을 함께 넣거나 둘 다 비워요. 한국 시간이에요.',
         '문의 수정에서는 문의 날짜, 문의 내용, 상태를 고치지 않아요. 문의 내용은 문의 상세의 기록에서 고쳐요.',
-        '거절한 문의를 수정할 때는 거절 사유도 고칠 수 있어요.',
+        '거절한 문의를 수정할 때는 거절 사유 종류와 거절 사유도 고칠 수 있어요.',
         '지운 돌상 컨셉은 새로 고를 수 없어요.',
       ],
       does: ['새 문의를 남기거나, 문의의 희망 예약일시·장소·희망 돌상 컨셉을 고쳐요.'],
@@ -128,7 +132,7 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
             '문의 날짜를 확인해요. 오늘 날짜가 미리 들어가 있어요.',
             '고객이 남긴 문의 내용을 적어요.',
             '알면 희망 예약일시, 장소, 희망 돌상 컨셉을 넣어요.',
-            '상태에서 `대기`나 `거절`을 골라요. `거절`을 고르면 거절 사유도 적어요.',
+            '상태에서 `대기`나 `거절`을 골라요. `거절`을 고르면 거절 사유 종류를 고르고 거절 사유도 적어요.',
             '`저장`을 눌러요.',
           ],
           title: '문의 추가하기',

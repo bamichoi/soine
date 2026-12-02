@@ -80,27 +80,43 @@ enum ChoidolsangInquiryStatus {
   @@schema("choidolsang")
 }
 
+/// 초이돌상 문의 거절 사유 종류 (ADR-0025). 자세한 사유는 rejectionReason 글로 적는다.
+enum ChoidolsangRejectionCategory {
+  schedule_conflict // 일정 중복
+  price // 가격
+  location // 지역
+  no_response // 연락 끊김
+  other // 기타
+
+  @@map("rejection_category")
+  @@schema("choidolsang")
+}
+
 /// 초이돌상 고객 문의.
 model ChoidolsangInquiry {
-  id                   String                     @id @default(uuid()) @db.Uuid
+  id                   String                        @id @default(uuid()) @db.Uuid
   /// 화면·주소에 쓰는 문의 번호. 순서가 드러나지 않는 8자리 무작위 코드 (예: 7K3FQ9AM).
-  code                 String                     @unique @db.VarChar(16)
+  code                 String                        @unique @db.VarChar(16)
   /// 문의 날짜. 로그 첫 기록의 날짜와 같게 유지한다(목록 정렬용).
-  inquiredOn           DateTime                   @db.Date
+  inquiredOn           DateTime                      @db.Date
+  /// 고객 카카오톡 닉네임 (필수, 1~50자). 이 열을 넣기 전 문의는 '미입력'으로 채웠다(ADR-0024).
+  kakaoNickname        String                        @db.VarChar(50)
   /// 희망 예약 날짜·시간
-  desiredReservationAt DateTime?                  @db.Timestamptz(3)
+  desiredReservationAt DateTime?                     @db.Timestamptz(3)
   /// 장소
-  location             String?                    @db.VarChar(200)
+  location             String?                       @db.VarChar(200)
   /// 희망 돌상 컨셉 (돌상 컨셉 참조). 숨김 삭제된 컨셉도 참조는 유지한다.
-  desiredConceptId     String?                    @db.Uuid
-  desiredConcept       ChoidolsangConcept?        @relation(fields: [desiredConceptId], references: [id], onDelete: Restrict)
-  status               ChoidolsangInquiryStatus   @default(pending)
+  desiredConceptId     String?                       @db.Uuid
+  desiredConcept       ChoidolsangConcept?           @relation(fields: [desiredConceptId], references: [id], onDelete: Restrict)
+  status               ChoidolsangInquiryStatus      @default(pending)
+  /// 거절 사유 종류. 거절(rejected) 상태일 때만 값이 있다(ADR-0025).
+  rejectionCategory    ChoidolsangRejectionCategory?
   /// 거절 사유. 거절(rejected) 상태일 때만 값이 있다.
-  rejectionReason      String?                    @db.Text
+  rejectionReason      String?                       @db.Text
   /// 숨김 삭제 시각. 값이 있으면 목록·상세에서 보이지 않는다.
-  deletedAt            DateTime?                  @db.Timestamptz(3)
-  createdAt            DateTime                   @default(now()) @db.Timestamptz(3)
-  updatedAt            DateTime                   @updatedAt @db.Timestamptz(3)
+  deletedAt            DateTime?                     @db.Timestamptz(3)
+  createdAt            DateTime                      @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime                      @updatedAt @db.Timestamptz(3)
   /// 문의 내용 로그. 첫 기록이 첫 문의다.
   records              ChoidolsangInquiryRecord[]
   /// 이 문의로 만든 예약 (문의 하나에 예약 하나)

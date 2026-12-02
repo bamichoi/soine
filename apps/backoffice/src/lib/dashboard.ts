@@ -5,13 +5,19 @@
 /** 비율 지표의 한 달: 분모(total)와 분자(converted) 건수 */
 export type DashboardMonth = { month: number; total: number; converted: number };
 
+/**
+ * 초이돌상 한 달: 문의(total)·전환(converted)·일정 중복 거절(duplicateRejected) 건수.
+ * duplicateRejected는 거절 사유 종류가 일정 중복(schedule_conflict)인 문의만 센다(ADR-0025).
+ */
+export type ChoidolsangDashboardMonth = DashboardMonth & { duplicateRejected: number };
+
 /** GET /admin/choidolsang/dashboard */
 export type ChoidolsangDashboard = {
   /** 한국 시각 기준 오늘의 해·달 */
   year: number;
   month: number;
-  /** 상담 대비 예약 전환. 1월부터 이번 달까지 */
-  conversion: { months: DashboardMonth[] };
+  /** 상담 대비 예약 전환과 일정 중복 거절 수. 1월부터 이번 달까지 */
+  conversion: { months: ChoidolsangDashboardMonth[] };
 };
 
 /** GET /admin/goodplace/dashboard */
@@ -29,6 +35,31 @@ export type InflowCounts = { naverLand: number; instagram: number; other: number
 /** 반올림한 정수 %. 분모가 0이면 null('-') */
 export function toRate(converted: number, total: number): number | null {
   return total > 0 ? Math.round((converted / total) * 100) : null;
+}
+
+/**
+ * 중복 예약률(일정 중복 거절 ÷ 전환)을 비율 막대가 읽는 모양으로 바꾼다:
+ * 분모(total) = 전환, 분자(converted) = 일정 중복 거절.
+ * 전환이 0인 달은 분모 0이라 '-'가 된다. 100%를 넘을 수 있다.
+ */
+export function toDuplicateMonths(months: ChoidolsangDashboardMonth[]): DashboardMonth[] {
+  return months.map((item) => ({
+    converted: item.duplicateRejected,
+    month: item.month,
+    total: item.converted,
+  }));
+}
+
+/** 비율 막대 축의 위끝(%). 기본 100, 100%를 넘는 달이 있으면 그 최댓값을 50 단위로 올린다. */
+export function rateAxisMax(bars: { rate: number | null }[]): number {
+  const highest = Math.max(0, ...bars.map((bar) => bar.rate ?? 0));
+
+  return Math.max(100, Math.ceil(highest / 50) * 50);
+}
+
+/** 축 위끝에 견준 막대 높이(%). 값이 없으면 0 */
+export function barHeight(rate: number | null, axisMax: number): number {
+  return rate === null || axisMax <= 0 ? 0 : (rate / axisMax) * 100;
 }
 
 /**

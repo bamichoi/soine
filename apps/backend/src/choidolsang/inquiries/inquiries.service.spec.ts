@@ -43,8 +43,10 @@ const INQUIRY = {
   desiredReservationAt: new Date('2026-12-05T02:00:00.000Z'),
   id: 'inquiry-1',
   inquiredOn: new Date('2026-11-20T00:00:00.000Z'),
+  kakaoNickname: '하늘맘',
   location: '서울 강남구',
   records: [FIRST_RECORD],
+  rejectionCategory: null,
   rejectionReason: null,
   status: 'pending',
   updatedAt: new Date('2026-11-21T01:00:00.000Z'),
@@ -114,6 +116,7 @@ describe('buildInquiryWhere', () => {
     expect(buildInquiryWhere('all', '대기')).toEqual({
       // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
       OR: [
+        { kakaoNickname: { contains: '대기', mode: 'insensitive' } },
         { records: { some: { content: { contains: '대기', mode: 'insensitive' } } } },
         { location: { contains: '대기', mode: 'insensitive' } },
         { desiredConcept: { is: { name: { contains: '대기', mode: 'insensitive' } } } },
@@ -168,7 +171,9 @@ describe('ChoidolsangInquiriesService', () => {
       desiredReservationAt: '2026-12-05T02:00:00.000Z',
       id: 'inquiry-1',
       inquiredOn: '2026-11-20',
+      kakaoNickname: '하늘맘',
       location: '서울 강남구',
+      rejectionCategory: null,
       status: 'pending',
     });
   });
@@ -203,6 +208,7 @@ describe('ChoidolsangInquiriesService', () => {
       content: '가격 문의',
       desiredReservationAt: '2026-12-05T11:00:00+09:00',
       inquiredOn: '2026-11-23',
+      kakaoNickname: '  하늘맘 ',
     });
 
     expect(mock.inquiry.create).toHaveBeenCalledWith({
@@ -211,10 +217,12 @@ describe('ChoidolsangInquiriesService', () => {
         desiredConceptId: null,
         desiredReservationAt: new Date('2026-12-05T02:00:00.000Z'),
         inquiredOn: new Date('2026-11-23T00:00:00.000Z'),
+        kakaoNickname: '  하늘맘 ',
         location: null,
         records: {
           create: [{ content: '가격 문의', recordedOn: new Date('2026-11-23T00:00:00.000Z') }],
         },
+        rejectionCategory: null,
         rejectionReason: null,
         status: 'pending',
       },
@@ -234,28 +242,37 @@ describe('ChoidolsangInquiriesService', () => {
       .mockResolvedValueOnce(INQUIRY);
 
     await expect(
-      mock.service.create({ content: '문의', inquiredOn: '2026-11-23' }),
+      mock.service.create({ content: '문의', inquiredOn: '2026-11-23', kakaoNickname: '하늘맘' }),
     ).resolves.toMatchObject({ code: '7K3FQ9AM' });
     expect(mock.inquiry.create).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the rejection reason only when created as rejected', async () => {
+  it('keeps the rejection category and reason only when created as rejected', async () => {
     await mock.service.create({
       content: '문의',
       inquiredOn: '2026-11-23',
+      kakaoNickname: '하늘맘',
+      rejectionCategory: 'price',
       rejectionReason: '무시될 사유',
       status: 'pending',
     });
     await mock.service.create({
       content: '문의',
       inquiredOn: '2026-11-23',
+      kakaoNickname: '하늘맘',
+      rejectionCategory: 'schedule_conflict',
       rejectionReason: '일정 불가',
       status: 'rejected',
     });
 
-    expect(mock.inquiry.create.mock.calls.map((call) => call[0].data.rejectionReason)).toEqual([
-      null,
-      '일정 불가',
+    expect(
+      mock.inquiry.create.mock.calls.map((call) => [
+        call[0].data.rejectionCategory,
+        call[0].data.rejectionReason,
+      ]),
+    ).toEqual([
+      [null, null],
+      ['schedule_conflict', '일정 불가'],
     ]);
   });
 });
@@ -267,19 +284,27 @@ describe('ChoidolsangInquiriesService status changes', () => {
     mock = createPrismaMock();
   });
 
-  it('rejects a pending inquiry with a reason', async () => {
+  it('rejects a pending inquiry with a category and a reason', async () => {
     mock.inquiry.findFirst.mockResolvedValue({
       ...INQUIRY,
+      rejectionCategory: 'schedule_conflict',
       rejectionReason: '일정 불가',
       status: 'rejected',
     });
 
-    await expect(mock.service.reject('7k3fq9am', '일정 불가')).resolves.toMatchObject({
+    await expect(
+      mock.service.reject('7k3fq9am', { category: 'schedule_conflict', reason: '일정 불가' }),
+    ).resolves.toMatchObject({
+      rejectionCategory: 'schedule_conflict',
       rejectionReason: '일정 불가',
       status: 'rejected',
     });
     expect(mock.inquiry.updateMany).toHaveBeenCalledWith({
-      data: { rejectionReason: '일정 불가', status: 'rejected' },
+      data: {
+        rejectionCategory: 'schedule_conflict',
+        rejectionReason: '일정 불가',
+        status: 'rejected',
+      },
       where: { code: '7K3FQ9AM', deletedAt: null, status: 'pending' },
     });
   });
@@ -288,7 +313,9 @@ describe('ChoidolsangInquiriesService status changes', () => {
     mock.inquiry.updateMany.mockResolvedValue({ count: 0 });
     mock.inquiry.findFirst.mockResolvedValue({ ...INQUIRY, status: 'confirmed' });
 
-    await expect(mock.service.reject('7K3FQ9AM', '사유')).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      mock.service.reject('7K3FQ9AM', { category: 'other', reason: '사유' }),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('returns 404 when changing an unknown inquiry', async () => {
@@ -298,45 +325,81 @@ describe('ChoidolsangInquiriesService status changes', () => {
     await expect(mock.service.reopen('ZZZZZZZZ')).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('reopens a rejected inquiry and clears the reason', async () => {
+  it('reopens a rejected inquiry and clears the category and the reason', async () => {
     await mock.service.reopen('7K3FQ9AM');
 
     expect(mock.inquiry.updateMany).toHaveBeenCalledWith({
-      data: { rejectionReason: null, status: 'pending' },
+      data: { rejectionCategory: null, rejectionReason: null, status: 'pending' },
       where: { code: '7K3FQ9AM', deletedAt: null, status: 'rejected' },
     });
   });
 });
 
 describe('ChoidolsangInquiriesService edit and delete', () => {
-  const FIELDS = { desiredConceptId: CONCEPT.id, location: '서울 마포구' };
+  const FIELDS = { desiredConceptId: CONCEPT.id, kakaoNickname: '바다맘', location: '서울 마포구' };
   let mock: ReturnType<typeof createPrismaMock>;
 
   beforeEach(() => {
     mock = createPrismaMock();
   });
 
-  it('updates only the optional fields, guarded by the status it read', async () => {
-    await mock.service.update('7k3fq9am', { ...FIELDS, rejectionReason: '무시될 사유' });
+  it('updates the nickname and optional fields, guarded by the status it read', async () => {
+    await mock.service.update('7k3fq9am', {
+      ...FIELDS,
+      rejectionCategory: 'price',
+      rejectionReason: '무시될 사유',
+    });
 
     expect(mock.inquiry.updateMany).toHaveBeenCalledWith({
-      data: { desiredConceptId: CONCEPT.id, desiredReservationAt: null, location: '서울 마포구' },
+      data: {
+        desiredConceptId: CONCEPT.id,
+        desiredReservationAt: null,
+        kakaoNickname: '바다맘',
+        location: '서울 마포구',
+      },
       where: { code: '7K3FQ9AM', deletedAt: null, status: 'pending' },
     });
   });
 
-  it('updates the rejection reason of a rejected inquiry', async () => {
+  it('updates the rejection category and reason of a rejected inquiry', async () => {
     mock.inquiry.findFirst.mockResolvedValue({
       ...INQUIRY,
+      rejectionCategory: 'schedule_conflict',
       rejectionReason: '이전 사유',
       status: 'rejected',
     });
 
-    await mock.service.update('7K3FQ9AM', { ...FIELDS, rejectionReason: '새 사유' });
+    await mock.service.update('7K3FQ9AM', {
+      ...FIELDS,
+      rejectionCategory: 'location',
+      rejectionReason: '새 사유',
+    });
 
     expect(mock.inquiry.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ rejectionReason: '새 사유' }) }),
+      expect.objectContaining({
+        data: expect.objectContaining({
+          rejectionCategory: 'location',
+          rejectionReason: '새 사유',
+        }),
+      }),
     );
+  });
+
+  it('keeps the rejection category and reason when they are not sent', async () => {
+    mock.inquiry.findFirst.mockResolvedValue({
+      ...INQUIRY,
+      rejectionCategory: 'schedule_conflict',
+      rejectionReason: '이전 사유',
+      status: 'rejected',
+    });
+
+    await mock.service.update('7K3FQ9AM', FIELDS);
+
+    const [[args]] = mock.inquiry.updateMany.mock.calls as unknown as [
+      [{ data: Record<string, unknown> }],
+    ];
+    expect(args.data).not.toHaveProperty('rejectionCategory');
+    expect(args.data).not.toHaveProperty('rejectionReason');
   });
 
   it('returns 409 when the status changed while editing', async () => {
@@ -442,6 +505,7 @@ describe('ChoidolsangInquiriesService desired concept', () => {
         content: '문의',
         desiredConceptId: OTHER_CONCEPT_ID,
         inquiredOn: '2026-11-23',
+        kakaoNickname: '하늘맘',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(mock.concept.findFirst).toHaveBeenCalledWith({
@@ -454,7 +518,10 @@ describe('ChoidolsangInquiriesService desired concept', () => {
   it('keeps the current concept on update even if it was deleted since', async () => {
     mock.concept.findFirst.mockResolvedValue(null);
 
-    await mock.service.update('7K3FQ9AM', { desiredConceptId: CONCEPT.id });
+    await mock.service.update('7K3FQ9AM', {
+      desiredConceptId: CONCEPT.id,
+      kakaoNickname: '하늘맘',
+    });
 
     expect(mock.concept.findFirst).not.toHaveBeenCalled();
     expect(mock.inquiry.updateMany).toHaveBeenCalled();
@@ -464,7 +531,10 @@ describe('ChoidolsangInquiriesService desired concept', () => {
     mock.concept.findFirst.mockResolvedValue(null);
 
     await expect(
-      mock.service.update('7K3FQ9AM', { desiredConceptId: OTHER_CONCEPT_ID }),
+      mock.service.update('7K3FQ9AM', {
+        desiredConceptId: OTHER_CONCEPT_ID,
+        kakaoNickname: '하늘맘',
+      }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(mock.inquiry.updateMany).not.toHaveBeenCalled();
   });

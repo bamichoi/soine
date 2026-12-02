@@ -13,7 +13,7 @@ import { ServiceSwitchMenu } from '@/components/service-switch-menu';
 import { ThemeMenu, ThemeSegment } from '@/components/theme-menu';
 import { GUIDE_FIRST_SLUG, guideHref, isGuidePath } from '@/content/guide/registry';
 import { ADMIN_SERVICE_LABELS, type AdminService } from '@/lib/admin-auth-api';
-import type { AdminMenuItem } from '@/lib/admin-menu';
+import { ADMIN_MENU_GROUPS, type AdminMenuGroup, type AdminMenuItem } from '@/lib/admin-menu';
 import { ADMIN_NOTIFICATION_SERVICES } from '@/lib/admin-notifications';
 import { GuideHelpContext, useGuideHelpState } from '@/lib/guide-help-state';
 import { FOCUS_CLASS_NAME, SMALL_BUTTON_CLASS_NAME, TEXT_BUTTON_CLASS_NAME } from '@/lib/ui';
@@ -57,12 +57,120 @@ const ui = {
   // 서랍에서는 48px, 데스크톱에서는 44px.
   menuLink: `group flex h-12 cursor-pointer items-center gap-3 rounded-xl px-3 text-[15px] transition md:h-11 ${FOCUS_CLASS_NAME}`,
   menuLinkActive: 'bg-[var(--surface)] font-bold text-[var(--foreground)] shadow-(--shadow-xs)',
+  // 묶음 안 메뉴는 조금 들여 쓴다.
+  menuLinkNested: 'pl-6',
   menuLinkInactive:
     'font-semibold text-[var(--muted)] hover:bg-[var(--surface)]/60 hover:text-[var(--foreground)] active:bg-[var(--line)]/50',
   menuIconActive: 'size-5 shrink-0 text-[var(--brand)]',
   menuIconInactive:
     'size-5 shrink-0 text-[var(--muted)]/70 transition group-hover:text-[var(--muted)]',
 };
+
+type MenuEntry =
+  | { kind: 'item'; item: AdminMenuItem }
+  | { kind: 'group'; group: AdminMenuGroup; items: AdminMenuItem[] };
+
+/** 같은 묶음(group) 메뉴를 하나로 모은다. 묶음은 첫 메뉴 자리에 놓인다. */
+function groupMenuItems(items: AdminMenuItem[]): MenuEntry[] {
+  const entries: MenuEntry[] = [];
+
+  for (const item of items) {
+    if (!item.group) {
+      entries.push({ item, kind: 'item' });
+      continue;
+    }
+
+    const existing = entries.find(
+      (entry): entry is Extract<MenuEntry, { kind: 'group' }> =>
+        entry.kind === 'group' && entry.group === item.group,
+    );
+
+    if (existing) {
+      existing.items.push(item);
+    } else {
+      entries.push({ group: item.group, items: [item], kind: 'group' });
+    }
+  }
+
+  return entries;
+}
+
+function MenuLink({
+  item,
+  pathname,
+  onNavigate,
+  nested = false,
+}: {
+  item: AdminMenuItem;
+  pathname: string;
+  onNavigate: () => void;
+  nested?: boolean;
+}) {
+  const isActive = isActivePath(pathname, item.href);
+
+  return (
+    <Link
+      aria-current={isActive ? 'page' : undefined}
+      className={`${ui.menuLink} ${nested ? ui.menuLinkNested : ''} ${isActive ? ui.menuLinkActive : ui.menuLinkInactive}`}
+      href={item.href}
+      onClick={onNavigate}
+    >
+      <Icon className={isActive ? ui.menuIconActive : ui.menuIconInactive} name={item.icon} />
+      {item.label}
+    </Link>
+  );
+}
+
+/** 접었다 펴는 메뉴 묶음. 기본은 접힘, 그 안의 화면에 있으면 펼친다. */
+function MenuGroup({
+  group,
+  items,
+  pathname,
+  onNavigate,
+}: {
+  group: AdminMenuGroup;
+  items: AdminMenuItem[];
+  pathname: string;
+  onNavigate: () => void;
+}) {
+  const listId = useId();
+  const hasActive = items.some((item) => isActivePath(pathname, item.href));
+  const [isOpen, setIsOpen] = useState(hasActive);
+  const { icon, label } = ADMIN_MENU_GROUPS[group];
+
+  // 묶음 안 화면으로 옮겨 오면(주소 직접 입력, 다른 링크) 펼친다. 접는 건 사람이 한다.
+  useEffect(() => {
+    if (hasActive) {
+      setIsOpen(true);
+    }
+  }, [hasActive]);
+
+  return (
+    <li>
+      <button
+        aria-controls={listId}
+        aria-expanded={isOpen}
+        className={`${ui.menuLink} w-full ${ui.menuLinkInactive}`}
+        onClick={() => setIsOpen((current) => !current)}
+        type="button"
+      >
+        <Icon className={hasActive ? ui.menuIconActive : ui.menuIconInactive} name={icon} />
+        {label}
+        <Icon
+          className={`ml-auto size-4 shrink-0 text-[var(--muted)]/70 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+          name="chevron-down"
+        />
+      </button>
+      <ul className={`${ui.menuList} mt-0.5`} hidden={!isOpen} id={listId}>
+        {items.map((item) => (
+          <li key={item.href}>
+            <MenuLink item={item} nested onNavigate={onNavigate} pathname={pathname} />
+          </li>
+        ))}
+      </ul>
+    </li>
+  );
+}
 
 // 메뉴 아래 "powered by Dandelion" 표시. 보이는 위치는 className(hidden·md:flex 등)으로 정한다.
 function PoweredBy({ className }: { className: string }) {
@@ -97,6 +205,7 @@ export function AdminShell({
   const openButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const closeMenu = () => setIsMenuOpen(false);
   const [isPasswordOpen, setIsPasswordOpen] = useState(false);
   // 화면 도움말 패널 (docs/design/backoffice-guide.md 3절). 열림 상태는 주소에 남기지 않는다.
   const help = useGuideHelpState(service, pathname);
@@ -215,26 +324,21 @@ export function AdminShell({
 
           <nav aria-label="메인 메뉴" className={ui.nav}>
             <ul className={ui.menuList}>
-              {menuItems.map((item) => {
-                const isActive = isActivePath(pathname, item.href);
-
-                return (
-                  <li key={item.href}>
-                    <Link
-                      aria-current={isActive ? 'page' : undefined}
-                      className={`${ui.menuLink} ${isActive ? ui.menuLinkActive : ui.menuLinkInactive}`}
-                      href={item.href}
-                      onClick={() => setIsMenuOpen(false)}
-                    >
-                      <Icon
-                        className={isActive ? ui.menuIconActive : ui.menuIconInactive}
-                        name={item.icon}
-                      />
-                      {item.label}
-                    </Link>
+              {groupMenuItems(menuItems).map((entry) =>
+                entry.kind === 'item' ? (
+                  <li key={entry.item.href}>
+                    <MenuLink item={entry.item} onNavigate={closeMenu} pathname={pathname} />
                   </li>
-                );
-              })}
+                ) : (
+                  <MenuGroup
+                    group={entry.group}
+                    items={entry.items}
+                    key={entry.group}
+                    onNavigate={closeMenu}
+                    pathname={pathname}
+                  />
+                ),
+              )}
             </ul>
 
             {/* 사용 설명서 입구. 업무 메뉴(ADMIN_MENUS)와 따로 두고, 계정 권한과 상관없이 보인다. */}

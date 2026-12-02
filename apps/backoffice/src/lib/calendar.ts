@@ -82,3 +82,40 @@ export function formatDayHeading(dateKey: string): string {
 
   return `${month}월 ${day}일 (${WEEKDAY_LABELS[weekday]})`;
 }
+
+/**
+ * 주소 값 등에서 받은 YYYY-MM-DD를 검사한다. 형식이 맞고 실제 있는 날짜면 그대로, 아니면 null.
+ * (2026-02-30, 2026-13-01, 2026-1-5 같은 값은 null)
+ */
+export function parseDateKey(value: string | null | undefined): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '');
+
+  if (!match) {
+    return null;
+  }
+
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  return date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+    ? toDateKey(year, month, day)
+    : null;
+}
+
+/** 2026-12-07 → 12월 7일 */
+export function formatMonthDay(dateKey: string): string {
+  const [, month, day] = dateKey.split('-').map(Number);
+
+  return `${month}월 ${day}일`;
+}
+
+/** 기준 날짜와 해가 다르면 앞에 해를 붙인다. 2027-01-03 → 2027년 1월 3일 (일) */
+export function formatDayHeadingFrom(dateKey: string, baseDateKey: string): string {
+  const heading = formatDayHeading(dateKey);
+
+  return dateKey.slice(0, 4) === baseDateKey.slice(0, 4)
+    ? heading
+    : `${dateKey.slice(0, 4)}년 ${heading}`;
+}

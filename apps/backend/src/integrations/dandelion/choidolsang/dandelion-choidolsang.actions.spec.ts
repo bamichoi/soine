@@ -162,10 +162,11 @@ describe('DandelionChoidolsangActions inquiries', () => {
     const result = await actions.createInquiry(txClient, {
       content: '문의',
       inquiredOn: '2026-11-30',
+      kakaoNickname: '하늘맘',
     });
 
     expect(inquiries.create).toHaveBeenCalledWith(
-      expect.objectContaining({ content: '문의', status: 'pending' }),
+      expect.objectContaining({ content: '문의', kakaoNickname: '하늘맘', status: 'pending' }),
       txClient,
     );
     expect(result).toEqual({
@@ -187,6 +188,7 @@ describe('DandelionChoidolsangActions inquiries', () => {
         desiredConceptId: null,
         desiredReservationAt: null,
         expectedUpdatedAt: '2026-11-30T01:02:03.124Z',
+        kakaoNickname: '하늘맘',
         location: null,
       }),
     );
@@ -203,6 +205,7 @@ describe('DandelionChoidolsangActions inquiries', () => {
       desiredConceptId: null,
       desiredReservationAt: null,
       expectedUpdatedAt: '2026-11-30T10:02:03.123+09:00',
+      kakaoNickname: '바다맘',
       location: '부산',
     });
 
@@ -211,7 +214,9 @@ describe('DandelionChoidolsangActions inquiries', () => {
       {
         desiredConceptId: null,
         desiredReservationAt: null,
+        kakaoNickname: '바다맘',
         location: '부산',
+        rejectionCategory: undefined,
         rejectionReason: undefined,
       },
       txClient,
@@ -229,6 +234,7 @@ describe('DandelionChoidolsangActions inquiries', () => {
       actions.changeInquiryStatus(txClient, INQUIRY_ID, {
         expectedStatus: 'pending',
         reason: '사유',
+        rejectionCategory: 'other',
         status: 'rejected',
       }),
     );
@@ -262,15 +268,20 @@ describe('DandelionChoidolsangActions inquiries', () => {
     expect(inquiries.reopen).not.toHaveBeenCalled();
   });
 
-  it('C3 rejects with the reason and reports the reservation id', async () => {
+  it('C3 rejects with the category and the reason and reports the reservation id', async () => {
     const { actions, inquiries, txClient } = setup();
     const result = await actions.changeInquiryStatus(txClient, INQUIRY_ID, {
       expectedStatus: 'pending',
       reason: '일정 불가',
+      rejectionCategory: 'schedule_conflict',
       status: 'rejected',
     });
 
-    expect(inquiries.reject).toHaveBeenCalledWith('7K3FQ9AM', '일정 불가', txClient);
+    expect(inquiries.reject).toHaveBeenCalledWith(
+      '7K3FQ9AM',
+      { category: 'schedule_conflict', reason: '일정 불가' },
+      txClient,
+    );
     expect(result.data).toMatchObject({ reservationId: null, status: 'rejected' });
   });
 

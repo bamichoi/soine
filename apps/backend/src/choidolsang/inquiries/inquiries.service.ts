@@ -11,11 +11,12 @@ import {
   type ChoidolsangInquiry,
   type ChoidolsangInquiryRecord,
   type ChoidolsangInquiryStatus,
+  type ChoidolsangRejectionCategory,
   Prisma,
 } from '../../generated/prisma/client';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { PrismaService } from '../../prisma/prisma.service';
-import type { CreateInquiryDto, InquiryOptionalFieldsDto } from './dto/create-inquiry.dto';
+import type { CreateInquiryDto, InquiryEditableFieldsDto } from './dto/create-inquiry.dto';
 import type { InquiryRecordDto } from './dto/inquiry-record.dto';
 import type {
   InquirySearchField,
@@ -41,6 +42,8 @@ export type InquiryListItem = {
   code: string;
   /** 문의 날짜 (YYYY-MM-DD) */
   inquiredOn: string;
+  /** 고객 카카오톡 닉네임 */
+  kakaoNickname: string;
   /** 첫 문의 내용 (로그 첫 기록) */
   content: string;
   /** 희망 예약 일시 (ISO 8601), 없으면 null */
@@ -49,6 +52,14 @@ export type InquiryListItem = {
   /** 희망 돌상 컨셉. 숨김 삭제된 컨셉이면 isDeleted가 true */
   desiredConcept: InquiryConceptRef | null;
   status: ChoidolsangInquiryStatus;
+  /** 거절 사유 종류. 거절 상태일 때만 값이 있다(ADR-0025). */
+  rejectionCategory: ChoidolsangRejectionCategory | null;
+};
+
+/** 거절할 때 받는 사유: 종류(필수)와 글(필수) */
+export type InquiryRejection = {
+  category: ChoidolsangRejectionCategory;
+  reason: string;
 };
 
 /** 문의 내용 로그의 기록 하나. 첫 기록이 첫 문의다. */
@@ -63,6 +74,8 @@ export type InquiryRecord = {
 export type InquiryDetail = InquiryListItem & {
   /** 문의 내용 로그. 기록 날짜, 등록 순으로 오래된 것부터. */
   records: InquiryRecord[];
+  /** 거절 사유 종류. 거절 상태일 때만 값이 있다(ADR-0025). */
+  rejectionCategory: ChoidolsangRejectionCategory | null;
   /** 거절 사유. 거절 상태일 때만 값이 있다. */
   rejectionReason: string | null;
   /** 이 문의로 만든 예약의 예약 번호. 없으면 null */
@@ -110,7 +123,7 @@ export function buildInquiryWhere(field: InquirySearchField, query: string): Inq
     return buildFieldCondition(field, query) ?? { id: { in: [] } };
   }
 
-  const conditions = (['code', 'content', 'location', 'desiredConcept'] as const)
+  const conditions = (['code', 'kakaoNickname', 'content', 'location', 'desiredConcept'] as const)
     .map((searchField) => buildFieldCondition(searchField, query))
     .filter((condition): condition is NonNullable<typeof condition> => condition !== null);
 
@@ -175,7 +188,9 @@ function toListItem(inquiry: InquiryWithRecords): InquiryListItem {
     desiredReservationAt: inquiry.desiredReservationAt?.toISOString() ?? null,
     id: inquiry.id,
     inquiredOn: toDateString(inquiry.inquiredOn),
+    kakaoNickname: inquiry.kakaoNickname,
     location: inquiry.location,
+    rejectionCategory: inquiry.rejectionCategory,
     status: inquiry.status,
   };
 }
@@ -210,10 +225,11 @@ const INQUIRY_INCLUDE = {
 // 숨김 삭제한 문의는 어디서도 보이지 않는다.
 const NOT_DELETED = { deletedAt: null } satisfies InquiryWhere;
 
-function toOptionalFieldData(input: InquiryOptionalFieldsDto) {
+function toEditableFieldData(input: InquiryEditableFieldsDto) {
   return {
     desiredConceptId: input.desiredConceptId ?? null,
     desiredReservationAt: input.desiredReservationAt ? new Date(input.desiredReservationAt) : null,
+    kakaoNickname: input.kakaoNickname,
     location: input.location ?? null,
   };
 }
@@ -291,11 +307,14 @@ export class ChoidolsangInquiriesService {
     const db = tx ?? this.prisma;
     await this.assertSelectableConcept(input.desiredConceptId, db);
     const inquiredOn = toDateOnly(input.inquiredOn);
+    const rejected = input.status === 'rejected';
     const data = {
-      ...toOptionalFieldData(input),
+      ...toEditableFieldData(input),
       inquiredOn,
       records: { create: [{ content: input.content, recordedOn: inquiredOn }] },
-      rejectionReason: input.status === 'rejected' ? (input.rejectionReason ?? null) : null,
+      // 거절 사유 종류·글은 거절 상태로 추가할 때만 남긴다.
+      rejectionCategory: rejected ? (input.rejectionCategory ?? null) : null,
+      rejectionReason: rejected ? (input.rejectionReason ?? null) : null,
       status: input.status ?? 'pending',
     };
 
@@ -317,8 +336,8 @@ export class ChoidolsangInquiriesService {
   }
 
   /**
-   * 문의의 선택 항목(희망 예약일시·장소·컨셉)을 고친다. 상태와 문의 내용 로그는 바꾸지 않는다.
-   * 거절 사유는 거절된 문의일 때만 고치며, 보내지 않으면 그대로 둔다.
+   * 문의의 카카오톡 닉네임과 선택 항목(희망 예약일시·장소·컨셉)을 고친다. 상태와 문의 내용 로그는 바꾸지 않는다.
+   * 거절 사유 종류·글은 거절된 문의일 때만 고치며, 보내지 않은 것은 그대로 둔다.
    */
   async update(rawCode: string, input: UpdateInquiryDto, tx?: Transaction): Promise<InquiryDetail> {
     const db = tx ?? this.prisma;
@@ -329,11 +348,13 @@ export class ChoidolsangInquiriesService {
       await this.assertSelectableConcept(input.desiredConceptId, db);
     }
 
+    const rejected = inquiry.status === 'rejected';
     const data = {
-      ...toOptionalFieldData(input),
-      ...(inquiry.status === 'rejected' && input.rejectionReason
-        ? { rejectionReason: input.rejectionReason }
+      ...toEditableFieldData(input),
+      ...(rejected && input.rejectionCategory
+        ? { rejectionCategory: input.rejectionCategory }
         : {}),
+      ...(rejected && input.rejectionReason ? { rejectionReason: input.rejectionReason } : {}),
     };
 
     // 읽은 뒤 상태가 바뀌었다면(예: 그사이 거절) 덮어쓰지 않도록 읽은 상태를 조건으로 건다.
@@ -385,22 +406,26 @@ export class ChoidolsangInquiriesService {
     );
   }
 
-  /** 대기 중인 문의를 거절한다. 거절 사유는 필수. */
-  reject(rawCode: string, reason: string, tx?: Transaction): Promise<InquiryDetail> {
+  /** 대기 중인 문의를 거절한다. 거절 사유 종류와 글은 필수. */
+  reject(
+    rawCode: string,
+    { category, reason }: InquiryRejection,
+    tx?: Transaction,
+  ): Promise<InquiryDetail> {
     return this.changeStatus(
       rawCode,
       'pending',
-      { rejectionReason: reason, status: 'rejected' },
+      { rejectionCategory: category, rejectionReason: reason, status: 'rejected' },
       tx ?? this.prisma,
     );
   }
 
-  /** 거절한 문의를 다시 대기로 돌린다. 거절 사유는 지운다. */
+  /** 거절한 문의를 다시 대기로 돌린다. 거절 사유 종류와 글은 지운다. */
   reopen(rawCode: string, tx?: Transaction): Promise<InquiryDetail> {
     return this.changeStatus(
       rawCode,
       'rejected',
-      { rejectionReason: null, status: 'pending' },
+      { rejectionCategory: null, rejectionReason: null, status: 'pending' },
       tx ?? this.prisma,
     );
   }
@@ -409,7 +434,11 @@ export class ChoidolsangInquiriesService {
   private async changeStatus(
     rawCode: string,
     from: ChoidolsangInquiryStatus,
-    data: { status: ChoidolsangInquiryStatus; rejectionReason: string | null },
+    data: {
+      status: ChoidolsangInquiryStatus;
+      rejectionCategory: ChoidolsangRejectionCategory | null;
+      rejectionReason: string | null;
+    },
     db: DbClient,
   ): Promise<InquiryDetail> {
     const code = normalizeInquiryCode(rawCode);
