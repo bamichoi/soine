@@ -1,9 +1,11 @@
 import { type MiddlewareConsumer, Module, type NestModule, RequestMethod } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_PIPE } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
 import session from 'express-session';
 import { AdminAccountsModule } from './admin-accounts/admin-accounts.module';
 import { AdminAuthModule } from './admin-auth/admin-auth.module';
+import { AdminPushModule } from './admin-push/admin-push.module';
 import {
   ADMIN_SESSION_COOKIE_NAME,
   ADMIN_SESSION_MAX_AGE_MS,
@@ -28,6 +30,8 @@ import { PrismaModule } from './prisma/prisma.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    // 예약 작업(웹 푸시 10분 발송, ADR-0027 4절). 백엔드 첫 예약 작업이다.
+    ScheduleModule.forRoot(),
     PrismaModule,
     AdminSessionModule,
     AdminAuthModule,
@@ -43,6 +47,8 @@ import { PrismaModule } from './prisma/prisma.module';
     DandelionModule,
     // 단델리온 에이전트 대화창·후속 평가 /admin/<service>/agent, /admin/<service>/follow-ups (ADR-0021).
     DandelionAgentModule,
+    // 백오피스 웹 푸시: 기기 구독 /admin/push, 10분 예약 발송 (ADR-0027).
+    AdminPushModule,
   ],
   controllers: [HealthController],
   providers: [

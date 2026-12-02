@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <!-- 푸시 배지(안드로이드 상태 표시줄). 투명 바탕 + 흰 단색 '소'. 안드로이드는 모양(알파)만 쓴다. 두 서비스 공용.
+       Pretendard ExtraBold(SIL OFL 1.1) 글자 윤곽을 path로 바꾼 것. 글꼴 없이 어디서나 같게 보인다. 96 PNG로 내보낸다 → public/images/push/badge-96.png. 명세: docs/design/web-push.md 8절 -->
+  <path transform="translate(3.60 87.15) scale(0.05006 -0.05006)" fill="#ffffff" d="M1726 250L1020 250L1020 654L734 654L734 250L48 250L48 20L1726 20ZM1030 1418L1030 1544L722 1544L722 1418C720 1174 526 890 80 824L202 584C530 641 756 809 876 1026C995 808 1223 642 1554 584L1676 824C1224 890 1028 1170 1030 1418Z"/>
+</svg>

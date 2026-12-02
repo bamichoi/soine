@@ -93,10 +93,17 @@ function isSameContent(current: ExistingNotification, draft: NotificationDraft):
 export type NotificationSyncPlan = {
   /** 아직 알림이 없는 원본 */
   create: NotificationDraft[];
-  /** 내용이 바뀌었거나 처리됐다가 다시 열린 알림. 다시 열면 읽지 않음으로 둔다. */
+  /**
+   * 내용이 바뀌었거나 처리됐다가 다시 열린 알림. 다시 열면 읽지 않음으로 두고,
+   * 웹 푸시도 다시 보내도록 pushedAt을 비운다(ADR-0027 2-2). 이름·날짜만 바뀐 알림은 다시 보내지 않는다.
+   */
   update: {
     sourceKey: string;
-    data: Omit<NotificationDraft, 'sourceKey'> & { resolvedAt: null; readAt?: null };
+    data: Omit<NotificationDraft, 'sourceKey'> & {
+      resolvedAt: null;
+      readAt?: null;
+      pushedAt?: null;
+    };
   }[];
 };
 
@@ -122,7 +129,11 @@ export function planNotificationSync(
 
     const { sourceKey, ...content } = draft;
     plan.update.push({
-      data: { ...content, ...(current.resolvedAt ? { readAt: null } : {}), resolvedAt: null },
+      data: {
+        ...content,
+        ...(current.resolvedAt ? { pushedAt: null, readAt: null } : {}),
+        resolvedAt: null,
+      },
       sourceKey,
     });
   }

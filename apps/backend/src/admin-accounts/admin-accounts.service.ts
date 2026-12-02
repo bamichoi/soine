@@ -1,4 +1,9 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { deleteAdminSessions, hashAdminPassword } from '../admin-auth/admin-password';
 import { type AdminService, sortAdminServices } from '../admin-session/admin-service';
 import { DEFAULT_PAGE_SIZE, type Pagination, toPagination } from '../common/page-size';
@@ -23,6 +28,13 @@ export type AdminAccount = {
   /** 로그인 잠금 중인지 (lockedUntil이 지금보다 뒤) */
   locked: boolean;
   createdAt: string;
+  /** 푸시를 받을 서비스(관리자별, ADR-0027 2-1-1). 권한 있는 서비스 중 켠 것, ADMIN_SERVICES 순서 */
+  pushServices: AdminService[];
+  /** 이 관리자가 푸시를 켠 기기 수. 기기 자체(주소 등)는 내보내지 않는다 */
+  pushDeviceCount: number;
+  /** 푸시 받을 서비스를 마지막으로 바꾼 시각과 사람. 바꾼 적이 없으면 null */
+  pushUpdatedAt: string | null;
+  pushUpdatedBy: { id: string; name: string } | null;
 };
 
 export type AdminAccountListResponse = {
@@ -37,7 +49,15 @@ const ACCOUNT_SELECT = {
   id: true,
   lockedUntil: true,
   name: true,
-  services: { select: { service: true } },
+  services: {
+    select: {
+      pushEnabled: true,
+      pushUpdatedAt: true,
+      pushUpdatedBy: { select: { id: true, name: true } },
+      service: true,
+    },
+  },
+  _count: { select: { pushSubscriptions: true } },
 } as const;
 
 type AccountRecord = {
@@ -46,16 +66,43 @@ type AccountRecord = {
   name: string;
   lockedUntil: Date | null;
   createdAt: Date;
-  services: { service: string }[];
+  services: {
+    service: string;
+    pushEnabled: boolean;
+    pushUpdatedAt: Date | null;
+    pushUpdatedBy: { id: string; name: string } | null;
+  }[];
+  _count: { pushSubscriptions: number };
 };
 
+/** 서비스별 푸시 변경 기록 중 가장 최근 것 */
+function pickLatestPushUpdate(services: AccountRecord['services']) {
+  let latest: AccountRecord['services'][number] | null = null;
+
+  for (const row of services) {
+    if (row.pushUpdatedAt && (!latest?.pushUpdatedAt || row.pushUpdatedAt > latest.pushUpdatedAt)) {
+      latest = row;
+    }
+  }
+
+  return latest;
+}
+
 export function toAccount(record: AccountRecord, now = new Date()): AdminAccount {
+  const latestPushUpdate = pickLatestPushUpdate(record.services);
+
   return {
     createdAt: record.createdAt.toISOString(),
     email: record.email,
     id: record.id,
     locked: record.lockedUntil !== null && record.lockedUntil > now,
     name: record.name,
+    pushDeviceCount: record._count.pushSubscriptions,
+    pushServices: sortAdminServices(
+      record.services.filter((row) => row.pushEnabled).map(({ service }) => service),
+    ),
+    pushUpdatedAt: latestPushUpdate?.pushUpdatedAt?.toISOString() ?? null,
+    pushUpdatedBy: latestPushUpdate?.pushUpdatedBy ?? null,
     services: sortAdminServices(record.services.map(({ service }) => service)),
   };
 }
@@ -230,6 +277,33 @@ export class AdminAccountsService {
     ]);
 
     return this.findOne(id);
+  }
+
+  /**
+   * 한 관리자의 서비스 하나 푸시 받기 켜기·끄기 (ADR-0027 2-1-1, 8절 D-6·D-7).
+   * 본인과 다른 관리자 모두 같은 API로 바꾼다(계정 관리와 같은 가드). 바꾼 사람·시각을 남긴다.
+   * 계정이 없으면 404, 그 계정에 그 서비스 권한이 없으면 400(권한 행이 곧 설정 행이다).
+   * 사람이 확정해야 함: 다른 관리자의 푸시를 누구나 끌 수 있는 정책(ADR-0015 누구나 관리를 따름).
+   */
+  async setPushEnabled(
+    id: string,
+    service: AdminService,
+    enabled: boolean,
+    actorId: string,
+    now = new Date(),
+  ): Promise<AdminAccount> {
+    await this.ensureExists(id);
+
+    const { count } = await this.prisma.adminServiceAccess.updateMany({
+      data: { pushEnabled: enabled, pushUpdatedAt: now, pushUpdatedById: actorId },
+      where: { adminId: id, service },
+    });
+
+    if (count === 0) {
+      throw new BadRequestException('This account has no access to the service');
+    }
+
+    return this.findOne(id, now);
   }
 
   /**

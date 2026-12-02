@@ -551,6 +551,134 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/GoodplaceScheduleItem' }
         '400': { description: 기간이 틀림 }
+  # ── 백오피스 웹 푸시 (ADR-0027) ─────────────────────────────────────────────────
+  # 기기 구독(admin/push)은 관리자 세션 + 어느 서비스든 권한(AdminSessionGuard + RequireAnyAdminService).
+  # 모든 동작은 세션 관리자 본인의 구독만 다룬다(다른 관리자 구독은 없는 것처럼 404).
+  # endpoint는 기기를 부르는 열쇠와 같아 주소창에 넣지 않고 늘 본문으로 받는다.
+  # 받을 서비스(관리자별)는 /admin/accounts/{id}/push-settings/{service}로 바꾼다(본인 설정용 경로는 없다).
+  /admin/push/config:
+    get:
+      operationId: getPushConfig
+      summary: VAPID 공개키
+      tags: [push]
+      responses:
+        '200':
+          description: 공개키(base64url)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [publicKey]
+                properties:
+                  publicKey: { type: string }
+        '401': { description: 로그인하지 않음 }
+        '503':
+          description: VAPID 키가 설정되지 않음(push_unavailable). 푸시만 꺼지고 다른 기능은 그대로다
+  /admin/push/subscription:
+    put:
+      operationId: putPushSubscription
+      summary: 이 기기 구독 저장(같은 endpoint가 있으면 고친다)
+      description: |
+        같은 endpoint를 다른 관리자가 갖고 있으면 그 행을 지우고 지금 관리자로 새로 만든다(한 기기는 한 사람만 받는다).
+        endpoint는 https, 기본 포트, 허용 호스트(fcm.googleapis.com, updates.push.services.mozilla.com,
+        web.push.apple.com, *.notify.windows.com)만, 2048자 이하. p256dh는 65바이트(0x04로 시작), auth는 16바이트.
+      tags: [push]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushSubscriptionInput' }
+      responses:
+        '200':
+          description: 이 기기 구독 상태
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushSubscriptionState' }
+        '400': { description: 허용 안 된 endpoint이거나 키 길이가 틀림 }
+        '401': { description: 로그인하지 않음 }
+        '409': { description: 기기는 관리자마다 10대까지 }
+  /admin/push/subscription/status:
+    post:
+      operationId: getPushSubscriptionStatus
+      summary: 이 기기 구독 상태
+      tags: [push]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushEndpointInput' }
+      responses:
+        '200':
+          description: 이 기기 구독 상태
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushSubscriptionState' }
+        '401': { description: 로그인하지 않음 }
+        '404': { description: 내 구독이 아님(없거나 다른 관리자 것) }
+  /admin/push/subscription/remove:
+    post:
+      operationId: removePushSubscription
+      summary: 이 기기에서 끄기(내 구독만 지운다)
+      tags: [push]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushEndpointInput' }
+      responses:
+        '204': { description: 지움(없어도 204) }
+        '401': { description: 로그인하지 않음 }
+  /admin/push/subscription/test:
+    post:
+      operationId: sendPushTest
+      summary: 이 기기에만 시험 알림(받을 서비스 설정과 상관없음)
+      tags: [push]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushEndpointInput' }
+      responses:
+        '202': { description: 보냄(결과는 구독 상태의 마지막 성공·실패 시각에 남는다) }
+        '401': { description: 로그인하지 않음 }
+        '404': { description: 내 구독이 아님 }
+        '429': { description: 10초 안에 다시 누름 }
+        '503': { description: VAPID 키가 설정되지 않음(push_unavailable) }
+  # 관리자별 푸시 받을 서비스 (ADR-0027 2-1-1, 8절 D-6·D-7). 계정 관리 API(ADR-0015)와 같은 가드:
+  # 로그인했고 어느 서비스든 권한이 있는 관리자는 누구나 본인·다른 관리자의 설정을 바꾼다. 바꾼 사람·시각을 남긴다.
+  /admin/accounts/{id}/push-settings/{service}:
+    put:
+      operationId: putAdminAccountPushSetting
+      summary: 관리자 한 명의 서비스 하나 푸시 받기 켜기·끄기
+      tags: [accounts]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: service
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/AdminService' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              additionalProperties: false
+              properties:
+                enabled: { type: boolean }
+      responses:
+        '200':
+          description: 바뀐 계정
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAccount' }
+        '400': { description: 그 계정에 그 서비스 권한이 없거나 본문 형식 오류 }
+        '401': { description: 로그인하지 않음 }
+        '404': { description: 없는 계정이나 모르는 서비스 }
 components:
   parameters:
     GoodplaceMeetingCode:
@@ -619,6 +747,69 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/AgentError' }
   schemas:
+    AdminService:
+      type: string
+      enum: [choidolsang, goodplace]
+    AdminAccount:
+      description: 계정 메뉴 응답(ADR-0015). 비밀번호 해시는 넣지 않는다. 푸시 필드는 ADR-0027.
+      type: object
+      required:
+        [id, email, name, services, locked, createdAt, pushServices, pushDeviceCount, pushUpdatedAt, pushUpdatedBy]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+        services:
+          type: array
+          items: { $ref: '#/components/schemas/AdminService' }
+        locked: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        pushServices:
+          description: 푸시를 받을 서비스(권한 있는 서비스 중 켠 것). 처음엔 권한 있는 서비스 모두
+          type: array
+          items: { $ref: '#/components/schemas/AdminService' }
+        pushDeviceCount:
+          description: 이 관리자가 푸시를 켠 기기 수(기기 자체는 보이지 않는다)
+          type: integer
+          minimum: 0
+        pushUpdatedAt:
+          description: 푸시 받을 서비스를 마지막으로 바꾼 시각
+          type: [string, 'null']
+          format: date-time
+        pushUpdatedBy:
+          description: 마지막으로 바꾼 관리자(지워진 계정이면 null)
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [id, name]
+              properties:
+                id: { type: string, format: uuid }
+                name: { type: string }
+    PushSubscriptionInput:
+      type: object
+      required: [endpoint, keys]
+      additionalProperties: false
+      properties:
+        endpoint: { type: string, maxLength: 2048 }
+        keys:
+          type: object
+          required: [p256dh, auth]
+          additionalProperties: false
+          properties:
+            p256dh: { type: string, maxLength: 100, description: base64url 65바이트 }
+            auth: { type: string, maxLength: 50, description: base64url 16바이트 }
+    PushEndpointInput:
+      type: object
+      required: [endpoint]
+      additionalProperties: false
+      properties:
+        endpoint: { type: string, maxLength: 2048 }
+    PushSubscriptionState:
+      type: object
+      required: [lastSuccessAt, lastFailureAt]
+      properties:
+        lastSuccessAt: { type: [string, 'null'], format: date-time }
+        lastFailureAt: { type: [string, 'null'], format: date-time }
     DashboardMonth:
       type: object
       description: 비율 지표의 한 달. 분모(total)가 0이면 화면은 '-'로 보인다

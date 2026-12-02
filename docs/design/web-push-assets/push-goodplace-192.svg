@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <!-- 굿플레이스 푸시 아이콘 (임시안: 로고 그림이 생기면 바꾼다). 흰 바탕 + 파란 집 선.
+       192 PNG로 내보낸다 → public/images/push/goodplace-192.png. 명세: docs/design/web-push.md 6절 -->
+  <rect width="192" height="192" fill="#ffffff"/>
+  <g fill="none" stroke="#094ea3" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M44 96 96 50l52 46"/>
+    <path d="M62 82v60h68V82"/>
+    <path d="M84 142v-28h24v28"/>
+  </g>
+</svg>

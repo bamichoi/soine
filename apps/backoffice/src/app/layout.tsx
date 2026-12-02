@@ -6,6 +6,8 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'Soine Backoffice',
   description: '초이돌상·굿플레이스 운영 관리 시스템',
+  // 아이폰 홈 화면 앱(웹 푸시는 홈 화면에 추가한 앱에서만 온다, ADR-0027 6-2). 아이콘은 app/apple-icon.png.
+  appleWebApp: { capable: true, title: '소이네' },
 };
 
 // 화면 모드 (docs/design/backoffice-theme.md 2절). 기본 select·날짜 달력·스크롤바가 모드를 따른다.
