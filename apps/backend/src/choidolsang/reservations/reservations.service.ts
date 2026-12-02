@@ -16,9 +16,10 @@ import {
 } from '../../generated/prisma/client';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { PrismaService } from '../../prisma/prisma.service';
-import { normalizeInquiryCode } from '../inquiries/inquiry-code';
+import { generateInquiryCode, normalizeInquiryCode } from '../inquiries/inquiry-code';
 import {
   type CancelReservationDto,
+  type CreateDirectReservationDto,
   type CreateReservationDto,
   DEFAULT_DEPOSIT_AMOUNT,
   type ListReservationsQueryDto,
@@ -35,6 +36,9 @@ import {
 } from './dto/create-reservation.dto';
 import { buildOverdueWhere, isOverdueReservation } from './overdue';
 import { getDefaultRefundAmount, getRefundDeadline } from './refund-policy';
+
+/** 바로 예약에서 문의 번호가 겹칠 때 트랜잭션 전체를 다시 시도하는 횟수 */
+const DIRECT_CODE_ATTEMPTS = 5;
 
 /** 예약을 만들 수 있는 문의 상태. 예약확정·취소된 문의는 이미 예약이 있다. */
 const RESERVABLE_INQUIRY_STATUSES = new Set(['pending', 'rejected']);
@@ -206,6 +210,17 @@ function toReservationData(input: ReservationFieldsDto, depositAmount: number) {
     requests: input.requests ?? null,
     totalAmount: input.totalAmount,
   };
+}
+
+/** 예약금(보내지 않으면 50,000원)이 최종 결제 금액보다 크면 400. 문의에서 예약·바로 예약이 함께 쓴다. */
+function assertDepositWithinTotal(input: ReservationFieldsDto): number {
+  const depositAmount = input.depositAmount ?? DEFAULT_DEPOSIT_AMOUNT;
+
+  if (depositAmount > input.totalAmount) {
+    throw new BadRequestException('depositAmount must not exceed totalAmount');
+  }
+
+  return depositAmount;
 }
 
 function reservationNotFound() {
@@ -431,15 +446,12 @@ export class ChoidolsangReservationsService {
    */
   async create(input: CreateReservationDto, tx?: Transaction): Promise<Reservation> {
     const inquiryCode = normalizeInquiryCode(input.inquiryCode);
-    const depositAmount = input.depositAmount ?? DEFAULT_DEPOSIT_AMOUNT;
 
     if (!inquiryCode) {
       throw new NotFoundException('Inquiry not found');
     }
 
-    if (depositAmount > input.totalAmount) {
-      throw new BadRequestException('depositAmount must not exceed totalAmount');
-    }
+    const depositAmount = assertDepositWithinTotal(input);
 
     const data = toReservationData(input, depositAmount);
 
@@ -456,6 +468,76 @@ export class ChoidolsangReservationsService {
 
       throw error;
     }
+  }
+
+  /**
+   * 일정에서 바로 예약한다(ADR-0028 결정 3). 한 트랜잭션에서 예약확정 문의를 만들고 그 문의로 예약을 만든다.
+   * 문의 날짜 = 예약 확정 날짜, 희망 일시·장소·컨셉 = 예약 값. 문의 내용이 있으면 첫 기록(기록 날짜 = 예약 확정 날짜)으로 남긴다.
+   * 문의 번호가 겹치면(유일 제약) 트랜잭션 전체를 새 번호로 다시 시도한다. 트랜잭션 안에서는 다시 시도하지 않는다
+   * (오류가 난 트랜잭션은 더 쓸 수 없다. ADR-0020 4-4). tx를 넘기면 그 안에서 한 번만 시도한다.
+   * 사람이 확정해야 함: 문의·예약을 함께 만드는 데이터 변경(값 복사 규칙과 재시도).
+   */
+  async createDirect(input: CreateDirectReservationDto, tx?: Transaction): Promise<Reservation> {
+    const depositAmount = assertDepositWithinTotal(input);
+    const data = toReservationData(input, depositAmount);
+
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const code = await runInTransaction(this.prisma, tx, (db) =>
+          this.createInquiryWithReservation(db, input, data),
+        );
+
+        return await this.findByCode(code, tx);
+      } catch (error) {
+        const codeTaken = isUniqueViolation(error, 'code');
+
+        if (codeTaken && !tx && attempt < DIRECT_CODE_ATTEMPTS) {
+          continue;
+        }
+
+        if (codeTaken) {
+          throw new ConflictException('Could not generate a unique reservation code');
+        }
+
+        throw error;
+      }
+    }
+  }
+
+  private async createInquiryWithReservation(
+    tx: Transaction,
+    input: CreateDirectReservationDto,
+    data: ReturnType<typeof toReservationData>,
+  ): Promise<string> {
+    await this.assertSelectableConcept(tx, input.conceptId);
+
+    const inquiry = await tx.choidolsangInquiry.create({
+      data: {
+        code: generateInquiryCode(),
+        desiredConceptId: input.conceptId,
+        desiredReservationAt: data.eventAt,
+        inquiredOn: data.confirmedOn,
+        kakaoNickname: input.kakaoNickname ?? null,
+        location: data.eventLocation,
+        rejectionCategory: null,
+        rejectionReason: null,
+        status: 'confirmed',
+        ...(input.inquiryContent
+          ? {
+              records: {
+                create: [{ content: input.inquiryContent, recordedOn: data.confirmedOn }],
+              },
+            }
+          : {}),
+      },
+      select: { code: true, id: true },
+    });
+    const reservation = await tx.choidolsangReservation.create({
+      // 예약 번호는 문의 번호와 같게 둔다(지금 규칙).
+      data: { ...data, code: inquiry.code, conceptId: input.conceptId, inquiryId: inquiry.id },
+    });
+
+    return reservation.code;
   }
 
   private createFromInquiry(

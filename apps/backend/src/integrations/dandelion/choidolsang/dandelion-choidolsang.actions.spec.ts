@@ -181,6 +181,38 @@ describe('DandelionChoidolsangActions inquiries', () => {
     });
   });
 
+  // ADR-0028: 닉네임·내용 없이 만들면 기록이 없어 recordId가 null이다.
+  it('C1 reports recordId null when the inquiry has no record', async () => {
+    const { actions, inquiries, txClient } = setup();
+    inquiries.create.mockResolvedValueOnce({ ...DETAIL, records: [] });
+    const result = await actions.createInquiry(txClient, { inquiredOn: '2026-11-30' });
+
+    expect(inquiries.create).toHaveBeenCalledWith(
+      expect.objectContaining({ content: undefined, kakaoNickname: undefined }),
+      txClient,
+    );
+    expect(result.data.recordId).toBeNull();
+  });
+
+  it('C2 passes a null nickname and a null rejection reason to clear them', async () => {
+    const { actions, inquiries, txClient } = setup();
+    await actions.updateInquiry(txClient, INQUIRY_ID, {
+      desiredConceptId: null,
+      desiredReservationAt: null,
+      expectedUpdatedAt: UPDATED_AT.toISOString(),
+      kakaoNickname: null,
+      location: null,
+      rejectionCategory: 'price',
+      rejectionReason: null,
+    });
+
+    expect(inquiries.update).toHaveBeenCalledWith(
+      '7K3FQ9AM',
+      expect.objectContaining({ kakaoNickname: null, rejectionReason: null }),
+      txClient,
+    );
+  });
+
   it('C2 locks the inquiry and rejects a stale expectedUpdatedAt with currentUpdatedAt', async () => {
     const { actions, inquiries, tx, txClient } = setup();
     const error = await errorOf(() =>
@@ -283,6 +315,21 @@ describe('DandelionChoidolsangActions inquiries', () => {
       txClient,
     );
     expect(result.data).toMatchObject({ reservationId: null, status: 'rejected' });
+  });
+
+  it('C3 rejects with the category only when no reason is sent', async () => {
+    const { actions, inquiries, txClient } = setup();
+    await actions.changeInquiryStatus(txClient, INQUIRY_ID, {
+      expectedStatus: 'pending',
+      rejectionCategory: 'price',
+      status: 'rejected',
+    });
+
+    expect(inquiries.reject).toHaveBeenCalledWith(
+      '7K3FQ9AM',
+      { category: 'price', reason: null },
+      txClient,
+    );
   });
 
   it('C4 reports the id of the record it added', async () => {

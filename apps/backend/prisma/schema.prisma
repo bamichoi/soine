@@ -136,10 +136,10 @@ model ChoidolsangInquiry {
   id                   String                        @id @default(uuid()) @db.Uuid
   /// 화면·주소에 쓰는 문의 번호. 순서가 드러나지 않는 8자리 무작위 코드 (예: 7K3FQ9AM).
   code                 String                        @unique @db.VarChar(16)
-  /// 문의 날짜. 로그 첫 기록의 날짜와 같게 유지한다(목록 정렬용).
+  /// 문의 날짜. 로그 첫 기록의 날짜와 같게 유지한다(목록 정렬용). 기록이 없으면 등록 때 정한 값(ADR-0028).
   inquiredOn           DateTime                      @db.Date
-  /// 고객 카카오톡 닉네임 (필수, 1~50자). 이 열을 넣기 전 문의는 '미입력'으로 채웠다(ADR-0024).
-  kakaoNickname        String                        @db.VarChar(50)
+  /// 고객 카카오톡 닉네임 (선택, 최대 50자). 없으면 null(ADR-0028). 이 열을 넣기 전 문의는 '미입력'으로 채웠다(ADR-0024).
+  kakaoNickname        String?                       @db.VarChar(50)
   /// 희망 예약 날짜·시간
   desiredReservationAt DateTime?                     @db.Timestamptz(3)
   /// 장소
@@ -167,7 +167,7 @@ model ChoidolsangInquiry {
   @@schema("choidolsang")
 }
 
-/// 문의 내용 로그. 첫 문의와 그 뒤에 이어진 문의를 기록 하나씩 쌓는다. 문의마다 1개 이상.
+/// 문의 내용 로그. 첫 문의와 그 뒤에 이어진 문의를 기록 하나씩 쌓는다. 문의마다 0개 이상(ADR-0028).
 model ChoidolsangInquiryRecord {
   id         String             @id @default(uuid()) @db.Uuid
   inquiryId  String             @db.Uuid

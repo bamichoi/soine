@@ -16,6 +16,8 @@
 ADR-0003·ADR-0014(서비스 분리, 관리자 세션)와 ADR-0017(운영 배포, SSM, Caddy) 위에 얹는다.
 관리자 세션 구조는 바꾸지 않는다.
 
+> 2026-12-02 ADR-0028로 바뀜: C1 kakaoNickname·content 선택(recordId null 가능), C2 kakaoNickname null 허용, C3 reason 선택.
+
 ## 배경 (Context)
 
 ### 단델리온 쪽 요구 (사용자 확정, 그대로 지킨다)

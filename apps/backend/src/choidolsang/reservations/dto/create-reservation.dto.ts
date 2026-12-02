@@ -19,7 +19,11 @@ import {
 } from 'class-validator';
 import { PAGE_SIZES, type PageSize } from '../../../common/page-size';
 import { cleanStringList } from '../../concepts/dto/concept.dto';
-import { DateOnlyField } from '../../inquiries/dto/create-inquiry.dto';
+import {
+  DateOnlyField,
+  KakaoNicknameField,
+  OptionalInquiryContentField,
+} from '../../inquiries/dto/create-inquiry.dto';
 
 export const BABY_GENDERS = ['boy', 'girl'] as const;
 /** 예약 담당자 (고정 목록, ADR-0012). 화면 이름은 프론트 라벨 상수에 둔다. */
@@ -151,6 +155,20 @@ export class CreateReservationDto extends ReservationFieldsDto {
   @IsString()
   @Matches(/^[0-9A-Za-z]{1,16}$/)
   inquiryCode!: string;
+}
+
+/**
+ * 일정에서 바로 예약한다(ADR-0028). 문의는 같은 트랜잭션에서 함께 만든다.
+ * 카카오톡 닉네임·문의 내용은 선택이며, 문의 내용이 있으면 문의의 첫 기록이 된다.
+ */
+export class CreateDirectReservationDto extends ReservationFieldsDto {
+  /** 고객 카카오톡 닉네임 (선택, 최대 50자) */
+  @KakaoNicknameField()
+  kakaoNickname?: string | null;
+
+  /** 처음 연락해 온 내용 (선택, 최대 5000자) */
+  @OptionalInquiryContentField()
+  inquiryContent?: string | null;
 }
 
 /** 예약중인 예약을 고친다. 문의는 바꿀 수 없다. */

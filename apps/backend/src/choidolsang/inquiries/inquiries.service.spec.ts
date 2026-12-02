@@ -230,6 +230,45 @@ describe('ChoidolsangInquiriesService', () => {
     });
   });
 
+  // ADR-0028: 문의 내용이 없으면 기록 없이, 받은 문의 날짜·빈 닉네임 그대로 만든다.
+  it('creates an inquiry without a record or a nickname when they are empty', async () => {
+    mock.inquiry.create.mockResolvedValueOnce({
+      ...INQUIRY,
+      inquiredOn: new Date('2026-11-23T00:00:00.000Z'),
+      kakaoNickname: null,
+      records: [],
+    } as unknown as typeof INQUIRY);
+
+    const detail = await mock.service.create({ content: null, inquiredOn: '2026-11-23' });
+
+    const [{ data }] = mock.inquiry.create.mock.calls[0];
+    expect(data).not.toHaveProperty('records');
+    expect(data).toMatchObject({
+      inquiredOn: new Date('2026-11-23T00:00:00.000Z'),
+      kakaoNickname: null,
+    });
+    expect(detail).toMatchObject({
+      content: '',
+      inquiredOn: '2026-11-23',
+      kakaoNickname: null,
+      records: [],
+    });
+  });
+
+  it('keeps a rejected inquiry with only a category', async () => {
+    await mock.service.create({
+      inquiredOn: '2026-11-23',
+      rejectionCategory: 'schedule_conflict',
+      status: 'rejected',
+    });
+
+    expect(mock.inquiry.create.mock.calls[0][0].data).toMatchObject({
+      rejectionCategory: 'schedule_conflict',
+      rejectionReason: null,
+      status: 'rejected',
+    });
+  });
+
   it('retries with a new code when the code collides', async () => {
     mock.inquiry.create
       .mockRejectedValueOnce(
@@ -318,6 +357,16 @@ describe('ChoidolsangInquiriesService status changes', () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
+  it('rejects with a category only, saving no reason', async () => {
+    await mock.service.reject('7K3FQ9AM', { category: 'price' });
+
+    expect(mock.inquiry.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { rejectionCategory: 'price', rejectionReason: null, status: 'rejected' },
+      }),
+    );
+  });
+
   it('returns 404 when changing an unknown inquiry', async () => {
     mock.inquiry.updateMany.mockResolvedValue({ count: 0 });
     mock.inquiry.findFirst.mockResolvedValue(null);
@@ -402,6 +451,29 @@ describe('ChoidolsangInquiriesService edit and delete', () => {
     expect(args.data).not.toHaveProperty('rejectionReason');
   });
 
+  // ADR-0028 Q-3: 거절 사유 글에 null을 보내면 지운다.
+  it('clears the rejection reason of a rejected inquiry when null is sent', async () => {
+    mock.inquiry.findFirst.mockResolvedValue({
+      ...INQUIRY,
+      rejectionCategory: 'schedule_conflict',
+      rejectionReason: '이전 사유',
+      status: 'rejected',
+    });
+
+    await mock.service.update('7K3FQ9AM', {
+      ...FIELDS,
+      kakaoNickname: null,
+      rejectionCategory: 'schedule_conflict',
+      rejectionReason: null,
+    });
+
+    expect(mock.inquiry.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ kakaoNickname: null, rejectionReason: null }),
+      }),
+    );
+  });
+
   it('returns 409 when the status changed while editing', async () => {
     mock.inquiry.updateMany.mockResolvedValue({ count: 0 });
 
@@ -440,6 +512,21 @@ describe('ChoidolsangInquiriesService records', () => {
     });
     expect(mock.inquiry.update).toHaveBeenCalledWith({
       data: { inquiredOn: earlier.recordedOn },
+      where: { id: 'inquiry-1' },
+    });
+  });
+
+  // ADR-0028: 기록이 없던 문의에 기록을 더하면 문의 날짜가 그 기록 날짜가 된다(지금 규칙 그대로).
+  it('syncs the inquiry date to the only record added to an inquiry without records', async () => {
+    mock.inquiry.findFirst.mockResolvedValue({ ...INQUIRY, records: [] });
+    const added = { ...FIRST_RECORD, recordedOn: new Date('2026-11-25T00:00:00.000Z') };
+    mock.record.findFirst.mockResolvedValue(added);
+
+    await mock.service.addRecord('7K3FQ9AM', RECORD_INPUT);
+
+    expect(mock.record.create).toHaveBeenCalledTimes(1);
+    expect(mock.inquiry.update).toHaveBeenCalledWith({
+      data: { inquiredOn: new Date('2026-11-25T00:00:00.000Z') },
       where: { id: 'inquiry-1' },
     });
   });

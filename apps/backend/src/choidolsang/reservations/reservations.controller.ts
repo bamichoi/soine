@@ -14,6 +14,7 @@ import { AdminSessionGuard, RequireAdminService } from '../../admin-auth/admin-s
 // biome-ignore lint/style/useImportType: ValidationPipe needs the runtime DTO class.
 import {
   CancelReservationDto,
+  CreateDirectReservationDto,
   CreateReservationDto,
   ListReservationsQueryDto,
   ReservationCalendarQueryDto,
@@ -41,6 +42,12 @@ export class ChoidolsangReservationsController {
   @Post()
   create(@Body() body: CreateReservationDto): Promise<Reservation> {
     return this.reservationsService.create(body);
+  }
+
+  /** 일정에서 바로 예약한다. 문의는 백엔드가 함께 만든다(ADR-0028). */
+  @Post('direct')
+  createDirect(@Body() body: CreateDirectReservationDto): Promise<Reservation> {
+    return this.reservationsService.createDirect(body);
   }
 
   // ':code'보다 먼저 두어야 calendar가 예약 번호로 읽히지 않는다.
