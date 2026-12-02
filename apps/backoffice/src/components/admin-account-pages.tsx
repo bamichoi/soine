@@ -6,7 +6,6 @@ import { AdminAccountForm } from '@/components/admin-account-form';
 import { AdminAccountTable } from '@/components/admin-account-table';
 import { BackToListLink } from '@/components/back-to-list-link';
 import { PageHead } from '@/components/page-parts';
-import { PushDeviceCard } from '@/components/push-device-card';
 import { accountsPath, parseAccountId } from '@/lib/admin-accounts-api';
 import type { AdminService } from '@/lib/admin-auth-api';
 
@@ -16,8 +15,6 @@ export function AccountListPage() {
   return (
     <div className="p-4 md:px-8 md:pt-2 md:pb-8">
       <h1 className="sr-only">계정</h1>
-      {/* 웹 푸시 설정은 계정 페이지에 모은다(ADR-0027 6-3): 맨 위 이 기기 카드, 아래 관리자 목록 */}
-      <PushDeviceCard />
       <Suspense>
         <AdminAccountTable />
       </Suspense>

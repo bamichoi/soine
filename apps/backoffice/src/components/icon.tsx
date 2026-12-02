@@ -41,7 +41,6 @@ const ICON_NAMES = [
   'phone',
   'plus',
   'search',
-  'share',
   'sparkles',
   'stop',
   'sun',

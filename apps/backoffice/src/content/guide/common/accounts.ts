@@ -1,6 +1,6 @@
 import type { GuideArticlePart } from '@/content/guide/types';
 
-// 계정과 권한 (두 서비스가 같은 글을 쓴다). 근거: ADR-0014, ADR-0015, ADR-0027(웹 푸시), admin-account-*.tsx, push-device-card.tsx.
+// 계정과 권한 (두 서비스가 같은 글을 쓴다). 근거: ADR-0014, ADR-0015, ADR-0027(웹 푸시), admin-account-*.tsx, push-device-toggle.tsx.
 // 사람이 확정해야 함: 이 글의 계정 관리 문장(비밀번호 재설정, 잠금 풀기, 계정 삭제, 서비스 권한)은
 // ADR-0015 2절 '관리 권한' 정책이 바뀌면 함께 바꾸고, 바뀔 때마다 사람이 확정한다.
 export const commonAccountsGuide: GuideArticlePart = {
@@ -20,7 +20,7 @@ export const commonAccountsGuide: GuideArticlePart = {
       does: [
         '모든 관리자 계정을 보여 줘요. 내 계정에는 `나` 표시가 붙어요.',
         '이름이나 이메일로 찾을 수 있어요.',
-        '맨 위 `이 기기 푸시 알림` 카드에서 지금 보고 있는 기기로 푸시를 받을지 켜고 꺼요. 자세한 것은 알림 글의 푸시 알림 절을 보세요.',
+        '지금 보고 있는 기기로 푸시를 받을지는 오른쪽 위 내 이름 메뉴(좁은 화면은 메뉴 맨 아래 내 이름 칸)의 `이 기기 푸시 알림` 스위치로 켜고 꺼요. 자세한 것은 알림 글의 푸시 알림 절을 보세요.',
         '목록의 `서비스 권한 · 푸시` 칸에서 서비스 이름 옆 종 모양으로 그 사람이 푸시를 받는지 봐요. 줄 그은 종은 안 받는다는 뜻이에요. 바꾸기는 계정 상세에서 해요.',
       ],
       related: ['notifications'],
@@ -40,7 +40,8 @@ export const commonAccountsGuide: GuideArticlePart = {
         },
         {
           steps: [
-            '맨 위 `이 기기 푸시 알림`에서 `이 기기에서 푸시 받기`를 눌러요.',
+            '오른쪽 위 내 이름을 눌러요. 좁은 화면은 메뉴를 열고 맨 아래 내 이름 칸을 봐요.',
+            '`이 기기 푸시 알림` 스위치를 켜요.',
             '브라우저가 알림을 허용할지 물으면 `허용`을 눌러요.',
           ],
           title: '이 기기에서 푸시 받기',

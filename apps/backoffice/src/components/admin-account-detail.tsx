@@ -389,7 +389,7 @@ function PushServicesCard({
   const descriptionId = useId();
   const anchorRef = useRef<HTMLDivElement>(null);
 
-  // 맨 위 카드의 '내 계정에서 켜기'(#push)로 오면, 계정을 불러온 뒤 이 카드로 내려간다.
+  // 알림 창의 '내 푸시 알림 설정'(#push)으로 오면, 계정을 불러온 뒤 이 카드로 내려간다.
   useEffect(() => {
     if (window.location.hash === '#push') {
       anchorRef.current?.scrollIntoView({ block: 'start' });
@@ -398,7 +398,7 @@ function PushServicesCard({
 
   return (
     <>
-      {/* 맨 위 카드의 '내 계정에서 켜기' 링크(…/accounts/{id}#push)가 가리키는 고정 이름이다. 한 화면에 하나만 그린다. */}
+      {/* 알림 창의 '내 푸시 알림 설정' 링크(…/accounts/{id}#push)가 가리키는 고정 이름이다. 한 화면에 하나만 그린다. */}
       {/* biome-ignore lint/correctness/useUniqueElementIds: URL 조각(#push)으로 가리키는 고정 id */}
       <div className="scroll-mt-20" id="push" ref={anchorRef} />
       <GroupHead title="푸시 알림" />
