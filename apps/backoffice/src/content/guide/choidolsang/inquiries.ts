@@ -1,7 +1,7 @@
 import type { GuideArticlePart } from '@/content/guide/types';
 
 // 화면 코드(choidolsang-inquiry-table.tsx, -detail.tsx, -form.tsx, inquiry-reject-dialog.tsx)를 읽고 쓴 글.
-// 근거: ADR-0004, ADR-0006. 기획담당 검토 전.
+// 근거: ADR-0004, ADR-0006, ADR-0024(카카오톡 닉네임), ADR-0025(거절 사유 종류).
 export const choidolsangInquiriesGuide: GuideArticlePart = {
   checkedOn: '2026-12-02',
   intro: '고객이 남긴 돌상 문의를 기록으로 쌓고, 거절하거나 예약으로 넘겨요.',
@@ -14,7 +14,8 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
       ],
       does: [
         '모든 문의를 문의 날짜가 최근인 것부터 보여 줘요.',
-        '문의 번호, 문의 내용, 장소, 희망 돌상 컨셉으로 찾고, 상태로 걸러 볼 수 있어요.',
+        '문의 번호, 카카오톡 닉네임, 문의 내용, 장소, 희망 돌상 컨셉으로 찾고, 상태로 걸러 볼 수 있어요.',
+        '모바일에서는 문의마다 카드로 보여요. 카드를 누르면 문의 상세로 가요.',
       ],
       related: ['reservations'],
       screen: 'list',
@@ -40,6 +41,7 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
           steps: [
             '오른쪽 위 `문의 추가`를 눌러요.',
             '내용을 채우고 `저장`을 눌러요. 아래 문의 추가 · 문의 수정 절을 보세요.',
+            '일정 화면의 `문의 추가`로도 남길 수 있어요.',
           ],
           title: '새 문의 남기기',
         },
@@ -48,6 +50,11 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
         {
           meaning: '문의마다 붙는 번호예요. 이 문의로 만든 예약도 같은 번호를 써요.',
           term: '문의 번호',
+        },
+        {
+          meaning:
+            '고객의 카카오톡 닉네임이에요. 닉네임 칸이 생기기 전에 남긴 문의는 "미입력"으로 보여요.',
+          term: '카카오톡 닉네임',
         },
         { meaning: '목록에는 문의 내용의 첫 줄이 보여요.', term: '문의 내용' },
         {
@@ -63,6 +70,7 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
         '`거절`은 대기인 문의에만, `대기`는 거절인 문의에만 보여요.',
         '예약확정이나 취소인 문의에는 `예약 진행` 대신 `예약 정보`가 보여요. 누르면 이어진 예약으로 가요.',
         '취소인 문의로는 다시 예약할 수 없어요. 고객이 다시 예약하려면 새 문의를 남겨요.',
+        '일정 화면의 `문의 추가`로 만든 문의는 위쪽에 `목록으로` 대신 `일정으로`가 보여요. 누르면 일정으로 돌아가요.',
       ],
       does: [
         '문의 하나의 희망 예약 정보와 문의 내용 기록을 한곳에서 봐요. 제목은 문의 내용의 첫 줄이에요.',
@@ -103,7 +111,7 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
       terms: [
         {
           meaning:
-            '문의 날짜, 희망 예약일시, 장소, 희망 돌상 컨셉이에요. 컨셉 이름을 누르면 그 돌상 컨셉으로 가요.',
+            '문의 날짜, 카카오톡 닉네임, 희망 예약일시, 장소, 희망 돌상 컨셉이에요. 컨셉 이름을 누르면 그 돌상 컨셉으로 가요.',
           term: '희망 예약',
         },
         {
@@ -123,13 +131,17 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
         '문의 수정에서는 문의 날짜, 문의 내용, 상태를 고치지 않아요. 문의 내용은 문의 상세의 기록에서 고쳐요.',
         '거절한 문의를 수정할 때는 거절 사유 종류와 거절 사유도 고칠 수 있어요.',
         '지운 돌상 컨셉은 새로 고를 수 없어요.',
+        '일정 화면의 `문의 추가`로 들어왔으면 `취소`를 눌렀을 때 일정으로 돌아가요.',
       ],
-      does: ['새 문의를 남기거나, 문의의 희망 예약일시·장소·희망 돌상 컨셉을 고쳐요.'],
+      does: [
+        '새 문의를 남기거나, 문의의 카카오톡 닉네임·희망 예약일시·장소·희망 돌상 컨셉을 고쳐요.',
+      ],
       screen: 'form',
       tasks: [
         {
           steps: [
             '문의 날짜를 확인해요. 오늘 날짜가 미리 들어가 있어요.',
+            '고객의 카카오톡 닉네임을 넣어요. 꼭 넣어야 해요.',
             '고객이 남긴 문의 내용을 적어요.',
             '알면 희망 예약일시, 장소, 희망 돌상 컨셉을 넣어요.',
             '상태에서 `대기`나 `거절`을 골라요. `거절`을 고르면 거절 사유 종류를 고르고 거절 사유도 적어요.',
@@ -140,12 +152,17 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
         {
           steps: [
             '문의 상세 제목 줄의 `수정`을 눌러요.',
-            '희망 예약일시, 장소, 희망 돌상 컨셉을 고치고 `저장`을 눌러요.',
+            '카카오톡 닉네임, 희망 예약일시, 장소, 희망 돌상 컨셉을 고치고 `저장`을 눌러요.',
           ],
           title: '문의 고치기',
         },
       ],
       terms: [
+        {
+          meaning:
+            '꼭 넣어요. 50자까지 적을 수 있어요. 일정에서 예약 일정을 추가할 때 이 닉네임으로 문의를 찾아요.',
+          term: '카카오톡 닉네임',
+        },
         {
           meaning: '돌상 컨셉 메뉴에 등록한 컨셉 중에서 골라요. 고르지 않아도 돼요.',
           term: '희망 돌상 컨셉',

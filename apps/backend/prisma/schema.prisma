@@ -383,40 +383,42 @@ enum GoodplaceInflowSource {
 
 /// 굿플레이스 미팅. 고객 한 명과 여러 매물을 두고 진행한다. 케이스 번호는 이 미팅의 계약이 함께 쓴다.
 model GoodplaceMeeting {
-  id                 String                    @id @default(uuid()) @db.Uuid
+  id                 String                     @id @default(uuid()) @db.Uuid
   /// 케이스 번호. 8자리 무작위 코드
-  code               String                    @unique @db.VarChar(16)
-  customerId         String                    @db.Uuid
-  customer           GoodplaceCustomer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  code               String                     @unique @db.VarChar(16)
+  customerId         String                     @db.Uuid
+  customer           GoodplaceCustomer          @relation(fields: [customerId], references: [id], onDelete: Restrict)
   /// 고객 화면의 미팅 목록에 보일 이름
-  title              String                    @db.VarChar(100)
+  title              String                     @db.VarChar(100)
+  // 고객·미팅 이름·첫 미팅 일시만 필수다. 나머지 자세한 항목은 나중에 채울 수 있다 (ADR-0026 9절).
   /// 관심 상권
-  interestArea       String                    @db.VarChar(200)
+  interestArea       String?                    @db.VarChar(200)
   /// 희망 업종
-  desiredBusiness    String                    @db.VarChar(200)
-  /// 희망 평수 범위(평)
-  desiredPyeongMin   Decimal                   @db.Decimal(8, 2)
-  desiredPyeongMax   Decimal                   @db.Decimal(8, 2)
+  desiredBusiness    String?                    @db.VarChar(200)
+  /// 희망 평수 범위(평). 하나만 있을 수 있다
+  desiredPyeongMin   Decimal?                   @db.Decimal(8, 2)
+  desiredPyeongMax   Decimal?                   @db.Decimal(8, 2)
   /// 희망 층수 (예: 1층, 1~2층)
-  desiredFloor       String                    @db.VarChar(50)
+  desiredFloor       String?                    @db.VarChar(50)
   /// 희망 임대료(만원)
-  desiredRent        Int
+  desiredRent        Int?
   /// 최대 가용 보증금(만원)
-  maxDeposit         Int
-  /// 최대 가용 권리금(만원). 예산 = 보증금 + 권리금 (저장하지 않고 계산)
-  maxPremium         Int
-  inflowSource       GoodplaceInflowSource
+  maxDeposit         Int?
+  /// 최대 가용 권리금(만원). 예산 = 보증금 + 권리금 (저장하지 않고, 둘 다 있을 때만 계산)
+  maxPremium         Int?
+  inflowSource       GoodplaceInflowSource?
   /// 유입 경로가 기타일 때 직접 입력한 내용
-  inflowSourceDetail String?                   @db.VarChar(100)
-  /// 미팅 일시
-  meetAt             DateTime                  @db.Timestamptz(3)
+  inflowSourceDetail String?                    @db.VarChar(100)
+  /// 첫 미팅 일시 = 미팅 일정(meeting_schedules) 중 가장 이른 시각. 서비스가 맞춘다 (ADR-0026 결정 3)
+  meetAt             DateTime                   @db.Timestamptz(3)
   /// 미팅 중단 시각. 값이 있으면 진행중단이다(계약이 진행 중이면 계약 상태가 앞선다).
-  stoppedAt          DateTime?                 @db.Timestamptz(3)
+  stoppedAt          DateTime?                  @db.Timestamptz(3)
   /// 계약과 중단 여부로 자동으로 정한다 (common/status-sync.ts)
-  status             GoodplaceMeetingStatus    @default(meeting)
-  createdAt          DateTime                  @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime                  @updatedAt @db.Timestamptz(3)
+  status             GoodplaceMeetingStatus     @default(meeting)
+  createdAt          DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                   @updatedAt @db.Timestamptz(3)
   records            GoodplaceMeetingRecord[]
+  schedules          GoodplaceMeetingSchedule[]
   listings           GoodplaceMeetingListing[]
   contracts          GoodplaceContract[]
 
@@ -437,6 +439,25 @@ enum GoodplaceMeetingRecordKind {
 }
 
 /// 미팅 내용 로그. 첫 기록이 첫 미팅이다. 중단·재개·계약취소 사유도 여기에 남는다. 지우지 않는다.
+/// 미팅 일정. 같은 고객을 만날 때마다 한 줄이다. 한 미팅에 1개 이상 있다 (ADR-0026).
+/// 첫·다음·최근 미팅 일시는 이 표에서 계산하고, 가장 이른 시각은 meetings.meetAt에 맞춰 둔다.
+model GoodplaceMeetingSchedule {
+  id        String           @id @default(uuid()) @db.Uuid
+  meetingId String           @db.Uuid
+  meeting   GoodplaceMeeting @relation(fields: [meetingId], references: [id], onDelete: Restrict)
+  /// 미팅 일시
+  meetAt    DateTime         @db.Timestamptz(3)
+  /// 메모 (선택, 1000자까지. 예: 장소, 같이 볼 매물)
+  memo      String?          @db.Text
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@unique([meetingId, meetAt], map: "meeting_schedules_meeting_id_meet_at_key")
+  @@index([meetAt], map: "meeting_schedules_meet_at_idx")
+  @@map("meeting_schedules")
+  @@schema("goodplace")
+}
+
 model GoodplaceMeetingRecord {
   id         String                     @id @default(uuid()) @db.Uuid
   meetingId  String                     @db.Uuid

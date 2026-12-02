@@ -130,7 +130,7 @@ describe('dandelion controller guards', () => {
     });
   });
 
-  it('gives the goodplace G1~G16 handlers the audit action names of ADR-0022', () => {
+  it('gives the goodplace G1~G18 handlers the audit action names of ADR-0022 and ADR-0026', () => {
     const actions = dandelionControllers
       .filter((controller) =>
         pathOf(controller).startsWith(`${DANDELION_SERVICE_ROUTES.goodplace}/`),
@@ -158,6 +158,8 @@ describe('dandelion controller guards', () => {
         'meeting.record.add meeting',
         'meeting.record.update meeting',
         'meeting.resume meeting',
+        'meeting.schedule.add meeting',
+        'meeting.schedule.update meeting',
         'meeting.stop meeting',
         'meeting.update meeting',
       ].sort(),

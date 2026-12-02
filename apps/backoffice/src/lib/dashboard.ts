@@ -30,7 +30,13 @@ export type GoodplaceDashboard = {
   inflow: InflowCounts;
 };
 
-export type InflowCounts = { naverLand: number; instagram: number; other: number };
+/** 유입 경로별 미팅 수. unknown은 유입 경로를 아직 넣지 않은 미팅 수(ADR-0026 D-6) */
+export type InflowCounts = {
+  naverLand: number;
+  instagram: number;
+  other: number;
+  unknown: number;
+};
 
 /** 반올림한 정수 %. 분모가 0이면 null('-') */
 export function toRate(converted: number, total: number): number | null {
@@ -120,7 +126,8 @@ export function currentMonthOf(months: DashboardMonth[], currentMonth: number): 
   );
 }
 
-export type InflowKey = keyof InflowCounts;
+/** 비율을 내는 세 경로 (미입력은 비율에서 뺀다) */
+export type InflowKey = Exclude<keyof InflowCounts, 'unknown'>;
 
 /** 유입 경로 순서와 이름 (순서 고정: 네이버부동산 → 인스타그램 → 기타) */
 export const INFLOW_SOURCES: { key: InflowKey; label: string }[] = [
@@ -139,10 +146,19 @@ export type InflowShare = {
   width: number;
 };
 
-export function buildInflowShares(inflow: InflowCounts): { total: number; items: InflowShare[] } {
+/**
+ * 세 경로의 비율. total은 유입 경로를 넣은 미팅(세 경로 합)이고, 미입력(unknown)은 비율에서 빼고
+ * unknown으로 따로 돌려준다. 전체 미팅 수 = total + unknown.
+ */
+export function buildInflowShares(inflow: InflowCounts): {
+  total: number;
+  unknown: number;
+  items: InflowShare[];
+} {
   const total = INFLOW_SOURCES.reduce((sum, { key }) => sum + inflow[key], 0);
 
   return {
+    unknown: inflow.unknown,
     items: INFLOW_SOURCES.map(({ key, label }) => {
       const count = inflow[key];
       return {

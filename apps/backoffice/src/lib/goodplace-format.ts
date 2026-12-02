@@ -59,3 +59,8 @@ export function parseDecimalText(text: string): number | null {
 export function formatCount(count: number): string {
   return count.toLocaleString('ko-KR');
 }
+
+/** N번째 미팅 문구: 1 → 첫 미팅, 2 → 2번째 미팅 */
+export function formatMeetingSequence(sequence: number): string {
+  return sequence === 1 ? '첫 미팅' : `${sequence}번째 미팅`;
+}

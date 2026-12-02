@@ -2,7 +2,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 
 // 화면 코드(choidolsang-concept-table.tsx, -detail.tsx, -form.tsx)를 읽고 쓴 글. 근거: ADR-0005. 기획담당 검토 전.
 export const choidolsangConceptsGuide: GuideArticlePart = {
-  checkedOn: '2026-11-30',
+  checkedOn: '2026-12-02',
   intro: '판매하는 돌상 상품을 구성품, 가격과 함께 등록해요. 문의와 예약에서 이 목록을 골라 써요.',
   scope: 'choidolsang',
   sections: [
@@ -10,6 +10,7 @@ export const choidolsangConceptsGuide: GuideArticlePart = {
       does: [
         '등록한 돌상 컨셉을 최근에 등록한 것부터 보여 줘요. 이름, 구성품, 가격이 보여요.',
         '컨셉 이름이나 구성품으로 찾을 수 있어요.',
+        '모바일에서는 컨셉마다 카드로 보여요. 카드를 누르면 컨셉 상세로 가요.',
       ],
       related: ['inquiries', 'reservations'],
       screen: 'list',

@@ -24,7 +24,7 @@ import { formatCount } from '@/lib/goodplace-format';
 import { MEETING_STATUS_LABELS } from '@/lib/goodplace-status';
 import { SECONDARY_BUTTON_CLASS_NAME, SMALL_BUTTON_CLASS_NAME } from '@/lib/ui';
 
-/** 고객의 미팅 열 = 미팅 | 미팅 일시 | 상태 | > */
+/** 고객의 미팅 열 = 미팅 | 첫 미팅 일시 | 상태 | > */
 const MEETING_GRID_CLASS_NAME = 'md:grid-cols-[minmax(0,1fr)_140px_104px_24px]';
 
 function CustomerMeetings({ customer }: { customer: GoodplaceCustomerDetail }) {
@@ -39,7 +39,7 @@ function CustomerMeetings({ customer }: { customer: GoodplaceCustomerDetail }) {
         </Link>
       </GroupHead>
       <DetailList
-        columns={['미팅', '미팅 일시', '상태', '']}
+        columns={['미팅', '첫 미팅 일시', '상태', '']}
         gridClassName={MEETING_GRID_CLASS_NAME}
         label="미팅"
       >

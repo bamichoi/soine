@@ -466,8 +466,105 @@ paths:
               schema: { $ref: '#/components/schemas/GoodplaceDashboard' }
         '401': { description: 로그인하지 않음 }
         '403': { description: 굿플레이스 권한 없음 }
+  # ── 굿플레이스 미팅 일정 (ADR-0026) ─────────────────────────────────────────────
+  # 관리자 세션 + 굿플레이스 권한(AdminSessionGuard + RequireAdminService('goodplace')).
+  # 한 미팅에 일정은 1개 이상이고, 가장 이른 일정 시각이 첫 미팅 일시(meetAt)다. 세 동작 모두 미팅 상세를 돌려준다.
+  # 409 본문 message로 이유를 나눈다: 'Meeting is stopped'(진행중단), 'Meeting already has a schedule at this time'(같은 시각),
+  # 'Cannot remove the only schedule'(하나 남은 일정 지우기).
+  /admin/goodplace/meetings/{code}/schedules:
+    post:
+      operationId: addGoodplaceMeetingSchedule
+      summary: 굿플레이스 미팅 일정 추가(지난 시각도 된다)
+      tags: [goodplace]
+      parameters:
+        - $ref: '#/components/parameters/GoodplaceMeetingCode'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoodplaceMeetingScheduleInput' }
+      responses:
+        '201':
+          description: 미팅 상세(일정 포함)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GoodplaceMeetingScheduleDetail' }
+        '400': { description: 입력 형식 오류 }
+        '404': { description: 없는 미팅 }
+        '409': { description: 진행중단 미팅이거나 같은 시각 일정이 있음 }
+  /admin/goodplace/meetings/{code}/schedules/{scheduleId}:
+    patch:
+      operationId: updateGoodplaceMeetingSchedule
+      summary: 굿플레이스 미팅 일정 수정(일시·메모, 지난 일정도 된다)
+      tags: [goodplace]
+      parameters:
+        - $ref: '#/components/parameters/GoodplaceMeetingCode'
+        - $ref: '#/components/parameters/GoodplaceMeetingScheduleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoodplaceMeetingScheduleInput' }
+      responses:
+        '200':
+          description: 미팅 상세(일정 포함)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GoodplaceMeetingScheduleDetail' }
+        '404': { description: 없는 미팅이나 그 미팅의 일정이 아님 }
+        '409': { description: 진행중단 미팅이거나 같은 시각의 다른 일정이 있음 }
+    delete:
+      operationId: removeGoodplaceMeetingSchedule
+      summary: 굿플레이스 미팅 일정 삭제(물리 삭제, 되돌릴 수 없음)
+      description: |
+        어느 일정이든 지울 수 있고 하나 남은 일정은 지울 수 없다(409). 첫 일정을 지우면 남은 일정 중 가장 이른 시각이
+        첫 미팅 일시가 된다(계약 성사률의 달이 바뀔 수 있다). 진행중단 미팅은 409.
+      tags: [goodplace]
+      parameters:
+        - $ref: '#/components/parameters/GoodplaceMeetingCode'
+        - $ref: '#/components/parameters/GoodplaceMeetingScheduleId'
+      responses:
+        '200':
+          description: 미팅 상세(일정 포함)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GoodplaceMeetingScheduleDetail' }
+        '404': { description: 없는 미팅이나 그 미팅의 일정이 아님 }
+        '409': { description: 하나 남은 일정이거나 진행중단 미팅 }
+  /admin/goodplace/schedule:
+    get:
+      operationId: listGoodplaceSchedule
+      summary: 굿플레이스 일정 달력(미팅 일정·계약일·잔금일)
+      description: |
+        기간(from 이상 to 미만, 한국 날짜, 최대 62일) 안의 미팅 일정(일정 행마다 한 번), 계약(계약일), 잔금(잔금일).
+        진행중단 미팅의 일정과 취소된 계약은 빠진다.
+      tags: [goodplace]
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: 일정 항목
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/GoodplaceScheduleItem' }
+        '400': { description: 기간이 틀림 }
 components:
   parameters:
+    GoodplaceMeetingCode:
+      name: code
+      in: path
+      required: true
+      description: 굿플레이스 케이스(미팅) 번호
+      schema: { type: string }
+    GoodplaceMeetingScheduleId:
+      name: scheduleId
+      in: path
+      required: true
+      description: 미팅 일정 id
+      schema: { type: string, format: uuid }
     AgentService:
       name: service
       in: path
@@ -562,6 +659,70 @@ components:
               type: array
               description: 1월부터 이번 달까지 순서대로. 이번 달 뒤의 달은 없다
               items: { $ref: '#/components/schemas/ChoidolsangDashboardMonth' }
+    GoodplaceMeetingScheduleInput:
+      type: object
+      required: [meetAt]
+      properties:
+        meetAt: { type: string, format: date-time, description: 미팅 일시(시간대 포함) }
+        memo:
+          type: [string, 'null']
+          maxLength: 1000
+          description: 메모(선택). 빈 글·null이면 비운다
+    GoodplaceMeetingSchedule:
+      type: object
+      required: [id, meetAt, memo, sequence, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        meetAt: { type: string, format: date-time }
+        memo: { type: [string, 'null'] }
+        sequence: { type: integer, minimum: 1, description: N번째 미팅(시각순 순번) }
+        updatedAt: { type: string, format: date-time }
+    GoodplaceMeetingScheduleDetail:
+      type: object
+      description: |
+        미팅 상세(GET /admin/goodplace/meetings/{code})와 같은 응답. 여기에는 ADR-0026에서 바뀐 항목만 적는다.
+        관심 상권·희망 업종·희망 평수·희망 층수·희망 임대료·최대 보증금·최대 권리금·유입 경로는 비어 있을 수 있다(null).
+      required: [code, meetAt, nextMeetAt, lastMeetAt, budget, schedules]
+      properties:
+        code: { type: string, description: 케이스 번호 }
+        meetAt: { type: string, format: date-time, description: 첫 미팅 일시(일정 중 가장 이른 시각) }
+        nextMeetAt:
+          type: [string, 'null']
+          format: date-time
+          description: 다음 미팅 일시(지금과 같거나 뒤인 일정 중 가장 이른 것)
+        lastMeetAt:
+          type: [string, 'null']
+          format: date-time
+          description: 최근 미팅 일시(지금보다 앞인 일정 중 가장 늦은 것)
+        budget:
+          type: [integer, 'null']
+          description: 예산(만원) = 최대 보증금 + 최대 권리금. 둘 중 하나라도 없으면 null
+        schedules:
+          type: array
+          minItems: 1
+          description: 미팅 일정(시각순)
+          items: { $ref: '#/components/schemas/GoodplaceMeetingSchedule' }
+      additionalProperties: true
+    GoodplaceScheduleItem:
+      type: object
+      description: |
+        kind = meeting: id는 미팅 일정 id, meetingId·meetAt(그 일정 시각)·sequence(N번째 미팅)·memo·title이 있다.
+        kind = contract: id는 계약 id, date는 계약일. kind = balance: id는 계약 id, date는 잔금일, balance(만원).
+      required: [kind, id, date, status, caseCode, customerName]
+      properties:
+        kind: { type: string, enum: [meeting, contract, balance] }
+        id: { type: string, format: uuid }
+        date: { type: string, format: date, description: 한국 날짜 }
+        status: { type: string, description: 미팅 상태(meeting) 또는 계약 상태(contract·balance) }
+        caseCode: { type: string }
+        customerName: { type: string }
+        meetingId: { type: string, format: uuid }
+        meetAt: { type: string, format: date-time }
+        sequence: { type: integer, minimum: 1 }
+        memo: { type: [string, 'null'] }
+        title: { type: string }
+        listingName: { type: string }
+        balance: { type: integer }
     GoodplaceDashboard:
       type: object
       required: [year, month, closing, inflow]
@@ -571,7 +732,7 @@ components:
         closing:
           type: object
           description: |
-            미팅 대비 계약 성사. 달 기준은 미팅 일시(meetAt)의 한국 시각 달.
+            미팅 대비 계약 성사. 달 기준은 첫 미팅 일시(meetAt, 미팅 일정 중 가장 이른 시각)의 한국 시각 달(ADR-0026).
             계약완료(completed) 계약이 있는 미팅을 성사로 센다(계약중·계약취소는 성사가 아니다).
           required: [months]
           properties:
@@ -581,12 +742,15 @@ components:
               items: { $ref: '#/components/schemas/DashboardMonth' }
         inflow:
           type: object
-          description: 유입 경로별 전체 미팅 수(기간 제한 없음, 미팅 상태와 상관없음)
-          required: [naverLand, instagram, other]
+          description: |
+            유입 경로별 전체 미팅 수(기간 제한 없음, 미팅 상태와 상관없음). unknown은 유입 경로를 아직 넣지 않은 미팅 수이고,
+            네 값의 합이 전체 미팅 수다. 화면은 비율을 세 경로끼리만 내고 unknown은 따로 보인다(ADR-0026 D-6).
+          required: [naverLand, instagram, other, unknown]
           properties:
             naverLand: { type: integer, minimum: 0 }
             instagram: { type: integer, minimum: 0 }
             other: { type: integer, minimum: 0 }
+            unknown: { type: integer, minimum: 0, description: 유입 경로 미입력 }
     AgentError:
       type: object
       required: [error]

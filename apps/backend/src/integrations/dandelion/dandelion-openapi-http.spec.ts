@@ -148,7 +148,7 @@ describe('GET /integrations/dandelion/v1/<service>/openapi.json', () => {
     });
   });
 
-  it('returns G1~G16 and ping for a goodplace key on the goodplace path', async () => {
+  it('returns G1~G18 and ping for a goodplace key on the goodplace path', async () => {
     const response = await request(app.getHttpServer())
       .get(GOODPLACE_PATH)
       .set(signedGet({ ...GOODPLACE_KEY, path: GOODPLACE_PATH }))
@@ -174,6 +174,8 @@ describe('GET /integrations/dandelion/v1/<service>/openapi.json', () => {
         'updateMeetingRecord',
         'addMeetingListing',
         'removeMeetingListing',
+        'addMeetingSchedule',
+        'updateMeetingSchedule',
         'stopMeeting',
         'resumeMeeting',
         'createContract',

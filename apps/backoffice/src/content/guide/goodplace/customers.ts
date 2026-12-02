@@ -2,7 +2,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 
 // 화면 코드(goodplace-customer-*.tsx)를 읽고 쓴 글. 기획담당 검토 전.
 export const goodplaceCustomersGuide: GuideArticlePart = {
-  checkedOn: '2026-11-30',
+  checkedOn: '2026-12-02',
   intro: '가게 자리를 찾는 손님을 등록하고, 그 손님과 한 미팅을 모아 봐요.',
   scope: 'goodplace',
   sections: [
@@ -10,6 +10,7 @@ export const goodplaceCustomersGuide: GuideArticlePart = {
       does: [
         '등록한 고객을 최근에 등록한 것부터 보여 줘요. 고객마다 미팅 건수가 보여요.',
         '이름, 연락처, 고객 번호로 찾을 수 있어요.',
+        '모바일에서는 고객마다 카드로 보여요. 카드를 누르면 고객 상세로 가요.',
       ],
       related: ['meetings'],
       screen: 'list',
@@ -45,13 +46,20 @@ export const goodplaceCustomersGuide: GuideArticlePart = {
         {
           steps: [
             '`미팅` 묶음 오른쪽 `새 미팅`을 눌러요.',
-            '이 고객이 미리 골라진 새 미팅 화면이 열려요. 나머지 내용을 채우고 `미팅 만들기`를 눌러요.',
+            '이 고객이 미리 골라진 새 미팅 화면이 열려요. 제목과 첫 미팅 일시를 넣고 `미팅 만들기`를 눌러요. 나머지는 나중에 채워도 돼요.',
           ],
           title: '이 고객과 새 미팅 시작하기',
         },
         {
           steps: ['제목 줄 오른쪽 `수정`을 눌러요.', '고친 뒤 `저장`을 눌러요.'],
           title: '고객 정보 고치기',
+        },
+      ],
+      terms: [
+        {
+          meaning:
+            '이 고객과 한 미팅이에요. 미팅 이름, 첫 미팅 일시(그 미팅의 가장 이른 미팅 일정), 미팅 상태가 보여요.',
+          term: '미팅',
         },
       ],
       title: '고객 상세',

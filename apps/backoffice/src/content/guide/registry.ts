@@ -9,6 +9,7 @@ import { choidolsangReservationsGuide } from '@/content/guide/choidolsang/reserv
 import { choidolsangSalesGuide } from '@/content/guide/choidolsang/sales';
 import { choidolsangScheduleGuide } from '@/content/guide/choidolsang/schedule';
 import { commonAccountsGuide } from '@/content/guide/common/accounts';
+import { commonAgentGuide } from '@/content/guide/common/agent';
 import { commonFaqGuide } from '@/content/guide/common/faq';
 import { commonFollowUpGuide } from '@/content/guide/common/follow-up';
 import { commonGlossaryGuide } from '@/content/guide/common/glossary';
@@ -40,6 +41,7 @@ import { ADMIN_MENUS, type AdminMenuItem } from '@/lib/admin-menu';
 const ARTICLE_PARTS: Record<AdminService, Partial<Record<GuideSlug, GuideArticlePart[]>>> = {
   choidolsang: {
     accounts: [commonAccountsGuide],
+    agent: [commonAgentGuide],
     concepts: [choidolsangConceptsGuide],
     dashboard: [choidolsangDashboardGuide],
     faq: [commonFaqGuide, choidolsangFaqGuide],
@@ -55,6 +57,7 @@ const ARTICLE_PARTS: Record<AdminService, Partial<Record<GuideSlug, GuideArticle
   },
   goodplace: {
     accounts: [commonAccountsGuide],
+    agent: [commonAgentGuide],
     contracts: [goodplaceContractsGuide],
     customers: [goodplaceCustomersGuide],
     dashboard: [goodplaceDashboardGuide],
@@ -89,6 +92,7 @@ export const GUIDE_TOC: Record<AdminService, GuideTocGroup[]> = {
         'schedule',
         'inquiries',
         'reservations',
+        'agent',
         'concepts',
         'sales',
         'follow-up',
@@ -108,6 +112,7 @@ export const GUIDE_TOC: Record<AdminService, GuideTocGroup[]> = {
         'contracts',
         'customers',
         'income',
+        'agent',
         'follow-up',
       ],
       title: '화면별 설명',
@@ -121,8 +126,8 @@ export const GUIDE_FIRST_SLUG: GuideSlug = 'start';
 
 /** 빈 화면·준비 중 화면 메뉴 (ADR-0018 결정 5). 도움말이 없고 '메뉴 한눈에 보기'에 한 줄만 둔다. */
 const PREPARING_MENU_HREFS: Record<AdminService, string[]> = {
-  choidolsang: ['/choidolsang/marketing', '/choidolsang/agent'],
-  goodplace: ['/goodplace/ads', '/goodplace/agent'],
+  choidolsang: ['/choidolsang/marketing'],
+  goodplace: ['/goodplace/ads'],
 };
 
 // ---------------------------------------------------------------- 화면 경로 → (글, 절)
@@ -150,6 +155,7 @@ const GUIDE_ROUTES: Record<AdminService, GuideRoute[]> = {
     { path: '/choidolsang/concepts/new', screen: 'form', slug: 'concepts' },
     { path: '/choidolsang/concepts/[id]', screen: 'detail', slug: 'concepts' },
     { path: '/choidolsang/concepts/[id]/edit', screen: 'form', slug: 'concepts' },
+    { path: '/choidolsang/agent', screen: 'main', slug: 'agent' },
     { path: '/choidolsang/sales', screen: 'main', slug: 'sales' },
     { path: '/choidolsang/follow-up', screen: 'list', slug: 'follow-up' },
     { path: '/choidolsang/follow-up/new', screen: 'form', slug: 'follow-up' },
@@ -178,6 +184,7 @@ const GUIDE_ROUTES: Record<AdminService, GuideRoute[]> = {
     { path: '/goodplace/customers/[code]', screen: 'detail', slug: 'customers' },
     { path: '/goodplace/customers/[code]/edit', screen: 'form', slug: 'customers' },
     { path: '/goodplace/income', screen: 'main', slug: 'income' },
+    { path: '/goodplace/agent', screen: 'main', slug: 'agent' },
     { path: '/goodplace/follow-up', screen: 'list', slug: 'follow-up' },
     { path: '/goodplace/follow-up/new', screen: 'form', slug: 'follow-up' },
     { path: '/goodplace/follow-up/[id]', screen: 'detail', slug: 'follow-up' },

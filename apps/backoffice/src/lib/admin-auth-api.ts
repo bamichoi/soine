@@ -44,9 +44,21 @@ export class AdminApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** 백엔드 오류 본문의 message(있을 때만). 같은 상태 코드의 이유를 나눌 때 쓴다(예: 409 두 가지) */
+    readonly reason: string | null = null,
   ) {
     super(message);
     this.name = 'AdminApiError';
+  }
+}
+
+/** 오류 본문 { message } 를 읽는다. 글이 아니거나 읽지 못하면 null */
+async function readErrorReason(response: Response): Promise<string | null> {
+  try {
+    const body = (await response.json()) as { message?: unknown } | null;
+    return typeof body?.message === 'string' ? body.message : null;
+  } catch {
+    return null;
   }
 }
 
@@ -54,7 +66,7 @@ export async function requestAdminApi(path: string, init?: RequestInit): Promise
   const response = await fetch(`/api/admin/${path}`, { credentials: 'include', ...init });
 
   if (!response.ok) {
-    throw new AdminApiError(response.status, response.statusText);
+    throw new AdminApiError(response.status, response.statusText, await readErrorReason(response));
   }
 
   return response;

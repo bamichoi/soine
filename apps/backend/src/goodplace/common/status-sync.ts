@@ -108,10 +108,10 @@ export async function syncListingStatus(
 /** 같은 미팅·계약·매물을 동시에 바꾸지 않도록 행을 잠근다. */
 export async function lockRow(
   tx: Prisma.TransactionClient,
-  table: 'meetings' | 'contracts' | 'listings',
+  table: 'meetings' | 'contracts' | 'listings' | 'meeting_schedules',
   id: string,
 ): Promise<void> {
-  // 테이블 이름은 위 세 값 중 하나로만 들어온다.
+  // 테이블 이름은 위 네 값 중 하나로만 들어온다. 미팅 일정은 미팅을 잠근 뒤에 잠근다.
   await tx.$executeRawUnsafe(
     `SELECT 1 FROM "goodplace"."${table}" WHERE "id" = $1::uuid FOR UPDATE`,
     id,

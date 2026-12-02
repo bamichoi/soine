@@ -25,11 +25,18 @@ const SCHEDULED_CONTRACT_STATUSES: GoodplaceContractStatus[] = ['contracting', '
 export type ScheduleItem =
   | {
       kind: 'meeting';
+      /** 미팅 일정 id (같은 미팅이 같은 날 두 번 있어도 겹치지 않는다) */
       id: string;
+      meetingId: string;
       /** 한국 날짜 (YYYY-MM-DD) */
       date: string;
-      /** 미팅 일시 */
+      /** 이 일정의 미팅 일시 */
       meetAt: string;
+      /** N번째 미팅 (그 미팅 일정을 시각, 만든 순서로 센 순번. 1부터) */
+      sequence: number;
+      /** 일정 메모 */
+      memo: string | null;
+      /** 미팅 상태 */
       status: GoodplaceMeetingStatus;
       /** 케이스 번호 (미팅 주소에 쓴다) */
       caseCode: string;
@@ -73,13 +80,20 @@ function toSeoulDateString(date: Date): string {
   return new Date(date.getTime() + SEOUL_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-const MEETING_SELECT = {
-  code: true,
-  customer: { select: { name: true } },
+const SCHEDULE_SELECT = {
   id: true,
   meetAt: true,
-  status: true,
-  title: true,
+  meeting: {
+    select: {
+      code: true,
+      customer: { select: { name: true } },
+      id: true,
+      status: true,
+      title: true,
+    },
+  },
+  meetingId: true,
+  memo: true,
 } as const;
 
 const CONTRACT_INCLUDE = {
@@ -91,7 +105,10 @@ const CONTRACT_INCLUDE = {
 export class GoodplaceScheduleService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** 기간 안의 미팅(미팅 일시 기준), 계약(계약일 기준), 잔금(잔금일 기준)을 시간순으로 돌려준다. */
+  /**
+   * 기간 안의 미팅(미팅 일정마다 그 일시 기준), 계약(계약일 기준), 잔금(잔금일 기준)을 시간순으로 돌려준다.
+   * 미팅 일정의 순번(N번째 미팅)은 기간 밖 일정까지 세어 매긴다.
+   */
   async list({ from, to }: ScheduleQueryDto): Promise<ScheduleItem[]> {
     const days = (toDateOnly(to).getTime() - toDateOnly(from).getTime()) / (24 * 60 * 60 * 1000);
 
@@ -100,13 +117,13 @@ export class GoodplaceScheduleService {
     }
 
     const dateRange = { gte: toDateOnly(from), lt: toDateOnly(to) };
-    const [meetings, contracts, balances] = await this.prisma.$transaction([
-      this.prisma.goodplaceMeeting.findMany({
-        orderBy: [{ meetAt: 'asc' }, { id: 'asc' }],
-        select: MEETING_SELECT,
+    const [schedules, contracts, balances] = await this.prisma.$transaction([
+      this.prisma.goodplaceMeetingSchedule.findMany({
+        orderBy: [{ meetAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+        select: SCHEDULE_SELECT,
         where: {
           meetAt: seoulDateRangeToInstants(from, to),
-          status: { in: SCHEDULED_MEETING_STATUSES },
+          meeting: { status: { in: SCHEDULED_MEETING_STATUSES } },
         },
       }),
       this.prisma.goodplaceContract.findMany({
@@ -121,17 +138,22 @@ export class GoodplaceScheduleService {
       }),
     ]);
 
+    const sequences = await this.countSequences(schedules);
+
     return [
-      ...meetings.map(
-        (meeting): ScheduleItem => ({
-          caseCode: meeting.code,
-          customerName: meeting.customer.name,
-          date: toSeoulDateString(meeting.meetAt),
-          id: meeting.id,
+      ...schedules.map(
+        (schedule): ScheduleItem => ({
+          caseCode: schedule.meeting.code,
+          customerName: schedule.meeting.customer.name,
+          date: toSeoulDateString(schedule.meetAt),
+          id: schedule.id,
           kind: 'meeting',
-          meetAt: meeting.meetAt.toISOString(),
-          status: meeting.status,
-          title: meeting.title,
+          meetAt: schedule.meetAt.toISOString(),
+          meetingId: schedule.meetingId,
+          memo: schedule.memo,
+          sequence: sequences.get(schedule.id) ?? 1,
+          status: schedule.meeting.status,
+          title: schedule.meeting.title,
         }),
       ),
       ...contracts.map(
@@ -158,5 +180,30 @@ export class GoodplaceScheduleService {
         }),
       ),
     ];
+  }
+
+  /** 보이는 일정의 미팅들에 대해 모든 일정을 한 번에 읽어 일정 id별 순번을 매긴다. */
+  private async countSequences(schedules: { meetingId: string }[]): Promise<Map<string, number>> {
+    const meetingIds = [...new Set(schedules.map((schedule) => schedule.meetingId))];
+    const sequences = new Map<string, number>();
+
+    if (meetingIds.length === 0) {
+      return sequences;
+    }
+
+    const all = await this.prisma.goodplaceMeetingSchedule.findMany({
+      orderBy: [{ meetAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, meetingId: true },
+      where: { meetingId: { in: meetingIds } },
+    });
+    const counts = new Map<string, number>();
+
+    for (const schedule of all) {
+      const sequence = (counts.get(schedule.meetingId) ?? 0) + 1;
+      counts.set(schedule.meetingId, sequence);
+      sequences.set(schedule.id, sequence);
+    }
+
+    return sequences;
   }
 }

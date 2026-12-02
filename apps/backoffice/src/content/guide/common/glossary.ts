@@ -2,7 +2,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 
 // 공통 용어 (기획 문서 4-4 공통). 서비스 용어는 서비스 파일이 뒤에 이어 붙는다.
 export const commonGlossaryGuide: GuideArticlePart = {
-  checkedOn: '2026-11-30',
+  checkedOn: '2026-12-02',
   intro: '백오피스 화면에 나오는 말의 뜻이에요.',
   scope: 'common',
   sections: [
@@ -51,6 +51,27 @@ export const commonGlossaryGuide: GuideArticlePart = {
         {
           meaning: '번호 옆 복사 버튼이에요. 번호를 다른 곳에 붙여 넣을 때 써요.',
           term: '번호 복사',
+        },
+        {
+          meaning:
+            '에이전트와 후속 평가를 맡는 AI 서비스예요. 사이드 메뉴 아래 powered by Dandelion으로 보여요.',
+          term: '단델리온',
+        },
+        {
+          meaning:
+            '단델리온에게 묻고 답을 받는 대화 화면이에요. 지금 대화 하나만 보이고, 지난 대화 목록은 없어요.',
+          term: '에이전트',
+        },
+        {
+          // 사람이 확정해야 함: 승인해야 실행된다는 안내 (ADR-0021 5)
+          meaning:
+            '에이전트가 기록을 바꾸자고 할 때 보이는 카드예요. `승인`을 눌러야 실행되고, `거절`하면 아무것도 바뀌지 않아요.',
+          term: '승인 카드',
+        },
+        {
+          meaning:
+            '중요한 결정을 실행한 뒤 정한 지표로 지켜보고 단델리온이 평가하는 일이에요. 등록됨 · 관찰 중 · 평가 중 · 평가 완료 · 평가 실패.',
+          term: '후속 평가',
         },
       ],
       title: '공통 용어',

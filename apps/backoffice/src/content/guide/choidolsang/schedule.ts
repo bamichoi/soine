@@ -1,6 +1,7 @@
 import type { GuideArticlePart } from '@/content/guide/types';
 
-// 화면 코드(month-calendar.tsx, choidolsang-day-dialog.tsx)를 읽고 쓴 글. 기획담당 검토 전.
+// 화면 코드(month-calendar.tsx, choidolsang-day-dialog.tsx, lib/inquiry-search.ts)를 읽고 쓴 글.
+// 근거: docs/design/choidolsang-schedule-modal.md.
 export const choidolsangScheduleGuide: GuideArticlePart = {
   checkedOn: '2026-12-02',
   intro: '예약을 행사 날짜에 맞춰 한 달 달력으로 모아 봐요.',
@@ -14,9 +15,10 @@ export const choidolsangScheduleGuide: GuideArticlePart = {
       ],
       does: [
         '예약중과 완료 예약을 행사 날짜 칸에 보여 줘요. 칸에는 행사 시각과 행사 장소가 보여요. 모바일은 칸에 점으로 예약 수만 보여요.',
-        '날짜를 누르면 그날 예약을 모은 창이 열려요. 창에서 문의 번호로 그날 예약 일정을 추가할 수도 있어요.',
+        '날짜를 누르면 그날 예약을 모은 창이 열려요. 창에서 문의 번호나 카카오톡 닉네임으로 문의를 찾아 그날 예약 일정을 추가할 수도 있어요.',
+        '제목 줄의 `문의 추가`로 일정 화면에서 바로 새 문의를 남길 수 있어요.',
       ],
-      related: ['reservations'],
+      related: ['reservations', 'inquiries'],
       screen: 'main',
       states: [
         {
@@ -36,7 +38,7 @@ export const choidolsangScheduleGuide: GuideArticlePart = {
         {
           steps: [
             '달력에서 날짜를 눌러요. 키보드로는 방향키로 날을 옮기고 Enter를 눌러요.',
-            '열린 창에 그날 예약이 행사 시각 순서로 보여요. 예약자, 돌상 컨셉, 행사 장소가 함께 보여요.',
+            '열린 창에 그날 예약이 행사 시각 순서로 보여요. 예약자, 돌상 컨셉, 행사 장소, 예약자 연락처가 함께 보여요.',
             '예약 줄을 누르면 예약 상세로 가요. 담당자는 예약 상세에서 봐요.',
           ],
           title: '하루 예약 자세히 보기',
@@ -44,11 +46,20 @@ export const choidolsangScheduleGuide: GuideArticlePart = {
         {
           steps: [
             '날짜를 눌러 연 창에서 `예약 일정 추가`를 눌러요.',
-            '문의 목록·상세에 있는 문의 번호를 넣고 `찾기`를 눌러요. 소문자나 띄어쓰기, `-`가 섞여도 찾아요.',
+            '문의 번호나 카카오톡 닉네임을 넣고 `찾기`를 눌러요. 문의 번호는 소문자나 띄어쓰기, `-`가 섞여도 찾아요. 닉네임은 일부만 넣어도 돼요.',
+            '닉네임에 맞는 문의가 여러 건이면 최근 문의부터 10건까지 보여요. 예약할 문의를 눌러요. 다시 고르려면 `다른 문의 고르기`를 눌러요.',
             '대기·거절 문의면 `이 문의로 예약 일정 추가`를 눌러 예약 확정 폼으로 가요. 행사 날짜는 고른 날로 채워져 있어요.',
-            '저장하면 일정으로 돌아와 그날 창에 새 예약이 보여요.',
+            '저장하면 일정으로 돌아와 그날 창에 새 예약이 보여요. 폼에서 `취소`를 눌러도 그날 창으로 돌아와요.',
           ],
           title: '그날 예약 일정 추가하기',
+        },
+        {
+          steps: [
+            '제목 줄의 `문의 추가`를 눌러요.',
+            '내용을 채우고 `저장`을 눌러요. 문의 설명의 문의 추가 · 문의 수정 절을 보세요.',
+            '저장하면 문의 상세로 가요. 위쪽 `일정으로`를 누르면 일정으로 돌아와요. 저장하지 않고 `취소`를 눌러도 일정으로 돌아와요.',
+          ],
+          title: '일정에서 문의 남기기',
         },
       ],
       terms: [

@@ -141,7 +141,12 @@ describe('barHeight', () => {
 
 describe('buildInflowShares', () => {
   test('경로 순서 고정, 반올림 정수 %', () => {
-    const { total, items } = buildInflowShares({ instagram: 36, naverLand: 62, other: 22 });
+    const { total, items } = buildInflowShares({
+      instagram: 36,
+      naverLand: 62,
+      other: 22,
+      unknown: 0,
+    });
 
     assert.equal(total, 120);
     assert.deepEqual(
@@ -155,7 +160,7 @@ describe('buildInflowShares', () => {
   });
 
   test('반올림 때문에 합이 100이 아닐 수 있다', () => {
-    const { items } = buildInflowShares({ instagram: 1, naverLand: 1, other: 1 });
+    const { items } = buildInflowShares({ instagram: 1, naverLand: 1, other: 1, unknown: 0 });
 
     assert.equal(
       items.reduce((sum, item) => sum + item.share, 0),
@@ -163,8 +168,33 @@ describe('buildInflowShares', () => {
     );
   });
 
+  test('미입력은 비율에서 빼고 따로 센다 (ADR-0026 D-6)', () => {
+    const { total, unknown, items } = buildInflowShares({
+      instagram: 10,
+      naverLand: 20,
+      other: 5,
+      unknown: 5,
+    });
+
+    assert.equal(total, 35);
+    assert.equal(unknown, 5);
+    assert.deepEqual(
+      items.map((item) => item.share),
+      [57, 29, 14],
+    );
+    // 모두 미입력이면 비율은 0, 미입력 건수만 있다.
+    const empty = buildInflowShares({ instagram: 0, naverLand: 0, other: 0, unknown: 3 });
+    assert.equal(empty.total, 0);
+    assert.equal(empty.unknown, 3);
+  });
+
   test('미팅이 없으면 모두 0', () => {
-    const { total, items } = buildInflowShares({ instagram: 0, naverLand: 0, other: 0 });
+    const { total, items } = buildInflowShares({
+      instagram: 0,
+      naverLand: 0,
+      other: 0,
+      unknown: 0,
+    });
 
     assert.equal(total, 0);
     assert.deepEqual(

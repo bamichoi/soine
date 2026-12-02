@@ -3,7 +3,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 // 굿플레이스 용어 (기획 문서 4-4). 공통 용어(common/glossary.ts) 뒤에 이어 붙는다.
 // '잔금'은 초이돌상과 뜻이 다르다. 초이돌상 용어를 섞지 않는다.
 export const goodplaceGlossaryGuide: GuideArticlePart = {
-  checkedOn: '2026-11-30',
+  checkedOn: '2026-12-02',
   intro: '굿플레이스 화면에 나오는 말이에요.',
   scope: 'goodplace',
   sections: [
@@ -25,7 +25,24 @@ export const goodplaceGlossaryGuide: GuideArticlePart = {
             '고객 한 명과 진행하는 중개 건 하나예요. 찾는 조건, 보여 준 매물, 나눈 이야기를 모아 둬요.',
           term: '미팅',
         },
-        { meaning: '미팅 날짜와 시간이에요. 일정에 이 시각으로 보여요.', term: '미팅 일시' },
+        {
+          meaning:
+            '그 미팅에서 고객을 만나기로 한 날짜·시간 한 줄이에요(메모 선택). 만날 때마다 한 줄씩 더하고, 일정 달력에 줄마다 보여요. 만난 내용은 미팅 내용(기록)에 남겨요.',
+          term: '미팅 일정',
+        },
+        {
+          meaning:
+            '그 미팅 일정 중 가장 이른 일시예요. 미팅 목록 정렬과 대시보드 계약 성사률의 달에 써요. 예전 이름은 미팅 일시예요.',
+          term: '첫 미팅 일시',
+        },
+        {
+          meaning: '지금 뒤로 잡아 둔 미팅 일정 중 가장 가까운 일시예요.',
+          term: '다음 미팅',
+        },
+        {
+          meaning: '지금보다 앞인 미팅 일정 중 가장 늦은 일시예요. 미팅 7일 알림의 기준이 돼요.',
+          term: '최근 미팅',
+        },
         { meaning: '이 미팅에서 고객에게 보여 주거나 권한 매물 목록이에요.', term: '미팅 매물' },
         {
           meaning: '미팅에 날짜별로 쌓는 기록이에요. 고칠 수는 있지만 지울 수는 없어요.',
@@ -37,12 +54,18 @@ export const goodplaceGlossaryGuide: GuideArticlePart = {
           term: '유입 경로',
         },
         {
-          meaning: '최대 가용 보증금과 최대 가용 권리금을 더한 금액이에요. 저절로 계산돼요.',
+          meaning:
+            '최대 가용 보증금과 최대 가용 권리금을 더한 금액이에요. 둘 다 있을 때만 저절로 계산돼요.',
           term: '예산',
         },
         {
           meaning: '평으로 적고 ㎡로 바꿔 함께 보여 줘요(1평은 약 3.3㎡).',
           term: '희망 평수',
+        },
+        {
+          meaning:
+            '미팅에서 아직 넣지 않은 정보예요. 미팅 상세에서는 `미입력`, 목록에서는 `-`로 보여요. 필수는 고객·제목·첫 미팅 일시뿐이에요.',
+          term: '미입력',
         },
         { meaning: '임대로 내놓은 가게 자리예요. 매매 매물은 다루지 않아요.', term: '매물' },
         {
@@ -109,6 +132,16 @@ export const goodplaceGlossaryGuide: GuideArticlePart = {
           meaning:
             '진행중단 사유 · 미팅재개 사유 · 계약취소 사유. 버튼으로 상태를 바꿀 때 적은 사유가 미팅 내용에 함께 남아요.',
           term: '기록 종류',
+        },
+        {
+          meaning:
+            '그 달(첫 미팅 일시 기준) 미팅 중 계약완료된 계약이 있는 미팅의 비율이에요. 대시보드에서 봐요.',
+          term: '계약 성사률',
+        },
+        {
+          meaning:
+            '지금까지의 미팅 중 유입 경로를 넣은 미팅을 경로별로 나눈 비율이에요. 넣지 않은 미팅은 미입력으로 따로 세요. 대시보드에서 봐요.',
+          term: '유입 비율',
         },
       ],
       title: '굿플레이스 용어',

@@ -34,6 +34,8 @@ type Meeting = {
   status: string;
   /** 미팅 기록 날짜들 (DATE 컬럼, UTC 자정) */
   recordedOns: Date[];
+  /** 미팅 일정 시각들 */
+  scheduleMeetAts?: Date[];
 };
 
 // 마지막 기록 2026-11-20 → 2026-11-27 00:00(한국 시각)부터 알림 대상
@@ -61,7 +63,7 @@ type Row = {
 
 // 알림 테이블을 메모리 배열로 흉내 낸다. 쓰는 조건(where)만 해석한다.
 // 계약 조회는 실제 조건(status, balanceDueOn < 오늘)대로 걸러 경계를 함께 확인한다.
-// 미팅 기록 묶기(groupBy)도 실제 조건(미팅 상태, 최근 기록 날짜 ≤ 기준)대로 흉내 낸다.
+// 미팅 기록·일정 묶기(groupBy)도 실제 조건(미팅 상태, 일정 시각 범위)대로 흉내 낸다.
 function createPrismaMock(contracts: Contract[], rows: Row[] = [], meetings: Meeting[] = []) {
   type Where = {
     id?: string;
@@ -142,24 +144,37 @@ function createPrismaMock(contracts: Contract[], rows: Row[] = [], meetings: Mee
       null,
     );
   const meetingRecord = {
-    groupBy: jest.fn(
-      ({
-        having,
-        where,
-      }: {
-        having: { recordedOn: { _max: { lte: Date } } };
-        where: { meeting: StatusWhere };
-      }) =>
-        Promise.resolve(
-          meetings
-            .filter((meeting) => where.meeting.status.in.includes(meeting.status))
-            .map((meeting) => ({ _max: { recordedOn: latest(meeting) }, meetingId: meeting.id }))
-            .filter(
-              (group) =>
-                group._max.recordedOn !== null &&
-                group._max.recordedOn.getTime() <= having.recordedOn._max.lte.getTime(),
-            ),
-        ),
+    groupBy: jest.fn(({ where }: { where: { meeting: StatusWhere } }) =>
+      Promise.resolve(
+        meetings
+          .filter((meeting) => where.meeting.status.in.includes(meeting.status))
+          .map((meeting) => ({ _max: { recordedOn: latest(meeting) }, meetingId: meeting.id }))
+          .filter((group) => group._max.recordedOn !== null),
+      ),
+    ),
+  };
+  type ScheduleWhere = { meeting: StatusWhere; meetAt: { lt?: Date; gte?: Date } };
+  const inRange = (meetAt: Date, range: ScheduleWhere['meetAt']) =>
+    (range.lt === undefined || meetAt < range.lt) &&
+    (range.gte === undefined || meetAt >= range.gte);
+  const meetingSchedule = {
+    groupBy: jest.fn(({ where }: { where: ScheduleWhere }) =>
+      Promise.resolve(
+        meetings
+          .filter((meeting) => where.meeting.status.in.includes(meeting.status))
+          .map((meeting) => {
+            const times = (meeting.scheduleMeetAts ?? []).filter((meetAt) =>
+              inRange(meetAt, where.meetAt),
+            );
+            const max = times.reduce<Date | null>(
+              (latestAt, meetAt) => (latestAt === null || meetAt > latestAt ? meetAt : latestAt),
+              null,
+            );
+            return { _max: { meetAt: max }, count: times.length, meetingId: meeting.id };
+          })
+          .filter((group) => group.count > 0)
+          .map(({ _max, meetingId }) => ({ _max, meetingId })),
+      ),
     ),
   };
   const meeting = {
@@ -176,6 +191,7 @@ function createPrismaMock(contracts: Contract[], rows: Row[] = [], meetings: Mee
     goodplaceContract: contract,
     goodplaceMeeting: meeting,
     goodplaceMeetingRecord: meetingRecord,
+    goodplaceMeetingSchedule: meetingSchedule,
     goodplaceNotification: notification,
   };
 
@@ -363,7 +379,7 @@ describe('toMeetingIdleDraft', () => {
     expect(
       toMeetingIdleDraft({
         ...IDLE_MEETING,
-        lastRecordedOn: new Date('2026-11-20T00:00:00.000Z'),
+        baseOn: new Date('2026-11-20T00:00:00.000Z'),
       }),
     ).toEqual({
       body: '확인이 필요할 것 같아요.',
@@ -459,11 +475,68 @@ describe('GoodplaceNotificationsService meeting idle', () => {
     expect(idleItems(await mock.service.list(NOW))).toHaveLength(1);
   });
 
-  it('skips a meeting without any record', async () => {
+  it('skips a meeting without any record or past schedule', async () => {
     const mock = createPrismaMock([], [], [{ ...IDLE_MEETING, recordedOns: [] }]);
 
     expect((await mock.service.list(NOW)).items).toEqual([]);
     expect(mock.meeting.findMany).not.toHaveBeenCalled();
+  });
+
+  // ADR-0026 D-3·9절 5: 기준일 = max(마지막 기록 날짜, 지난 일정의 한국 날짜), 다가오는 일정이 있으면 대상 아님
+  it('uses the last past schedule for a meeting without records', async () => {
+    const mock = createPrismaMock(
+      [],
+      [],
+      [
+        {
+          ...IDLE_MEETING,
+          recordedOns: [],
+          // 2026-11-21 00:30 (한국 시각) → 기준일 2026-11-21
+          scheduleMeetAts: [new Date('2026-11-20T15:30:00.000Z')],
+        },
+      ],
+    );
+
+    await mock.service.list(NOW);
+
+    expect(mock.rows.map((row) => row.sourceKey)).toEqual(['meeting-idle:meeting-1:2026-11-21']);
+  });
+
+  it('takes the later of the last record and the last past schedule', async () => {
+    const mock = createPrismaMock(
+      [],
+      [],
+      [{ ...IDLE_MEETING, scheduleMeetAts: [new Date('2026-11-14T05:00:00.000Z')] }],
+    );
+    await mock.service.list(NOW);
+    expect(mock.rows.map((row) => row.sourceKey)).toEqual([IDLE_SOURCE_KEY]);
+
+    // 지난 일정이 기록보다 늦으면 그 날이 기준일이다(2026-11-21 → 11-28 0시부터 알림).
+    const later = createPrismaMock(
+      [],
+      [],
+      [{ ...IDLE_MEETING, scheduleMeetAts: [new Date('2026-11-21T05:00:00.000Z')] }],
+    );
+    const result = await later.service.list(NOW);
+    expect(later.rows.map((row) => row.sourceKey)).toEqual(['meeting-idle:meeting-1:2026-11-21']);
+    expect(result.items.map((item) => item.createdAt)).toEqual(['2026-11-27T15:00:00.000Z']);
+  });
+
+  it('does not notify while an upcoming schedule (today included) exists, and resolves the open one', async () => {
+    const meetings = [IDLE_MEETING];
+    const mock = createPrismaMock([], [], meetings);
+    expect((await mock.service.list(NOW)).unreadCount).toBe(1);
+
+    // 오늘(2026-11-29) 10:00 일정은 지금(12:00)보다 앞이어도 다가오는 일정이다.
+    meetings[0] = { ...IDLE_MEETING, scheduleMeetAts: [new Date('2026-11-29T01:00:00.000Z')] };
+    expect(await mock.service.list(NOW)).toEqual({ items: [], unreadCount: 0 });
+    expect(mock.rows[0]?.resolvedAt).toEqual(NOW);
+
+    // 다음 날이 되면 그 일정은 지난 일정이 되고, 7일 뒤(12-06 0시)에 새 기준일로 알림이 생긴다.
+    expect((await mock.service.list(new Date('2026-11-30T03:00:00.000Z'))).items).toEqual([]);
+    const result = await mock.service.list(new Date('2026-12-05T15:00:00.000Z'));
+    expect(result.items.map((item) => item.createdAt)).toEqual(['2026-12-05T15:00:00.000Z']);
+    expect(mock.rows.at(-1)?.sourceKey).toBe('meeting-idle:meeting-1:2026-11-29');
   });
 
   it('follows a renamed meeting in the title', async () => {

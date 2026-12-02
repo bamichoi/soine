@@ -100,7 +100,7 @@ function ListingMeetings({ meetings }: { meetings: GoodplaceListingMeeting[] }) 
     <>
       <GroupHead count={`${formatCount(meetings.length)}건`} title="미팅 내역" />
       <DetailList
-        columns={['미팅', '미팅 일시', '미팅 상태', '이 매물 계약']}
+        columns={['미팅', '첫 미팅 일시', '미팅 상태', '이 매물 계약']}
         gridClassName={MEETING_GRID_CLASS_NAME}
         label="미팅 내역"
       >
