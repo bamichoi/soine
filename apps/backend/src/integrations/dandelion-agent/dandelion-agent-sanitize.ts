@@ -458,7 +458,7 @@ function sanitizeFollowUpSummary(value: unknown) {
   return {
     action: action
       ? {
-          actionLabel: actionLabel(action),
+          actionLabel: actionLabel(action, 'label'),
           actorName: str(action.actor_name, 100),
           executedAt: dateTime(action.executed_at),
           summary: str(action.summary, TEXT_MAX),
@@ -495,7 +495,7 @@ export function sanitizeFollowUpDetail(value: unknown) {
   return {
     actionLog: actionLog
       ? {
-          actionLabel: actionLabel(actionLog),
+          actionLabel: actionLabel(actionLog, 'action_label'),
           actionType: str(actionLog.action_type, TITLE_MAX) ?? '',
           actorKind: oneOf(actionLog.actor_kind, ACTOR_KINDS),
           actorName: str(actionLog.actor_name, 100),
@@ -554,22 +554,12 @@ export function sanitizeFollowUpTarget(value: unknown) {
 // ─────────────────────────────── 후속 평가 시작 (ADR-0023 4) ───────────────────────────────
 
 /**
- * 액션 한글 표시 이름 → soine `actionLabel`. 단델리온 필드 이름이 아직 확정되지 않았다(ADR-0023 4-3).
- * TODO(단델리온 배포 뒤): 확정된 필드 이름 하나만 남긴다. 지금은 후보 이름을 차례로 본다.
- * 화면은 actionLabel → summary → actionType 순으로 고른다(브라우저 followUpActionTitle).
+ * 액션 한글 표시 이름 → soine `actionLabel`(ADR-0023 4-3). 단델리온 필드 이름은 응답마다 다르다:
+ * 목록 items[].action.label, 상세 action_log.action_label, 후보 items[].action_label.
+ * 그 액션 정의가 없으면(삭제·이름 변경) null. 화면은 actionLabel → summary → actionType 순으로 고른다.
  */
-const ACTION_LABEL_FIELDS = ['action_label', 'action_display_name', 'display_name', 'label'];
-
-export function actionLabel(source: Obj): string | null {
-  for (const field of ACTION_LABEL_FIELDS) {
-    const value = str(source[field], TITLE_MAX)?.trim();
-
-    if (value) {
-      return value;
-    }
-  }
-
-  return null;
+export function actionLabel(source: Obj, field: 'label' | 'action_label'): string | null {
+  return str(source[field], TITLE_MAX)?.trim() || null;
 }
 
 /** 지표 속성 이름(보이는 ASCII 1~100자). 틀리면 null(자르면 다른 이름이 되므로 자르지 않는다). */
@@ -609,7 +599,7 @@ export function sanitizeFollowUpCandidates(value: unknown) {
       }
 
       return {
-        actionLabel: actionLabel(candidate),
+        actionLabel: actionLabel(candidate, 'action_label'),
         actionLogId,
         actionType: str(candidate.action_type, TITLE_MAX) ?? '',
         executedAt: dateTime(candidate.executed_at),
@@ -656,10 +646,9 @@ export function sanitizeMetricObjects(value: unknown) {
 }
 
 /**
- * F5 지표 자동 생성 결과. 단델리온 #63 응답(구현 중, 가정한 형식):
+ * F5 지표 자동 생성 결과(단델리온 FollowUpMetricSuggestion):
  * { metric:{label, object_type_id, aggregation, property, filters, time_property, compare_before},
  *   target_value, observation_days(1~365|null), observation_interval(none|daily|weekly|null), reason }.
- * TODO(#63 배포 뒤): 확정 응답 예시로 필드 이름·null 규칙을 맞춘다.
  * metric이 깨졌으면(필수 칸 없음, 합계·평균에 속성 없음, 조건 형식 틀림) 502 agent_upstream_error.
  * 목표값·기간·주기는 틀리면 null(화면이 채우지 않는다).
  */

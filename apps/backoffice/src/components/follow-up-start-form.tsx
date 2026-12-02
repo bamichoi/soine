@@ -164,10 +164,6 @@ function useStartData(service: AdminService, candidateId: string, nav: StartNavi
 
 // ---------------------------------------------------------------- 폼 값
 
-function mergeAiFields(current: Set<AiField>, touched: TouchedFields, added: AiField[]) {
-  return new Set<AiField>([...[...current].filter((field) => !touched[field]), ...added]);
-}
-
 /** 폼 값·고친 칸·AI 칸·멱등 키. 값을 하나라도 고치면 멱등 키를 버린다(ADR-0023 5). */
 function useStartDraft() {
   const [draft, setDraft] = useState<StartDraft>(emptyStartDraft);
@@ -209,7 +205,8 @@ function useStartDraft() {
       (current) =>
         applySuggestion(current, touchedRef.current, result, objects)?.draft ?? applied.draft,
     );
-    setAiFields((current) => mergeAiFields(current, touchedRef.current, applied.aiFields));
+    // 안 고친 칸은 이번 결과로 모두 다시 정해지므로(null이면 비움) AI 태그도 이번 결과로 바꾼다.
+    setAiFields(new Set(applied.aiFields));
     return applied.draft.metric;
   }
 
@@ -314,6 +311,10 @@ function useMetricSuggestion({
       error: outcome.message,
       loading: false,
     }));
+
+    if (outcome.openEditor) {
+      setEditorOpen(true);
+    }
   }
 
   function handleFailure(error: unknown) {

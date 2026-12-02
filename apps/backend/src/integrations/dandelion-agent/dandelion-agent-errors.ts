@@ -173,7 +173,7 @@ export function mapFollowUpError(
     return new AgentError('idempotency_mismatch');
   }
 
-  // 자동 생성의 422는 "AI가 지표를 못 찾음"이다(단델리온 #63).
+  // 자동 생성의 422(suggestion_failed)는 "AI가 검사를 통과한 지표를 못 만듦"이다. 직원이 직접 고른다.
   if (status === 422 && op === 'suggest') {
     return new AgentError('follow_up_suggestion_not_found');
   }

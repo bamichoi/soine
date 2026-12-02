@@ -324,14 +324,15 @@ describe('follow-up start sanitizers (ADR-0023 4)', () => {
     expect(result).toEqual({ items: expect.any(Array) });
   });
 
-  it('reads the Korean action label from one of the candidate field names', () => {
+  it('reads the candidate label only from action_label (null when the action is gone)', () => {
     const read = (extra: Record<string, unknown>) =>
       sanitizeFollowUpCandidates({ items: [{ action_log_id: ID, action_type: 'a', ...extra }] })
         .items[0].actionLabel;
 
-    expect(read({ action_display_name: '표시' })).toBe('표시');
-    expect(read({ display_name: '표시2' })).toBe('표시2');
+    expect(read({ action_label: ' 가격 내리기 ' })).toBe('가격 내리기');
+    expect(read({ action_label: null })).toBeNull();
     expect(read({ action_label: '  ' })).toBeNull();
+    expect(read({ label: '다른 필드' })).toBeNull();
     expect(read({})).toBeNull();
   });
 
@@ -346,6 +347,15 @@ describe('follow-up start sanitizers (ADR-0023 4)', () => {
 
     expect(list.items[0].action?.actionLabel).toBe('가격 내리기');
     expect(detail.actionLog?.actionLabel).toBe('가격 내리기');
+    // 목록은 action.label, 상세는 action_log.action_label만 읽는다(단델리온 확정 이름)
+    expect(
+      sanitizeFollowUpList({ items: [{ action: { action_label: 'x', type: 'x' }, id: ID }] })
+        .items[0].action?.actionLabel,
+    ).toBeNull();
+    expect(
+      sanitizeFollowUpDetail({ action_log: { action_type: 'x', label: 'x' }, target: {} }).actionLog
+        ?.actionLabel,
+    ).toBeNull();
   });
 
   it('limits metric objects and properties and drops unknown fields', () => {

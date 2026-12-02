@@ -71,6 +71,7 @@ describe('follow-up error mapping (ADR-0023 8)', () => {
     ['start', 409, 'conflict', 409, 'follow_up_not_startable'],
     ['create', 422, 'idempotency_mismatch', 422, 'idempotency_mismatch'],
     ['start', 422, 'idempotency_mismatch', 422, 'idempotency_mismatch'],
+    ['suggest', 422, 'suggestion_failed', 422, 'follow_up_suggestion_not_found'],
     ['suggest', 422, null, 422, 'follow_up_suggestion_not_found'],
     ['suggest', 422, 'invalid_request', 422, 'follow_up_suggestion_not_found'],
   ])('maps %s %i %s to %i %s', (op, status, code, expectedStatus, expectedCode) => {

@@ -646,11 +646,6 @@ export function buildCreateInput(
 
 // ─────────────────────────────── AI 값 채우기 ───────────────────────────────
 
-/**
- * 자동 생성 결과를 폼에 넣는다(ADR-0023 9). 지표는 늘 새 값으로 바꾸고, 목표값·기간·주기는
- * AI 값이 null이 아니고 직원이 아직 고치지 않은 칸만 채운다. AI 지표가 F2 목록과 맞지 않으면
- * (없는 객체·속성, 숫자 아닌 속성에 합계·평균, 날짜 아닌 기준 시각) null(422처럼 안내).
- */
 /** AI 지표가 F2 목록과 맞는지(대상·속성이 있고, 합계·평균은 숫자, 기준 시각은 날짜·시각) */
 function suggestionMatches(
   metric: MetricSuggestion['metric'],
@@ -682,10 +677,18 @@ function metricDraftFrom(metric: MetricSuggestion['metric']): MetricDraft {
   };
 }
 
+/** AI가 비워 둔(null) 칸의 빈 값. 관찰 주기는 기본값(한 번) */
+const CLEARED: Pick<StartDraft, AiField> = {
+  observationDays: '',
+  observationInterval: 'none',
+  targetValue: '',
+};
+
 /**
- * 자동 생성 결과를 폼에 넣는다(ADR-0023 9). 지표는 늘 새 값으로 바꾸고, 목표값·기간·주기는
- * AI 값이 null이 아니고 직원이 아직 고치지 않은 칸만 채운다. AI 지표가 F2 목록과 맞지 않으면
- * (없는 객체·속성, 숫자 아닌 속성에 합계·평균, 날짜 아닌 기준 시각) null(422처럼 안내).
+ * 자동 생성 결과를 폼에 넣는다(ADR-0023 9). 지표는 늘 새 값으로 바꾼다. 목표값·기간·주기는 직원이 아직
+ * 고치지 않은 칸만 바꾸고, AI 값이 null이면 그 칸을 비운다(단델리온 확정, 2026-12-02). 직원이 고친 칸은
+ * 그대로 둔다. AI 지표가 F2 목록과 맞지 않으면(없는 객체·속성, 숫자 아닌 속성에 합계·평균,
+ * 날짜 아닌 기준 시각) null(422처럼 안내). aiFields는 AI 값으로 채운 칸(AI 태그).
  */
 export function applySuggestion(
   draft: StartDraft,
@@ -697,26 +700,26 @@ export function applySuggestion(
     return null;
   }
 
-  const next: StartDraft = { ...draft, metric: metricDraftFrom(suggestion.metric) };
-  const values: Record<AiField, string | null> = {
-    observationDays:
-      suggestion.observationDays === null ? null : String(suggestion.observationDays),
-    observationInterval: suggestion.observationInterval,
-    targetValue: suggestion.targetValue === null ? null : String(suggestion.targetValue),
+  const suggested: Pick<StartDraft, AiField> = {
+    observationDays: suggestion.observationDays === null ? '' : String(suggestion.observationDays),
+    observationInterval: suggestion.observationInterval ?? CLEARED.observationInterval,
+    targetValue: suggestion.targetValue === null ? '' : String(suggestion.targetValue),
   };
-  const aiFields = (['targetValue', 'observationDays', 'observationInterval'] as const).filter(
-    (field) => values[field] !== null && !touched[field],
+  const filled: Record<AiField, boolean> = {
+    observationDays: suggestion.observationDays !== null,
+    observationInterval: suggestion.observationInterval !== null,
+    targetValue: suggestion.targetValue !== null,
+  };
+  const open = (['targetValue', 'observationDays', 'observationInterval'] as const).filter(
+    (field) => !touched[field],
   );
+  const next: StartDraft = { ...draft, metric: metricDraftFrom(suggestion.metric) };
 
-  for (const field of aiFields) {
-    if (field === 'observationInterval') {
-      next.observationInterval = suggestion.observationInterval ?? next.observationInterval;
-    } else {
-      next[field] = values[field] ?? next[field];
-    }
+  for (const field of open) {
+    Object.assign(next, { [field]: suggested[field] });
   }
 
-  return { aiFields, draft: next };
+  return { aiFields: open.filter((field) => filled[field]), draft: next };
 }
 
 // ─────────────────────────────── 멱등 키 수명 (ADR-0023 5) ───────────────────────────────

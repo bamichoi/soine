@@ -81,10 +81,10 @@ const fakeFetch: AgentFetch = (url, init) => {
   return next ? Promise.resolve(next()) : Promise.reject(new Error('no fake response'));
 };
 
-function json(status: number, body: unknown) {
+function json(status: number, body: unknown, headers: Record<string, string> = {}) {
   return () =>
     new Response(JSON.stringify(body), {
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...headers },
       status,
     });
 }
@@ -572,11 +572,90 @@ describe('follow-up start HTTP flow (ADR-0023)', () => {
     });
   });
 
+  it('passes the confirmed suggestion example through as camelCase', async () => {
+    // 단델리온 확정 응답 예시(2026-12-02 운영 배포)
+    responses.push(
+      json(200, {
+        metric: {
+          aggregation: 'count',
+          compare_before: true,
+          filters: [{ property: 'set_name', value: '모던돌상' }],
+          label: '모던돌상 예약 건수',
+          object_type_id: OBJECT_ID,
+          property: null,
+          time_property: 'reserved_at',
+        },
+        observation_days: 30,
+        observation_interval: 'weekly',
+        reason: '목표가 모던돌상 예약을 늘리는 것이라 예약 건수를 실행 전과 비교해요.',
+        target_value: 20,
+      }),
+    );
+
+    const response = await server()
+      .post(path('/metric-suggestion'))
+      .set('x-test-admin', ADMIN_C)
+      .send({ actionLogId: ACTION_LOG_ID, background: '배경', goal: '목표' });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      metric: {
+        aggregation: 'count',
+        compareBefore: true,
+        filters: [{ property: 'set_name', value: '모던돌상' }],
+        label: '모던돌상 예약 건수',
+        objectTypeId: OBJECT_ID,
+        property: null,
+        timeProperty: 'reserved_at',
+      },
+      observationDays: 30,
+      observationInterval: 'weekly',
+      reason: '목표가 모던돌상 예약을 늘리는 것이라 예약 건수를 실행 전과 비교해요.',
+      targetValue: 20,
+    });
+  });
+
   it.each([
-    [422, null, 422, 'follow_up_suggestion_not_found'],
+    ['a goal over 2000 characters', { goal: 'x'.repeat(2001) }],
+    ['a background over 4000 characters', { background: 'x'.repeat(4001) }],
+    ['an empty background', { background: '  ' }],
+  ])('refuses a suggestion with %s', async (_label, overrides) => {
+    const response = await server()
+      .post(path('/metric-suggestion'))
+      .set('x-test-admin', ADMIN_C)
+      .send({ actionLogId: ACTION_LOG_ID, background: '배경', goal: '목표', ...overrides });
+
+    expect(response.status).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('passes the quota Retry-After for a suggestion', async () => {
+    responses.push(
+      json(
+        429,
+        { error: { code: 'daily_quota_exceeded', message: 'x' } },
+        { 'retry-after': '3600' },
+      ),
+    );
+
+    const response = await server()
+      .post(path('/metric-suggestion'))
+      .set('x-test-admin', ADMIN_C)
+      .send({ actionLogId: ACTION_LOG_ID, background: '배경', goal: '목표' });
+
+    expect(response.status).toBe(429);
+    expect(response.headers['retry-after']).toBe('3600');
+    expect(response.body.error.code).toBe('agent_quota_exceeded');
+  });
+
+  it.each([
+    [422, 'suggestion_failed', 422, 'follow_up_suggestion_not_found'],
     [400, 'invalid_request', 400, 'agent_invalid_request'],
+    [403, 'scope_denied', 403, 'follow_up_write_disabled'],
     [404, 'not_found', 404, 'agent_not_found'],
-    [503, 'busy', 503, 'agent_busy'],
+    [503, 'agent_unavailable', 503, 'agent_busy'],
+    [500, 'internal_error', 502, 'agent_upstream_error'],
+    [502, 'internal_error', 502, 'agent_upstream_error'],
     [429, 'daily_quota_exceeded', 429, 'agent_quota_exceeded'],
   ])('maps a suggestion %i %s to %i %s without retrying', async (status, code, expected, expectedCode) => {
     responses.push(json(status, { error: { code, message: 'x' } }));

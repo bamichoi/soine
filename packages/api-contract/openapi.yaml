@@ -385,7 +385,11 @@ paths:
     post:
       operationId: suggestFollowUpMetric
       summary: F5 지표 자동 생성(AI, 최대 30초, 저장 없음, 멱등 키 없음)
-      description: 422 follow_up_suggestion_not_found면 직원이 지표를 직접 고른다. 자동 재시도하지 않는다.
+      description: |
+        자동 재시도하지 않는다. 오류: 400 agent_invalid_request(중요 결정 아님·빈 목표·빈 배경),
+        403 follow_up_write_disabled, 404 agent_not_found, 422 follow_up_suggestion_not_found
+        (단델리온 suggestion_failed, 직원이 직접 고른다), 429 agent_quota_exceeded(연동 하루 AI 토큰 한도, Retry-After,
+        직접 고른다), 503 agent_busy(단델리온 agent_unavailable), 502 agent_upstream_error(AI 호출 실패)·504 agent_timeout.
       tags: [follow-ups]
       parameters:
         - $ref: '#/components/parameters/AgentService'
@@ -509,7 +513,7 @@ components:
         agent_timeout(504). message는 soine 한국어 문구다.
         후속 평가 시작(ADR-0023 8): follow_up_write_disabled(403, 키에 follow_ups 범위 없음),
         follow_up_exists(409, F3 이미 평가 있음), follow_up_not_startable(409, F4 등록됨 아님),
-        idempotency_mismatch(422, F3·F4 같은 키에 다른 본문), follow_up_suggestion_not_found(422, F5 AI가 지표를 못 찾음).
+        idempotency_mismatch(422, F3·F4 같은 키에 다른 본문), follow_up_suggestion_not_found(422, F5 단델리온 suggestion_failed: AI가 검사를 통과한 지표를 못 만듦).
       headers:
         Retry-After:
           description: 429·503·409 request_in_progress일 때 기다릴 초
@@ -939,7 +943,9 @@ components:
         compareBefore: { type: boolean, default: false }
     MetricSuggestion:
       type: object
-      description: 단델리온 #63 응답(구현 중, 가정한 형식). metric이 깨졌으면 502 agent_upstream_error
+      description: |
+        단델리온 FollowUpMetricSuggestion(저장 없음). metric은 단델리온 등록 검사를 통과한 것이고 그대로 F3 metric으로
+        보낼 수 있다. 목표값·기간·주기가 null이면 화면이 (직원이 안 고친) 그 칸을 비운다. metric이 깨졌으면 502 agent_upstream_error
       required: [metric, targetValue, observationDays, observationInterval, reason]
       properties:
         metric:

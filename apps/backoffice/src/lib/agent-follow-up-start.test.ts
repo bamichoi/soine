@@ -11,6 +11,7 @@ import {
   followUpSubmitOutcome,
   SUGGESTION_FAILED_TEXT,
   SUGGESTION_INVALID_TEXT,
+  SUGGESTION_QUOTA_TEXT,
   suggestionOutcome,
 } from './agent-errors.ts';
 import {
@@ -308,15 +309,59 @@ describe('AI 값 채우기', () => {
     assert.deepEqual(result.aiFields, ['targetValue', 'observationInterval']);
   });
 
-  test('AI 값이 null이면 그 칸은 그대로', () => {
+  test('AI 값이 null이면 안 고친 칸은 비우고, 고친 칸은 그대로', () => {
     const result = applySuggestion(
-      filledDraft(),
-      untouched,
+      filledDraft({ observationInterval: 'weekly', targetValue: '10' }),
+      { ...untouched, targetValue: true },
       suggestion({ observationDays: null, observationInterval: null, targetValue: null }),
       OBJECTS,
     );
-    assert.equal(result?.draft.observationDays, '30');
+    assert.equal(result?.draft.targetValue, '10');
+    assert.equal(result?.draft.observationDays, '');
+    assert.equal(result?.draft.observationInterval, 'none');
     assert.deepEqual(result?.aiFields, []);
+  });
+
+  test('단델리온 확정 예시: 건수·조건·기준 시각·비교, 목표값 20·30일·매주', () => {
+    const objects: MetricObjectType[] = [
+      {
+        id: OBJECT_ID,
+        label: '예약',
+        properties: [
+          { baseType: 'string', description: '', displayName: '세트 이름', name: 'set_name' },
+          { baseType: 'timestamp', description: '', displayName: '예약 시각', name: 'reserved_at' },
+        ],
+      },
+    ];
+    const result = applySuggestion(
+      emptyStartDraft(),
+      untouched,
+      {
+        metric: {
+          aggregation: 'count',
+          compareBefore: true,
+          filters: [{ property: 'set_name', value: '모던돌상' }],
+          label: '모던돌상 예약 건수',
+          objectTypeId: OBJECT_ID,
+          property: null,
+          timeProperty: 'reserved_at',
+        },
+        observationDays: 30,
+        observationInterval: 'weekly',
+        reason: '이유',
+        targetValue: 20,
+      },
+      objects,
+    );
+    assert.ok(result);
+    assert.equal(
+      metricSummaryText(result.draft.metric, objects),
+      '예약 건수 · 세트 이름 = 모던돌상 · 예약 시각 기준 · 실행 전과 비교',
+    );
+    assert.equal(result.draft.targetValue, '20');
+    assert.equal(result.draft.observationDays, '30');
+    assert.equal(result.draft.observationInterval, 'weekly');
+    assert.deepEqual(result.aiFields, ['targetValue', 'observationDays', 'observationInterval']);
   });
 
   test('F2 목록과 안 맞으면 null', () => {
@@ -404,12 +449,28 @@ describe('시작 응답별 화면', () => {
       disable: false,
       kind: 'error',
       message: SUGGESTION_INVALID_TEXT,
+      openEditor: false,
     });
-    assert.deepEqual(suggestionOutcome(504, 'agent_timeout'), {
-      cooldownSeconds: null,
+    for (const [status, code] of [
+      [504, 'agent_timeout'],
+      [502, 'agent_upstream_error'],
+      [503, 'agent_busy'],
+      [0, null],
+    ] as const) {
+      assert.deepEqual(suggestionOutcome(status, code), {
+        cooldownSeconds: null,
+        disable: false,
+        kind: 'error',
+        message: SUGGESTION_FAILED_TEXT,
+        openEditor: false,
+      });
+    }
+    assert.deepEqual(suggestionOutcome(429, 'agent_quota_exceeded', 3600), {
+      cooldownSeconds: 3600,
       disable: false,
       kind: 'error',
-      message: SUGGESTION_FAILED_TEXT,
+      message: SUGGESTION_QUOTA_TEXT,
+      openEditor: true,
     });
     assert.equal(suggestionOutcome(403, 'follow_up_write_disabled').kind, 'error');
     assert.equal(

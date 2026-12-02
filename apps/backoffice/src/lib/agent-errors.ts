@@ -161,6 +161,7 @@ export const FOLLOW_UP_NOT_STARTABLE_TEXT = '이미 시작했거나 시작할 �
 export const SUGGESTION_NOT_FOUND_TEXT = '지표를 자동으로 찾지 못했어요. 직접 골라 주세요.';
 export const SUGGESTION_INVALID_TEXT =
   '목표와 배경을 확인해 주세요. 중요 결정이 아니면 자동 생성을 할 수 없어요.';
+export const SUGGESTION_QUOTA_TEXT = '오늘 AI 사용 한도를 다 썼어요. 직접 골라 주세요.';
 export const SUGGESTION_FAILED_TEXT =
   '지금은 자동 생성을 할 수 없어요. 잠시 뒤 다시 누르거나 직접 골라 주세요.';
 
@@ -238,8 +239,17 @@ export type SuggestionOutcome =
   | { kind: 'not-matched' }
   /** 404: 후보 목록으로 + 한 번 안내 */
   | { kind: 'candidates'; flash: FollowUpFlashKind }
-  /** 오류 칸. disable이면 버튼을 계속 끈다(403), cooldownSeconds 동안 끈다(429) */
-  | { kind: 'error'; message: string; disable: boolean; cooldownSeconds: number | null };
+  /**
+   * 오류 칸. disable이면 버튼을 계속 끈다(403), cooldownSeconds 동안 끈다(429).
+   * openEditor면 직접 입력 칸을 펼친다(하루 AI 한도).
+   */
+  | {
+      kind: 'error';
+      message: string;
+      disable: boolean;
+      cooldownSeconds: number | null;
+      openEditor: boolean;
+    };
 
 /** [지표 자동 생성] 오류별 화면(디자인 4-4 상태 5~7) */
 export function suggestionOutcome(
@@ -259,8 +269,12 @@ export function suggestionOutcome(
     return { flash: 'not-found', kind: 'candidates' };
   }
 
-  const error = (message: string, disable = false, cooldownSeconds: number | null = null) =>
-    ({ cooldownSeconds, disable, kind: 'error', message }) as const;
+  const error = (
+    message: string,
+    disable = false,
+    cooldownSeconds: number | null = null,
+    openEditor = false,
+  ) => ({ cooldownSeconds, disable, kind: 'error', message, openEditor }) as const;
 
   if (status === 403) {
     return error(
@@ -273,10 +287,16 @@ export function suggestionOutcome(
     return error(SUGGESTION_INVALID_TEXT);
   }
 
+  // 연동 하루 AI 토큰 한도(질문과 함께 씀). 오늘은 자동 생성을 못 하므로 직접 입력으로 넘긴다.
+  if (code === 'agent_quota_exceeded') {
+    return error(SUGGESTION_QUOTA_TEXT, false, retryAfter, true);
+  }
+
   if (status === 429) {
     return error(rateText(code, retryAfter), false, retryAfter);
   }
 
+  // 503(agent_unavailable)·502(AI 호출 실패)·504·네트워크: 다시 누르거나 직접 고르기
   return error(SUGGESTION_FAILED_TEXT);
 }
 

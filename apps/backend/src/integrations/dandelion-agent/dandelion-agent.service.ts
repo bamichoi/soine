@@ -313,7 +313,7 @@ export class DandelionAgentService {
   }
 
   /**
-   * F5 지표 자동 생성(단델리온 #63). 저장이 없어 멱등 키를 보내지 않는다. 시간 한도 30초, 자동 재시도 없음.
+   * F5 지표 자동 생성. 저장이 없어 멱등 키를 보내지 않는다. 시간 한도 30초, 자동 재시도 없음.
    * AI 토큰을 쓴다(단델리온 하루 한도 429는 그대로 넘긴다).
    */
   async suggestMetric(service: AdminService, request: Request, dto: FollowUpMetricSuggestionDto) {

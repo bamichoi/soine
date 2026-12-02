@@ -29,7 +29,7 @@ export function buildFollowUpInput(dto: CreateFollowUpDto) {
   };
 }
 
-/** POST /follow-ups/metric-suggestion 본문(단델리온 #63) */
+/** POST /follow-ups/metric-suggestion 본문. 명세상 모르는 필드는 400이라 세 칸만 보낸다 */
 export function buildMetricSuggestionInput(dto: FollowUpMetricSuggestionDto) {
   return { action_log_id: dto.actionLogId, background: dto.background, goal: dto.goal };
 }
