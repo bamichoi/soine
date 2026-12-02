@@ -375,8 +375,14 @@ describe('dandelion OpenAPI document', () => {
     const update = schemas.ReservationUpdateInput!.properties as JsonObject;
     const { inquiryId: _inquiryId, expectedInquiryStatus: _status, ...createFields } = create;
     const { expectedUpdatedAt: _updatedAt, ...updateFields } = update;
+    // 수정에서만 extraComponents에 null을 받는다(빠지거나 null이면 지금 값 유지). 나머지는 같다.
+    const { extraComponents: createExtra, ...createRest } = createFields;
+    const { extraComponents: updateExtra, ...updateRest } = updateFields;
 
-    expect(createFields).toEqual(updateFields);
+    expect(createRest).toEqual(updateRest);
+    expect((createExtra as JsonObject).type).toBe('array');
+    expect((updateExtra as JsonObject).type).toEqual(['array', 'null']);
+    expect((updateExtra as JsonObject).items).toEqual((createExtra as JsonObject).items);
 
     const createRequired = (schemas.ReservationCreateInput!.required as string[]).filter(
       (name) => name !== 'inquiryId' && name !== 'expectedInquiryStatus',

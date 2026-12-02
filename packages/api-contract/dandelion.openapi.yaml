@@ -447,7 +447,7 @@ paths:
       summary: 예약 수정
       description: |
         C7. 예약 항목을 전체 교체한다. 예약중(reserved)일 때만 되고, 아니면 422 `INVALID_TRANSITION`.
-        받은 updatedAt을 expectedUpdatedAt으로 보낸다.
+        받은 updatedAt을 expectedUpdatedAt으로 보낸다. extraComponents가 빠지거나 null이면 지금 값을 유지한다.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ReservationId'
@@ -576,6 +576,7 @@ paths:
       summary: 돌상 컨셉 수정
       description: |
         C11. 돌상 컨셉을 전체 교체한다. 숨김 삭제된 컨셉은 404. 받은 updatedAt을 expectedUpdatedAt으로 보낸다.
+        components가 빠지거나 null이면 지금 값을 유지한다.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ConceptId'
@@ -1637,9 +1638,9 @@ components:
         hasSnap: { type: boolean, description: 스냅 촬영 포함 여부 }
         requests: { type: [string, 'null'], maxLength: 2000, description: 추가 요청 사항 }
         extraComponents:
-          type: array
+          type: [array, 'null']
           maxItems: 50
-          description: 추가 요청 구성품 목록
+          description: 추가 요청 구성품 목록. 빠지거나 null이면 지금 값을 그대로 둔다(빈 목록 []을 보내야 비운다)
           items: { type: string, maxLength: 200 }
         totalAmount:
           type: integer
@@ -1683,9 +1684,9 @@ components:
         context: { $ref: '#/components/schemas/RunContext' }
         name: { type: string, minLength: 1, maxLength: 100, description: 컨셉 이름 }
         components:
-          type: array
+          type: [array, 'null']
           maxItems: 50
-          description: 구성품 목록(순서대로 저장)
+          description: 구성품 목록(순서대로 저장). 빠지거나 null이면 지금 값을 그대로 둔다(빈 목록 []을 보내야 비운다)
           items: { type: string, maxLength: 200 }
         price: { type: integer, minimum: 0, maximum: 100000000, description: 가격(원) }
         expectedUpdatedAt: { $ref: '#/components/schemas/ExpectedUpdatedAt' }
