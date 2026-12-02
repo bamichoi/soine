@@ -658,7 +658,7 @@
       "put": {
         "operationId": "updateReservation",
         "summary": "예약 수정",
-        "description": "C7. 예약 항목을 전체 교체한다. 예약중(reserved)일 때만 되고, 아니면 422 `INVALID_TRANSITION`.\n받은 updatedAt을 expectedUpdatedAt으로 보낸다.\n",
+        "description": "C7. 예약 항목을 전체 교체한다. 예약중(reserved)일 때만 되고, 아니면 422 `INVALID_TRANSITION`.\n받은 updatedAt을 expectedUpdatedAt으로 보낸다. extraComponents가 빠지거나 null이면 지금 값을 유지한다.\n",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -904,7 +904,7 @@
       "put": {
         "operationId": "updateConcept",
         "summary": "돌상 컨셉 수정",
-        "description": "C11. 돌상 컨셉을 전체 교체한다. 숨김 삭제된 컨셉은 404. 받은 updatedAt을 expectedUpdatedAt으로 보낸다.\n",
+        "description": "C11. 돌상 컨셉을 전체 교체한다. 숨김 삭제된 컨셉은 404. 받은 updatedAt을 expectedUpdatedAt으로 보낸다.\ncomponents가 빠지거나 null이면 지금 값을 유지한다.\n",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -2823,9 +2823,12 @@
             "description": "추가 요청 사항"
           },
           "extraComponents": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "maxItems": 50,
-            "description": "추가 요청 구성품 목록",
+            "description": "추가 요청 구성품 목록. 빠지거나 null이면 지금 값을 그대로 둔다(빈 목록 []을 보내야 비운다)",
             "items": {
               "type": "string",
               "maxLength": 200
@@ -2924,9 +2927,12 @@
             "description": "컨셉 이름"
           },
           "components": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "maxItems": 50,
-            "description": "구성품 목록(순서대로 저장)",
+            "description": "구성품 목록(순서대로 저장). 빠지거나 null이면 지금 값을 그대로 둔다(빈 목록 []을 보내야 비운다)",
             "items": {
               "type": "string",
               "maxLength": 200

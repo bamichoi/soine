@@ -332,7 +332,7 @@ export class DandelionChoidolsangActions {
     } satisfies Result<unknown>;
   }
 
-  /** C7 예약 수정(예약중일 때만) */
+  /** C7 예약 수정(예약중일 때만). extraComponents가 없거나 null이면 지금 값을 유지한다. */
   async updateReservation(
     tx: Transaction,
     reservationId: string,
@@ -345,7 +345,18 @@ export class DandelionChoidolsangActions {
       throw new DandelionError('INVALID_TRANSITION', { currentStatus: current.status });
     }
 
-    const reservation = await this.reservations.update(current.code, reservationFields(input), tx);
+    // extraComponents가 빠졌거나 null이면 지금 값을 그대로 둔다(단델리온 액션은 목록 입력을 null로 보낸다).
+    const fields = reservationFields(input);
+
+    if (input.extraComponents == null) {
+      const { extraComponents } = await tx.choidolsangReservation.findUniqueOrThrow({
+        select: { extraComponents: true },
+        where: { id: current.id },
+      });
+      fields.extraComponents = extraComponents;
+    }
+
+    const reservation = await this.reservations.update(current.code, fields, tx);
 
     return {
       data: {
@@ -412,12 +423,23 @@ export class DandelionChoidolsangActions {
     } satisfies Result<unknown>;
   }
 
-  /** C11 컨셉 수정(전체 교체). 숨김 삭제된 컨셉은 404. */
+  /** C11 컨셉 수정(전체 교체). components가 없거나 null이면 지금 값을 유지한다. 숨김 삭제된 컨셉은 404. */
   async updateConcept(tx: Transaction, conceptId: string, input: DandelionUpdateConceptDto) {
     const current = await this.lockConcept(tx, conceptId);
     assertUpdatedAt(current.updatedAt, input.expectedUpdatedAt);
 
-    const concept = await this.concepts.update(conceptId, conceptFields(input), tx);
+    // components가 빠졌거나 null이면 지금 값을 그대로 둔다(단델리온 액션은 목록 입력을 null로 보낸다).
+    const fields = conceptFields(input);
+
+    if (input.components == null) {
+      const { components } = await tx.choidolsangConcept.findUniqueOrThrow({
+        select: { components: true },
+        where: { id: conceptId },
+      });
+      fields.components = components;
+    }
+
+    const concept = await this.concepts.update(conceptId, fields, tx);
 
     return {
       data: { conceptId: concept.id, updatedAt: concept.updatedAt },
