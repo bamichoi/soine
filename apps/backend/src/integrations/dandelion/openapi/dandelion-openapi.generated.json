@@ -194,7 +194,7 @@
       "post": {
         "operationId": "createInquiry",
         "summary": "문의 추가",
-        "description": "C1. 초이돌상 문의를 하나 추가한다. 상태는 늘 pending(대기)이고, 문의 날짜·내용으로 첫 기록이 함께 생긴다.\n카카오톡 닉네임은 필수이고, 희망 예약 일시·장소·희망 컨셉은 선택이다.\n",
+        "description": "C1. 초이돌상 문의를 하나 추가한다. 상태는 늘 pending(대기)이다.\n문의 내용(content)이 있으면 문의 날짜로 첫 기록이 함께 생기고, 없으면 기록 없이 만들어 recordId = null이다(ADR-0028).\n카카오톡 닉네임·문의 내용·희망 예약 일시·장소·희망 컨셉은 모두 선택이다.\n",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -208,9 +208,7 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "inquiredOn",
-                  "content",
-                  "kakaoNickname"
+                  "inquiredOn"
                 ],
                 "properties": {
                   "actor": {
@@ -223,16 +221,20 @@
                     "$ref": "#/components/schemas/DateOnly"
                   },
                   "content": {
-                    "type": "string",
-                    "minLength": 1,
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "maxLength": 5000,
-                    "description": "문의 내용(첫 기록). 앞뒤 공백은 지운다."
+                    "description": "문의 내용(첫 기록, 선택). 앞뒤 공백은 지우고, 비면 기록을 만들지 않는다."
                   },
                   "kakaoNickname": {
-                    "type": "string",
-                    "minLength": 1,
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "maxLength": 50,
-                    "description": "고객 카카오톡 닉네임(필수). 앞뒤 공백은 지운다."
+                    "description": "고객 카카오톡 닉네임(선택). 앞뒤 공백은 지우고, 비면 null로 저장한다."
                   },
                   "desiredReservationAt": {
                     "type": [
@@ -284,7 +286,7 @@
       "put": {
         "operationId": "updateInquiry",
         "summary": "문의 수정",
-        "description": "C2. 문의의 카카오톡 닉네임과 선택 항목(희망 예약 일시·장소·희망 컨셉)을 전체 교체한다.\n네 키를 모두 보내야 한다(카카오톡 닉네임은 1~50자, 선택 항목 값은 null 가능, 빠진 키는 400).\n받은 updatedAt을 expectedUpdatedAt으로 보낸다.\nrejectionCategory·rejectionReason은 거절된 문의일 때만 반영되며, 보내지 않은 것은 그대로 둔다.\n",
+        "description": "C2. 문의의 카카오톡 닉네임과 선택 항목(희망 예약 일시·장소·희망 컨셉)을 전체 교체한다.\n네 키를 모두 보내야 한다(값은 null 가능, 빠진 키는 400). 카카오톡 닉네임에 null·빈 문자열을 보내면 지운다(ADR-0028).\n받은 updatedAt을 expectedUpdatedAt으로 보낸다.\nrejectionCategory·rejectionReason은 거절된 문의일 때만 반영되며, 보내지 않은 것은 그대로 둔다.\nrejectionReason에 null·빈 문자열을 보내면 거절 사유 글을 지운다.\n",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -315,10 +317,12 @@
                     "$ref": "#/components/schemas/RunContext"
                   },
                   "kakaoNickname": {
-                    "type": "string",
-                    "minLength": 1,
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "maxLength": 50,
-                    "description": "고객 카카오톡 닉네임(필수). 앞뒤 공백은 지운다."
+                    "description": "고객 카카오톡 닉네임(키 필수, 값은 null 가능). 앞뒤 공백은 지우고, 비면 null로 저장한다."
                   },
                   "desiredReservationAt": {
                     "type": [
@@ -348,10 +352,12 @@
                     "$ref": "#/components/schemas/RejectionCategory"
                   },
                   "rejectionReason": {
-                    "type": "string",
-                    "minLength": 1,
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "maxLength": 1000,
-                    "description": "거절 사유. 거절된 문의일 때만 반영된다."
+                    "description": "거절 사유 글(선택). 거절된 문의일 때만 반영되고, null·빈 문자열이면 지운다."
                   },
                   "expectedUpdatedAt": {
                     "$ref": "#/components/schemas/ExpectedUpdatedAt"
@@ -382,7 +388,7 @@
       "post": {
         "operationId": "changeInquiryStatus",
         "summary": "문의 거절·재개",
-        "description": "C3. 문의를 거절(pending → rejected)하거나 재개(rejected → pending)한다.\nconfirmed는 예약 만들기(C6), cancelled는 예약 취소(C9)로만 바뀐다.\nrejectionCategory(거절 사유 종류)와 reason(자세한 사유)은 거절일 때 필수이고, 재개에 보내면 400이다.\n",
+        "description": "C3. 문의를 거절(pending → rejected)하거나 재개(rejected → pending)한다.\nconfirmed는 예약 만들기(C6), cancelled는 예약 취소(C9)로만 바뀐다.\nrejectionCategory(거절 사유 종류)는 거절일 때 필수, reason(자세한 사유)은 선택이다(ADR-0028).\n둘 다 재개에 보내면 400이다.\n",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -424,10 +430,12 @@
                     "$ref": "#/components/schemas/RejectionCategory"
                   },
                   "reason": {
-                    "type": "string",
-                    "minLength": 1,
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "maxLength": 1000,
-                    "description": "거절 사유(rejected일 때 필수, pending이면 보내지 않는다)"
+                    "description": "거절 사유 글(rejected일 때 선택, 비면 null로 저장한다. pending이면 보내지 않는다)"
                   }
                 }
               }

@@ -7,6 +7,11 @@ export type AdminMenuItem = {
   icon: IconName;
   /** 접었다 펼 수 있는 묶음 이름. 같은 묶음 메뉴는 이어서 둔다. */
   group?: AdminMenuGroup;
+  /**
+   * 사이드바·설명서 '메뉴 한눈에 보기'·목차에서 숨긴다. 주소로 직접 들어가면 화면은 그대로 열린다(ADR-0028).
+   * 되돌릴 때는 이 표시만 지운다.
+   */
+  hidden?: true;
 };
 
 /** 메뉴 묶음. 기본은 접혀 있고, 그 안의 화면에 있으면 펼친다. */
@@ -22,7 +27,8 @@ export const ADMIN_MENUS: Record<AdminService, AdminMenuItem[]> = {
   choidolsang: [
     { href: '/choidolsang/dashboard', icon: 'layout-dashboard', label: '대시보드' },
     { href: '/choidolsang/schedule', icon: 'calendar', label: '일정' },
-    { href: '/choidolsang/inquiries', icon: 'message', label: '문의' },
+    // 일정에서 바로 남기므로 메뉴에서 숨긴다(ADR-0028). 주소·화면·API는 그대로 둔다.
+    { hidden: true, href: '/choidolsang/inquiries', icon: 'message', label: '문의' },
     { href: '/choidolsang/reservations', icon: 'clipboard-check', label: '예약' },
     { href: '/choidolsang/agent', icon: 'bot', label: '에이전트' },
     // '기타' 묶음 (2026-12-02 사용자 결정). 기본 접힘.

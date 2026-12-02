@@ -12,8 +12,8 @@ import {
   ValidateIf,
 } from 'class-validator';
 import {
+  OptionalRejectionReasonField,
   REJECTION_CATEGORIES,
-  REJECTION_REASON_MAX_LENGTH,
   type RejectionCategoryValue,
 } from './reject-inquiry.dto';
 
@@ -55,23 +55,33 @@ export function InquiryContentField() {
   );
 }
 
-/** 카카오톡 닉네임 (필수, 앞뒤 공백 제거, 1~50자) */
+/** 첫 문의 내용 (선택, 앞뒤 공백 제거, 비면 null). 비면 기록을 만들지 않는다(ADR-0028). */
+export function OptionalInquiryContentField() {
+  return applyDecorators(
+    IsOptional(),
+    Transform(trimToNull),
+    IsString(),
+    MaxLength(INQUIRY_CONTENT_MAX_LENGTH),
+  );
+}
+
+/** 카카오톡 닉네임 (선택, 앞뒤 공백 제거, 비면 null, 최대 50자. ADR-0028) */
 export function KakaoNicknameField() {
   return applyDecorators(
-    Transform(trimString),
+    IsOptional(),
+    Transform(trimToNull),
     IsString(),
-    IsNotEmpty(),
     MaxLength(KAKAO_NICKNAME_MAX_LENGTH),
   );
 }
 
 /**
- * 문의 추가·수정에 공통으로 쓰는 항목. 카카오톡 닉네임은 필수, 나머지는 선택이다.
+ * 문의 추가·수정에 공통으로 쓰는 항목. 모두 선택이다(ADR-0028).
  * 문의 날짜·내용은 로그에서 따로 고친다.
  */
 export class InquiryEditableFieldsDto {
   @KakaoNicknameField()
-  kakaoNickname!: string;
+  kakaoNickname?: string | null;
 
   /** 희망 예약 일시 (시간대 포함 ISO 8601) */
   @IsOptional()
@@ -98,8 +108,9 @@ export class CreateInquiryDto extends InquiryEditableFieldsDto {
   @DateOnlyField()
   inquiredOn!: string;
 
-  @InquiryContentField()
-  content!: string;
+  /** 첫 문의 내용 (선택). 비면 기록 없이 문의만 만든다. */
+  @OptionalInquiryContentField()
+  content?: string | null;
 
   @IsOptional()
   @IsIn(INQUIRY_STATUSES)
@@ -110,11 +121,7 @@ export class CreateInquiryDto extends InquiryEditableFieldsDto {
   @IsIn(REJECTION_CATEGORIES)
   rejectionCategory?: RejectionCategoryValue | null;
 
-  /** 거절 사유. 상태가 거절이면 필수, 아니면 무시한다. */
-  @ValidateIf((dto: CreateInquiryDto) => dto.status === 'rejected')
-  @Transform(trimToNull)
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(REJECTION_REASON_MAX_LENGTH)
+  /** 거절 사유 글 (선택). 상태가 거절일 때만 남기고, 아니면 무시한다. */
+  @OptionalRejectionReasonField()
   rejectionReason?: string | null;
 }

@@ -48,9 +48,9 @@ const ui = {
   drawerHead: 'flex h-14 items-center justify-between pr-2 pl-5 md:hidden',
   drawerBrand: 'text-lg font-extrabold tracking-[-0.02em] text-[var(--brand)]',
   closeButton: `grid size-10 shrink-0 cursor-pointer place-items-center rounded-[10px] text-[var(--muted)] transition hover:bg-[var(--surface)] hover:text-[var(--foreground)] active:bg-[var(--line)]/70 ${FOCUS_CLASS_NAME}`,
-  // 사용 설명서 입구를 데스크톱에서는 맨 아래로 민다(docs/design/backoffice-guide.md 5절).
+  // 사용 설명서 입구를 메뉴 맨 아래로 민다(docs/design/backoffice-guide.md 5절). 좁은 화면에서는 관리자 칸 바로 위.
   nav: 'flex flex-1 flex-col overflow-y-auto px-3 py-1 md:pt-2 md:pb-4',
-  guideEntry: 'mt-3 md:mt-auto',
+  guideEntry: 'mt-auto pt-3',
   poweredBy: 'mt-3 items-center gap-1.5 px-6 text-xs font-medium text-[var(--muted)]/80 md:px-3',
   poweredByLogo: 'h-5 w-auto [filter:var(--logo-on-background-filter)]',
   menuList: 'flex flex-col gap-0.5',
@@ -70,11 +70,15 @@ type MenuEntry =
   | { kind: 'item'; item: AdminMenuItem }
   | { kind: 'group'; group: AdminMenuGroup; items: AdminMenuItem[] };
 
-/** 같은 묶음(group) 메뉴를 하나로 모은다. 묶음은 첫 메뉴 자리에 놓인다. */
+/** 같은 묶음(group) 메뉴를 하나로 모은다. 묶음은 첫 메뉴 자리에 놓인다. 숨긴 메뉴(hidden)는 뺀다. */
 function groupMenuItems(items: AdminMenuItem[]): MenuEntry[] {
   const entries: MenuEntry[] = [];
 
   for (const item of items) {
+    if (item.hidden) {
+      continue;
+    }
+
     if (!item.group) {
       entries.push({ item, kind: 'item' });
       continue;

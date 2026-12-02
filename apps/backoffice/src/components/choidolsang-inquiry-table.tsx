@@ -72,20 +72,27 @@ const COLUMNS: ListColumn<Inquiry>[] = [
     className: 'w-36',
     key: 'kakaoNickname',
     label: '카카오톡 닉네임',
-    render: (inquiry) => (
-      <p className="truncate" title={inquiry.kakaoNickname}>
-        {inquiry.kakaoNickname}
-      </p>
-    ),
+    // 일정에서 바로 남긴 문의는 닉네임·내용이 없을 수 있다(ADR-0028).
+    render: (inquiry) =>
+      inquiry.kakaoNickname ? (
+        <p className="truncate" title={inquiry.kakaoNickname}>
+          {inquiry.kakaoNickname}
+        </p>
+      ) : (
+        EMPTY_VALUE
+      ),
   },
   {
     key: 'content',
     label: '문의 내용',
-    render: (inquiry) => (
-      <p className="truncate" title={inquiry.content}>
-        {getFirstLine(inquiry.content)}
-      </p>
-    ),
+    render: (inquiry) =>
+      inquiry.content ? (
+        <p className="truncate" title={inquiry.content}>
+          {getFirstLine(inquiry.content)}
+        </p>
+      ) : (
+        EMPTY_VALUE
+      ),
   },
   {
     className: 'w-44',
@@ -149,7 +156,7 @@ function getMobileCard(inquiry: Inquiry): ListMobileCard {
       ) : null,
     ],
     meta: `문의일 ${formatInquiryDate(inquiry.inquiredOn)}`,
-    title: getFirstLine(inquiry.content),
+    title: getFirstLine(inquiry.content) || EMPTY_VALUE,
   };
 }
 

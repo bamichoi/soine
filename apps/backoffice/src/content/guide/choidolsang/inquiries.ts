@@ -1,7 +1,8 @@
 import type { GuideArticlePart } from '@/content/guide/types';
 
 // 화면 코드(choidolsang-inquiry-table.tsx, -detail.tsx, -form.tsx, inquiry-reject-dialog.tsx)를 읽고 쓴 글.
-// 근거: ADR-0004, ADR-0006, ADR-0024(카카오톡 닉네임), ADR-0025(거절 사유 종류).
+// 근거: ADR-0004, ADR-0006, ADR-0024(카카오톡 닉네임), ADR-0025(거절 사유 종류), ADR-0028.
+// 문의 메뉴는 숨겼고 이 글도 목차에서 뺐다(registry.ts GUIDE_UNLISTED_SLUGS). 문의 주소의 도움말 버튼이 이 글을 연다.
 export const choidolsangInquiriesGuide: GuideArticlePart = {
   checkedOn: '2026-12-02',
   intro: '고객이 남긴 돌상 문의를 기록으로 쌓고, 거절하거나 예약으로 넘겨요.',
@@ -41,7 +42,7 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
           steps: [
             '오른쪽 위 `문의 추가`를 눌러요.',
             '내용을 채우고 `저장`을 눌러요. 아래 문의 추가 · 문의 수정 절을 보세요.',
-            '일정 화면의 `문의 추가`로도 남길 수 있어요.',
+            '지금은 일정 날짜 창의 `일정 등록`에서 고객을 남기는 것이 기본이에요.',
           ],
           title: '새 문의 남기기',
         },
@@ -53,7 +54,7 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
         },
         {
           meaning:
-            '고객의 카카오톡 닉네임이에요. 닉네임 칸이 생기기 전에 남긴 문의는 "미입력"으로 보여요.',
+            '고객의 카카오톡 닉네임이에요. 없으면 `-`로, 닉네임 칸이 생기기 전에 남긴 문의는 "미입력"으로 보여요.',
           term: '카카오톡 닉네임',
         },
         { meaning: '목록에는 문의 내용의 첫 줄이 보여요.', term: '문의 내용' },
@@ -70,7 +71,6 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
         '`거절`은 대기인 문의에만, `대기`는 거절인 문의에만 보여요.',
         '예약확정이나 취소인 문의에는 `예약 진행` 대신 `예약 정보`가 보여요. 누르면 이어진 예약으로 가요.',
         '취소인 문의로는 다시 예약할 수 없어요. 고객이 다시 예약하려면 새 문의를 남겨요.',
-        '일정 화면의 `문의 추가`로 만든 문의는 위쪽에 `목록으로` 대신 `일정으로`가 보여요. 누르면 일정으로 돌아가요.',
       ],
       does: [
         '문의 하나의 희망 예약 정보와 문의 내용 기록을 한곳에서 봐요. 제목은 문의 내용의 첫 줄이에요.',
@@ -91,7 +91,7 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
           steps: [
             '제목 줄의 `거절`을 눌러요.',
             '거절 사유 종류를 하나 골라요. `일정 중복`, `가격`, `지역`, `연락 끊김`, `기타` 중에서 골라요.',
-            '고객에게 안내할 거절 사유를 적어요.',
+            '필요하면 거절 사유를 적어요. 적지 않아도 돼요.',
             '`거절 확정`을 눌러요. 거절 사유가 `일정 중복 · 적은 글`처럼 문의 정보 아래에 보여요.',
           ],
           title: '문의 거절하기',
@@ -115,7 +115,7 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
           term: '희망 예약',
         },
         {
-          meaning: '날짜별로 쌓는 기록이에요. 첫 기록이 처음 문의예요.',
+          meaning: '날짜별로 쌓는 기록이에요. 첫 기록이 처음 문의예요. 기록이 없는 문의도 있어요.',
           term: '문의 내용',
         },
         {
@@ -129,9 +129,8 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
       cautions: [
         '희망 예약일시는 날짜와 시간을 함께 넣거나 둘 다 비워요. 한국 시간이에요.',
         '문의 수정에서는 문의 날짜, 문의 내용, 상태를 고치지 않아요. 문의 내용은 문의 상세의 기록에서 고쳐요.',
-        '거절한 문의를 수정할 때는 거절 사유 종류와 거절 사유도 고칠 수 있어요.',
+        '거절한 문의를 수정할 때는 거절 사유 종류와 거절 사유도 고칠 수 있어요. 거절 사유를 비우면 지워져요.',
         '지운 돌상 컨셉은 새로 고를 수 없어요.',
-        '일정 화면의 `문의 추가`로 들어왔으면 `취소`를 눌렀을 때 일정으로 돌아가요.',
       ],
       does: [
         '새 문의를 남기거나, 문의의 카카오톡 닉네임·희망 예약일시·장소·희망 돌상 컨셉을 고쳐요.',
@@ -141,10 +140,9 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
         {
           steps: [
             '문의 날짜를 확인해요. 오늘 날짜가 미리 들어가 있어요.',
-            '고객의 카카오톡 닉네임을 넣어요. 꼭 넣어야 해요.',
-            '고객이 남긴 문의 내용을 적어요.',
+            '알면 고객의 카카오톡 닉네임과 문의 내용을 적어요. 비워 둬도 돼요.',
             '알면 희망 예약일시, 장소, 희망 돌상 컨셉을 넣어요.',
-            '상태에서 `대기`나 `거절`을 골라요. `거절`을 고르면 거절 사유 종류를 고르고 거절 사유도 적어요.',
+            '상태에서 `대기`나 `거절`을 골라요. `거절`을 고르면 거절 사유 종류를 꼭 골라요. 거절 사유 글은 적지 않아도 돼요.',
             '`저장`을 눌러요.',
           ],
           title: '문의 추가하기',
@@ -159,8 +157,7 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
       ],
       terms: [
         {
-          meaning:
-            '꼭 넣어요. 50자까지 적을 수 있어요. 일정에서 예약 일정을 추가할 때 이 닉네임으로 문의를 찾아요.',
+          meaning: '적지 않아도 돼요. 50자까지 적을 수 있어요.',
           term: '카카오톡 닉네임',
         },
         {

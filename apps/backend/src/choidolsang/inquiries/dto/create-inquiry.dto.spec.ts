@@ -24,10 +24,32 @@ describe('CreateInquiryDto', () => {
     expect(dto.desiredConceptId).toBeNull();
   });
 
-  it('requires the inquiry date, content and KakaoTalk nickname', async () => {
+  it('requires only the inquiry date', async () => {
     const { properties } = await validateInput({ content: '   ', kakaoNickname: '  ' });
 
-    expect(properties).toEqual(expect.arrayContaining(['inquiredOn', 'content', 'kakaoNickname']));
+    expect(properties).toEqual(['inquiredOn']);
+  });
+
+  // ADR-0028: 닉네임·문의 내용은 선택. 없거나 비거나 공백만 있으면 null이다.
+  it.each([
+    ['missing', {}],
+    ['empty', { content: '', kakaoNickname: '' }],
+    ['blank', { content: '   ', kakaoNickname: '  ' }],
+  ])('accepts a %s nickname and content as null', async (_label, fields) => {
+    const { dto, properties } = await validateInput({ inquiredOn: '2026-11-23', ...fields });
+
+    expect(properties).toEqual([]);
+    expect(dto.kakaoNickname ?? null).toBeNull();
+    expect(dto.content ?? null).toBeNull();
+  });
+
+  it('limits the content to 5000 characters', async () => {
+    const { properties } = await validateInput({
+      content: '가'.repeat(5001),
+      inquiredOn: '2026-11-23',
+    });
+
+    expect(properties).toEqual(['content']);
   });
 
   it('trims the KakaoTalk nickname and limits it to 50 characters', async () => {
@@ -119,11 +141,11 @@ describe('CreateInquiryDto desired concept', () => {
 });
 
 describe('CreateInquiryDto rejection reason', () => {
-  it('requires a reason when created as rejected', async () => {
+  // ADR-0028: 거절이어도 사유 글은 선택이고 종류만 필수다.
+  it('accepts a rejected inquiry with only a category', async () => {
     const withoutReason = await validateInput({
-      content: '문의',
       inquiredOn: '2026-11-23',
-      kakaoNickname: '하늘맘',
+      rejectionCategory: 'schedule_conflict',
       rejectionReason: '  ',
       status: 'rejected',
     });
@@ -135,9 +157,23 @@ describe('CreateInquiryDto rejection reason', () => {
       rejectionReason: '일정 불가',
       status: 'rejected',
     });
+    const withoutCategory = await validateInput({ inquiredOn: '2026-11-23', status: 'rejected' });
 
-    expect(withoutReason.properties).toContain('rejectionReason');
+    expect(withoutReason.properties).toEqual([]);
+    expect(withoutReason.dto.rejectionReason).toBeNull();
     expect(withReason.properties).toEqual([]);
+    expect(withoutCategory.properties).toEqual(['rejectionCategory']);
+  });
+
+  it('limits the rejection reason to 1000 characters', async () => {
+    const { properties } = await validateInput({
+      inquiredOn: '2026-11-23',
+      rejectionCategory: 'other',
+      rejectionReason: '가'.repeat(1001),
+      status: 'rejected',
+    });
+
+    expect(properties).toEqual(['rejectionReason']);
   });
 
   it('requires a known rejection category when created as rejected', async () => {

@@ -33,9 +33,23 @@ describe('RejectInquiryDto', () => {
     ).toEqual(['rejectionCategory']);
   });
 
-  it('still requires a reason', async () => {
+  // ADR-0028: 사유 글은 선택이다. 비면 null로 저장한다.
+  it('accepts a category without a reason', async () => {
+    expect(await fieldsOf(RejectInquiryDto, { rejectionCategory: 'schedule_conflict' })).toEqual(
+      [],
+    );
+    const dto = plainToInstance(RejectInquiryDto, {
+      reason: '  ',
+      rejectionCategory: 'schedule_conflict',
+    });
+
+    expect(await validate(dto)).toEqual([]);
+    expect(dto.reason).toBeNull();
+  });
+
+  it('limits the reason to 1000 characters', async () => {
     expect(
-      await fieldsOf(RejectInquiryDto, { reason: '  ', rejectionCategory: 'schedule_conflict' }),
+      await fieldsOf(RejectInquiryDto, { reason: '가'.repeat(1001), rejectionCategory: 'other' }),
     ).toEqual(['reason']);
   });
 });
@@ -56,6 +70,25 @@ describe('UpdateInquiryDto rejection category', () => {
         ...base,
         rejectionCategory: 'price',
         rejectionReason: '새 사유',
+      }),
+    ).toEqual([]);
+  });
+
+  // ADR-0028 Q-3: 거절 사유 글을 null·빈 문자열로 보내면 지운다(종류는 함께 보낸다).
+  it('accepts clearing the rejection reason', async () => {
+    const dto = plainToInstance(UpdateInquiryDto, {
+      ...base,
+      rejectionCategory: 'price',
+      rejectionReason: '',
+    });
+
+    expect(await validate(dto)).toEqual([]);
+    expect(dto.rejectionReason).toBeNull();
+    expect(
+      await fieldsOf(UpdateInquiryDto, {
+        kakaoNickname: null,
+        rejectionCategory: 'price',
+        rejectionReason: null,
       }),
     ).toEqual([]);
   });

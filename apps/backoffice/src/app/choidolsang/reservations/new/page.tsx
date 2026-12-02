@@ -12,8 +12,9 @@ type NewReservationPageProps = {
   searchParams: Promise<{ inquiry?: string | string[]; date?: string | string[] }>;
 };
 
-// 예약은 항상 문의에서 만든다. 주소의 inquiry에 문의 번호가 온다.
-// 일정 화면에서 오면 date(YYYY-MM-DD)도 온다. 틀린 date는 없는 것처럼 무시한다.
+// 문의에서 예약을 만든다(문의 상세의 예약 진행). 주소의 inquiry에 문의 번호가 온다.
+// 일정에서 바로 예약하는 폼은 /choidolsang/schedule/new?type=reservation이다(ADR-0028).
+// date(YYYY-MM-DD)가 오면 행사 날짜를 그날로 채운다. 틀린 date는 없는 것처럼 무시한다.
 export default async function ChoidolsangNewReservationPage({
   searchParams,
 }: NewReservationPageProps) {
