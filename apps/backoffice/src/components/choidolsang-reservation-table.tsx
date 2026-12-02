@@ -4,6 +4,7 @@ import { CopyCodeButton } from '@/components/copy-code-button';
 import {
   type ListColumn,
   type ListHiddenFilter,
+  type ListMobileCard,
   type ListSelectFilter,
   type ListSummaryContext,
   ListTable,
@@ -28,6 +29,18 @@ import {
 } from '@/lib/choidolsang-reservations-api';
 import { formatWon } from '@/lib/money';
 import { FAINT_CLASS_NAME, TEXT_BUTTON_CLASS_NAME } from '@/lib/ui';
+
+/** 상태 배지. 행사 일시가 지난 예약중 예약은 '완료 필요'를 붙인다(색만으로 구분하지 않는다). */
+function ReservationStatusBadges({ reservation }: { reservation: Reservation }) {
+  return (
+    <>
+      <ReservationStatusBadge status={reservation.status} />
+      {reservation.needsCompletion ? (
+        <StatusBadge label={NEEDS_COMPLETION_LABEL} tone="idle" />
+      ) : null}
+    </>
+  );
+}
 
 const COLUMNS: ListColumn<Reservation>[] = [
   { key: 'code', label: '예약 번호', render: () => null },
@@ -83,11 +96,9 @@ const COLUMNS: ListColumn<Reservation>[] = [
   {
     key: 'status',
     label: '상태',
-    // 행사 일시가 지난 예약중 예약은 상태 옆에 '완료 필요'를 붙인다(색만으로 구분하지 않는다).
     render: (r) => (
       <span className="flex items-center gap-1.5">
-        <ReservationStatusBadge status={r.status} />
-        {r.needsCompletion ? <StatusBadge label={NEEDS_COMPLETION_LABEL} tone="idle" /> : null}
+        <ReservationStatusBadges reservation={r} />
       </span>
     ),
     sortField: 'status',
@@ -122,6 +133,24 @@ const HIDDEN_FILTERS: ListHiddenFilter[] = [
 /** 업무 완료가 필요한 행: 옅은 warning 바탕 */
 function getRowClassName(r: Reservation): string {
   return r.needsCompletion ? 'bg-[var(--warning-soft)]/50' : '';
+}
+
+/** 모바일 카드: 번호·행사 일시·상태 / 예약자 / 돌상 컨셉·아기 이름·최종 결제 금액·담당자 */
+function getMobileCard(r: Reservation): ListMobileCard {
+  const assignees = formatAssignees(r.assignees);
+
+  return {
+    badges: <ReservationStatusBadges reservation={r} />,
+    details: [
+      r.concept.name,
+      `아기 ${r.babyName}`,
+      formatWon(r.totalAmount),
+      `담당 ${assignees ?? ASSIGNEE_UNSET_LABEL}`,
+    ],
+    isHighlighted: r.needsCompletion,
+    meta: `행사 ${formatSeoulDateTime(r.eventAt)}`,
+    title: r.customerName,
+  };
 }
 
 /** 표 위 안내 줄: 'N건 업무 완료 필요' + 그것만 보기 / 전체 보기 */
@@ -171,6 +200,7 @@ export function ChoidolsangReservationTable() {
       hiddenFilters={HIDDEN_FILTERS}
       load={listReservations}
       minWidth="64rem"
+      mobileCard={getMobileCard}
       rowClassName={getRowClassName}
       rowLink={(r, listQuery) => ({
         extra: <CopyCodeButton code={r.code} label="예약 번호" />,

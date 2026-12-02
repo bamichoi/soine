@@ -8,6 +8,7 @@ import {
   type ListColumn,
   ListFilterBar,
   type ListLoadState,
+  type ListMobileCard,
   ListView,
 } from '@/components/list-table';
 import {
@@ -38,6 +39,21 @@ const DEFAULT_SORT_ORDERS: Record<InquirySortField, 'asc' | 'desc'> = {
   status: 'asc',
 };
 
+/** 희망 예약일시. 없으면 null */
+function formatDesiredReservationAt(inquiry: Inquiry): string | null {
+  return inquiry.desiredReservationAt ? formatSeoulDateTime(inquiry.desiredReservationAt) : null;
+}
+
+/** 희망 돌상 컨셉 이름. 숨김 삭제된 컨셉은 '(삭제됨)'을 붙인다. */
+function DesiredConceptName({ concept }: { concept: NonNullable<Inquiry['desiredConcept']> }) {
+  return (
+    <>
+      {concept.name}
+      {concept.isDeleted ? <span className="text-[var(--muted)]"> (삭제됨)</span> : null}
+    </>
+  );
+}
+
 const COLUMNS: ListColumn<Inquiry>[] = [
   // 문의 번호는 순서가 없는 무작위 코드라 정렬하지 않는다. 첫 열은 rowLink가 그린다.
   { className: 'w-40', key: 'code', label: '문의 번호', render: () => null },
@@ -67,9 +83,7 @@ const COLUMNS: ListColumn<Inquiry>[] = [
     label: '희망 예약일시',
     render: (inquiry) => (
       <span className="whitespace-nowrap tabular-nums">
-        {inquiry.desiredReservationAt
-          ? formatSeoulDateTime(inquiry.desiredReservationAt)
-          : EMPTY_VALUE}
+        {formatDesiredReservationAt(inquiry) ?? EMPTY_VALUE}
       </span>
     ),
     sortField: 'desiredReservationAt',
@@ -95,10 +109,7 @@ const COLUMNS: ListColumn<Inquiry>[] = [
     render: (inquiry) =>
       inquiry.desiredConcept ? (
         <p className="truncate" title={inquiry.desiredConcept.name}>
-          {inquiry.desiredConcept.name}
-          {inquiry.desiredConcept.isDeleted ? (
-            <span className="text-[var(--muted)]"> (삭제됨)</span>
-          ) : null}
+          <DesiredConceptName concept={inquiry.desiredConcept} />
         </p>
       ) : (
         EMPTY_VALUE
@@ -113,6 +124,23 @@ const COLUMNS: ListColumn<Inquiry>[] = [
     sortField: 'status',
   },
 ];
+
+/** 모바일 카드: 번호·문의 날짜·상태 / 문의 내용 첫 줄 / 희망 예약일시·장소·희망 컨셉 */
+function getMobileCard(inquiry: Inquiry): ListMobileCard {
+  return {
+    badges: <InquiryStatusBadge status={inquiry.status} />,
+    details: [
+      // 날짜가 둘이라 무슨 날짜인지 글로 붙인다(사용자 요청).
+      inquiry.desiredReservationAt ? `희망 예약 ${formatDesiredReservationAt(inquiry)}` : null,
+      inquiry.location,
+      inquiry.desiredConcept ? (
+        <DesiredConceptName concept={inquiry.desiredConcept} key="concept" />
+      ) : null,
+    ],
+    meta: `문의일 ${formatInquiryDate(inquiry.inquiredOn)}`,
+    title: getFirstLine(inquiry.content),
+  };
+}
 
 // '전체 항목'은 필터 바가 맨 앞에 붙인다.
 const SEARCH_OPTIONS = INQUIRY_SEARCH_FIELDS.filter((field) => field !== 'all').map((field) => ({
@@ -221,6 +249,7 @@ export function ChoidolsangInquiryTable() {
       hasFilter={hasFilter}
       listQuery={detailQuery}
       minWidth="60rem"
+      mobileCard={getMobileCard}
       onPage={(page) => updateQuery({ page })}
       onPageSize={(size) => updateQuery({ page: 1, size })}
       onRetry={() => setReloadKey((key) => key + 1)}
