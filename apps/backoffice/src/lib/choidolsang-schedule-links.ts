@@ -14,7 +14,7 @@ export const SCHEDULE_ENTRY_LABELS: Record<
   { title: string; description: string }
 > = {
   pending: {
-    description: '문의만 하고 아직 예약하지 않은 고객을 남겨요.',
+    description: '문의만 하고 결국 예약하지 않은 고객을 남겨요.',
     title: '예약하지 않은 고객 등록',
   },
   rejected: {
