@@ -2,12 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
 import { Icon } from '@/components/icon';
 import { Chip, Notice, PageHead } from '@/components/page-parts';
 import { Pagination } from '@/components/pagination';
 import { type ListQuery, type Paginated, parsePageSize, toListParams } from '@/lib/list-query';
 import {
+  CARD_CLASS_NAME,
   FOCUS_CLASS_NAME,
   PRIMARY_BUTTON_CLASS_NAME,
   SMALL_BUTTON_CLASS_NAME,
@@ -51,6 +52,23 @@ export type RowLink = {
   isName?: boolean;
 };
 
+/**
+ * 모바일(md 미만) 카드 한 장의 내용. 링크 주소·번호·aria-label은 rowLink를 그대로 쓴다.
+ * 1줄: 번호(rowLink.text, 고정폭)·meta와 오른쪽 badges, 2줄: title, 3줄: details를 ' · '로 잇는다.
+ */
+export type ListMobileCard = {
+  /** 1줄 번호 옆 옅은 글자 (날짜 등) */
+  meta?: ReactNode;
+  /** 1줄 오른쪽 배지 */
+  badges?: ReactNode;
+  /** 2줄 핵심 이름 */
+  title: ReactNode;
+  /** 3줄 보조 정보. 빈 값(null·'')은 뺀다 */
+  details?: ReactNode[];
+  /** 처리가 필요한 카드: 옅은 warning 바탕 (표의 rowClassName 강조와 같은 뜻) */
+  isHighlighted?: boolean;
+};
+
 /** 주소에서 읽어 API에 그대로 넘기는 필터. 고르기 UI 없이 안내 줄 등에서 켜고 끈다(예: needs=completion). */
 export type ListHiddenFilter = { param: string; values: string[] };
 
@@ -89,6 +107,8 @@ type ListTableProps<T extends { id: string }, D extends Paginated<T> = Paginated
   rowClassName?: (item: T) => string;
   /** 필터 바와 표 사이 안내 줄. 불러온 뒤에만 그린다 */
   summary?: (context: ListSummaryContext<D>) => ReactNode;
+  /** 있으면 모바일(md 미만)에서 표 대신 행마다 카드로 보인다 */
+  mobileCard?: (item: T) => ListMobileCard;
 };
 
 export type ListLoadState<T, D extends Paginated<T> = Paginated<T>> =
@@ -142,6 +162,98 @@ function ListRow<T>({
         </td>
       ))}
     </tr>
+  );
+}
+
+// 처리 필요 카드 바탕. 표(흰 카드 위 warning-soft 50%)와 같아 보이도록 흰 바탕과 섞는다.
+const MOBILE_CARD_HIGHLIGHT_CLASS_NAME =
+  'bg-[color-mix(in_srgb,var(--warning-soft)_50%,var(--surface))]';
+
+/** 모바일 카드 한 장. 카드 전체가 상세 링크이고, 안에 다른 버튼을 두지 않는다. */
+function MobileCardItem({ card, link }: { card: ListMobileCard; link: RowLink }) {
+  const detailsId = useId();
+  const details = (card.details ?? []).filter(
+    (detail) => detail !== null && detail !== undefined && detail !== '',
+  );
+  const hasFirstLine = !link.isName || card.meta || card.badges;
+
+  return (
+    <li>
+      <Link
+        aria-describedby={detailsId}
+        aria-label={link.label}
+        className={`block cursor-pointer rounded-[18px] px-4 py-3.5 transition hover:shadow-(--shadow-lift) [&_*]:cursor-pointer ${
+          card.isHighlighted ? MOBILE_CARD_HIGHLIGHT_CLASS_NAME : 'bg-[var(--surface)]'
+        } ${FOCUS_CLASS_NAME}`}
+        href={link.href}
+      >
+        <span className="block" id={detailsId}>
+          {hasFirstLine ? (
+            <span className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]/70">
+              <span className="flex min-w-0 items-center gap-2">
+                {link.isName ? null : (
+                  <span className="font-mono tracking-wide whitespace-nowrap" translate="no">
+                    {link.text}
+                  </span>
+                )}
+                {card.meta ? (
+                  <span className="truncate whitespace-nowrap tabular-nums">{card.meta}</span>
+                ) : null}
+              </span>
+              {card.badges ? (
+                <span className="flex shrink-0 items-center gap-1.5">{card.badges}</span>
+              ) : null}
+            </span>
+          ) : null}
+          <span
+            className={`block truncate text-[15px] font-bold text-[var(--foreground)] ${hasFirstLine ? 'mt-1' : ''}`}
+          >
+            {card.title}
+          </span>
+          {details.length > 0 ? (
+            <span className="mt-0.5 block truncate text-[13px] text-[var(--muted)]">
+              {details.map((detail, index) => (
+                // 보조 정보는 순서가 고정된 짧은 값이라 순서를 key로 쓴다.
+                // biome-ignore lint/suspicious/noArrayIndexKey: fixed-order detail items.
+                <span key={index}>
+                  {index > 0 ? ' · ' : null}
+                  {detail}
+                </span>
+              ))}
+            </span>
+          ) : null}
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+/** 모바일 카드 목록. 불러오는 중·없음·오류는 흰 카드 안 문구로 보인다. */
+function MobileCardList<T extends { id: string }>({
+  state,
+  mobileCard,
+  rowLink,
+  listQuery,
+  title,
+  message,
+}: {
+  state: ListLoadState<T>;
+  mobileCard: (item: T) => ListMobileCard;
+  rowLink: (item: T, listQuery: string) => RowLink;
+  listQuery: string;
+  title: string;
+  message: ReactNode;
+}) {
+  if (state.kind !== 'loaded' || state.data.items.length === 0) {
+    return <div className={`${CARD_CLASS_NAME} md:hidden`}>{message}</div>;
+  }
+
+  return (
+    <ul aria-label={title} className="flex flex-col gap-2 md:hidden">
+      {state.data.items.map((item) => (
+        <MobileCardItem card={mobileCard(item)} key={item.id} link={rowLink(item, listQuery)} />
+      ))}
+    </ul>
   );
 }
 
@@ -392,7 +504,15 @@ function StatusChips({
 
 type ListViewProps<T extends { id: string }> = Pick<
   ListTableProps<T>,
-  'title' | 'unit' | 'columns' | 'rowLink' | 'emptyText' | 'minWidth' | 'addLink' | 'rowClassName'
+  | 'title'
+  | 'unit'
+  | 'columns'
+  | 'rowLink'
+  | 'emptyText'
+  | 'minWidth'
+  | 'addLink'
+  | 'rowClassName'
+  | 'mobileCard'
 > & {
   /** 필터 바와 표 사이 안내 줄 */
   summary?: ReactNode;
@@ -437,8 +557,18 @@ export function ListView<T extends { id: string }>({
   pageSize,
   onPageSize,
   fixedLayout = false,
+  mobileCard,
 }: ListViewProps<T>) {
   const pagination = state.kind === 'loaded' ? state.data.pagination : null;
+  const message = (
+    <TableMessage
+      emptyText={emptyText}
+      hasFilter={hasFilter}
+      onRetry={onRetry}
+      state={state}
+      title={title}
+    />
+  );
 
   return (
     <section>
@@ -459,8 +589,22 @@ export function ListView<T extends { id: string }>({
 
       {summary}
 
+      {/* 모바일은 행마다 카드로 보여 옆으로 밀리지 않는다. 카드가 없는 목록은 표 그대로 둔다. */}
+      {mobileCard ? (
+        <MobileCardList
+          listQuery={listQuery}
+          message={message}
+          mobileCard={mobileCard}
+          rowLink={rowLink}
+          state={state}
+          title={title}
+        />
+      ) : null}
+
       {/* 표는 카드 안에서만 가로로 밀린다. */}
-      <div className="overflow-x-auto rounded-[18px] bg-[var(--surface)]">
+      <div
+        className={`overflow-x-auto rounded-[18px] bg-[var(--surface)] ${mobileCard ? 'hidden md:block' : ''}`}
+      >
         <table
           className={`w-full text-left text-sm ${fixedLayout ? 'table-fixed' : ''}`}
           style={{ minWidth }}
@@ -495,13 +639,7 @@ export function ListView<T extends { id: string }>({
               : null}
           </tbody>
         </table>
-        <TableMessage
-          emptyText={emptyText}
-          hasFilter={hasFilter}
-          onRetry={onRetry}
-          state={state}
-          title={title}
-        />
+        {message}
       </div>
 
       {pagination ? (
@@ -606,6 +744,7 @@ export function ListTable<T extends { id: string }, D extends Paginated<T> = Pag
   addLink,
   rowClassName,
   summary,
+  mobileCard,
 }: ListTableProps<T, D>) {
   const router = useRouter();
   const pathname = usePathname();
@@ -711,6 +850,7 @@ export function ListTable<T extends { id: string }, D extends Paginated<T> = Pag
       hasFilter={hasFilter}
       listQuery={queryKey ? `?${queryKey}` : ''}
       minWidth={minWidth}
+      mobileCard={mobileCard}
       onPage={(nextPage) => updateQuery({ page: nextPage })}
       onPageSize={(size) => updateQuery({ page: 1, size })}
       onRetry={retry}

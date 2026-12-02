@@ -90,6 +90,8 @@ export type ReservationCalendarItem = {
   code: string;
   eventAt: string;
   customerName: string;
+  /** 예약자 연락처 (숫자만) */
+  customerPhone: string;
   eventLocation: string;
   conceptName: string;
   status: ChoidolsangReservationStatus;
@@ -386,6 +388,7 @@ export class ChoidolsangReservationsService {
         code: true,
         concept: { select: { name: true } },
         customerName: true,
+        customerPhone: true,
         eventAt: true,
         eventLocation: true,
         status: true,
@@ -398,6 +401,7 @@ export class ChoidolsangReservationsService {
       code: reservation.code,
       conceptName: reservation.concept.name,
       customerName: reservation.customerName,
+      customerPhone: reservation.customerPhone,
       eventAt: reservation.eventAt.toISOString(),
       eventLocation: reservation.eventLocation,
       status: reservation.status,
@@ -469,7 +473,7 @@ export class ChoidolsangReservationsService {
         data: { ...data, code: inquiry.code, conceptId, inquiryId: inquiry.id },
       });
       await tx.choidolsangInquiry.update({
-        data: { rejectionReason: null, status: 'confirmed' },
+        data: { rejectionCategory: null, rejectionReason: null, status: 'confirmed' },
         where: { id: inquiry.id },
       });
 

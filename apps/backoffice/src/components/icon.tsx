@@ -23,6 +23,7 @@ const ICON_NAMES = [
   'eye',
   'eye-off',
   'file-text',
+  'folder',
   'gavel',
   'handshake',
   'help-circle',

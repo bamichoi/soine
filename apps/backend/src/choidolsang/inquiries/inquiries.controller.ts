@@ -60,7 +60,10 @@ export class ChoidolsangInquiriesController {
   @Post(':code/reject')
   @HttpCode(HttpStatus.OK)
   reject(@Param('code') code: string, @Body() body: RejectInquiryDto): Promise<InquiryDetail> {
-    return this.inquiriesService.reject(code, body.reason);
+    return this.inquiriesService.reject(code, {
+      category: body.rejectionCategory,
+      reason: body.reason,
+    });
   }
 
   @Post(':code/reopen')

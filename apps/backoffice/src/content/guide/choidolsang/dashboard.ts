@@ -1,9 +1,10 @@
 import type { GuideArticlePart } from '@/content/guide/types';
 
-// 지표 정의: Issue #67(사용자 확정 2026-12-01). 근거: apps/backend/src/choidolsang/dashboard/dashboard.service.ts.
+// 지표 정의: Issue #67(사용자 확정 2026-12-01), 중복 예약률(사용자 확정 2026-12-02, 일정 중복 사유만 ADR-0025). 근거: apps/backend/src/choidolsang/dashboard/dashboard.service.ts.
 export const choidolsangDashboardGuide: GuideArticlePart = {
-  checkedOn: '2026-12-01',
-  intro: '이번 달과 올해 달마다 문의가 예약으로 얼마나 이어졌는지 봐요.',
+  checkedOn: '2026-12-02',
+  intro:
+    '이번 달과 올해 달마다 문의가 예약으로 얼마나 이어졌는지, 일정이 겹쳐 거절한 문의가 얼마나 나왔는지 봐요.',
   scope: 'choidolsang',
   sections: [
     {
@@ -11,9 +12,11 @@ export const choidolsangDashboardGuide: GuideArticlePart = {
         '달은 문의 날짜(한국 날짜) 기준이에요. 숨김 삭제한 문의는 세지 않아요.',
         '예약을 만들었다가 취소환불한 문의도 예약으로 이어진 것으로 세요.',
         '비율은 반올림한 정수 %예요. 문의가 없는 달은 `-`로 보여요.',
+        '중복 예약률은 거절 사유 종류가 `일정 중복`인 문의만 세요. 가격·지역·연락 끊김·기타로 거절한 문의는 들어가지 않아요. 예약으로 이어진 문의보다 일정 중복 거절이 많으면 100%를 넘고, 예약이 없는 달은 `-`로 보여요.',
       ],
       does: [
         '예약 전환률은 그 달 문의 중 예약이 만들어진 문의의 비율이에요.',
+        '중복 예약률은 그 달 문의 중 거절 사유 종류가 `일정 중복`인 문의 수를, 같은 달 예약으로 이어진 문의 수로 나눈 값이에요. 달과 예약으로 이어진 문의는 예약 전환률과 같은 기준으로 세요.',
         '큰 숫자는 이번 달 수치이고, 아래 막대는 올해 1월부터 이번 달까지 달마다의 수치예요.',
       ],
       related: ['inquiries', 'reservations'],
@@ -21,7 +24,7 @@ export const choidolsangDashboardGuide: GuideArticlePart = {
       tasks: [
         {
           steps: [
-            '막대에 마우스를 올리거나 막대를 눌러 포커스하면 그 달 문의 수와 예약 수가 보여요.',
+            '막대에 마우스를 올리거나 막대를 눌러 포커스하면 그 달 건수가 보여요. 예약 전환률은 문의 수와 예약 수, 중복 예약률은 예약 수와 일정 중복 거절 수예요.',
           ],
           title: '달마다 수치 보기',
         },

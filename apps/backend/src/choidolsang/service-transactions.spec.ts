@@ -158,14 +158,20 @@ describe('ChoidolsangInquiriesService with an outer transaction', () => {
   it.each([
     [
       'create',
-      (tx: Transaction) => service.create({ content: '문의', inquiredOn: '2026-11-20' }, tx),
+      (tx: Transaction) =>
+        service.create({ content: '문의', inquiredOn: '2026-11-20', kakaoNickname: '하늘맘' }, tx),
     ],
     [
       'update',
       (tx: Transaction) =>
         service.update(
           '7K3FQ9AM',
-          { desiredConceptId: null, desiredReservationAt: null, location: null },
+          {
+            desiredConceptId: null,
+            desiredReservationAt: null,
+            kakaoNickname: '하늘맘',
+            location: null,
+          },
           tx,
         ),
     ],
@@ -184,7 +190,10 @@ describe('ChoidolsangInquiriesService with an outer transaction', () => {
           tx,
         ),
     ],
-    ['reject', (tx: Transaction) => service.reject('7K3FQ9AM', '사유', tx)],
+    [
+      'reject',
+      (tx: Transaction) => service.reject('7K3FQ9AM', { category: 'price', reason: '사유' }, tx),
+    ],
     ['reopen', (tx: Transaction) => service.reopen('7K3FQ9AM', tx)],
     ['findByCode', (tx: Transaction) => service.findByCode('7K3FQ9AM', tx)],
   ])('%s reads and writes only through tx', async (_name, run) => {
@@ -203,7 +212,10 @@ describe('ChoidolsangInquiriesService with an outer transaction', () => {
     tx.choidolsangInquiry.create.mockRejectedValueOnce(collision);
 
     await expect(
-      service.create({ content: '문의', inquiredOn: '2026-11-20' }, tx as unknown as Transaction),
+      service.create(
+        { content: '문의', inquiredOn: '2026-11-20', kakaoNickname: '하늘맘' },
+        tx as unknown as Transaction,
+      ),
     ).rejects.toBe(collision);
     expect(tx.choidolsangInquiry.create).toHaveBeenCalledTimes(1);
   });

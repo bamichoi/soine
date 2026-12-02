@@ -25,10 +25,20 @@ describe('DandelionCreateInquiryDto (C1)', () => {
       await fieldsOf(DandelionCreateInquiryDto, {
         content: '문의',
         inquiredOn: '2026-11-30',
+        kakaoNickname: '하늘맘',
+        rejectionCategory: 'price',
         rejectionReason: 'x',
         status: 'rejected',
       }),
-    ).toEqual(['rejectionReason', 'status']);
+    ).toEqual(['rejectionCategory', 'rejectionReason', 'status']);
+  });
+});
+
+describe('DandelionCreateInquiryDto (C1) nickname', () => {
+  it('requires a KakaoTalk nickname', async () => {
+    expect(
+      await fieldsOf(DandelionCreateInquiryDto, { content: '문의', inquiredOn: '2026-11-30' }),
+    ).toEqual(['kakaoNickname']);
   });
 });
 
@@ -37,10 +47,11 @@ describe('DandelionUpdateInquiryDto (C2)', () => {
     desiredConceptId: null,
     desiredReservationAt: null,
     expectedUpdatedAt: UPDATED_AT,
+    kakaoNickname: '하늘맘',
     location: null,
   };
 
-  it('accepts null values when all three keys are sent', async () => {
+  it('accepts null values when all keys are sent', async () => {
     expect(await fieldsOf(DandelionUpdateInquiryDto, complete)).toEqual([]);
   });
 
@@ -48,6 +59,7 @@ describe('DandelionUpdateInquiryDto (C2)', () => {
     'desiredReservationAt',
     'location',
     'desiredConceptId',
+    'kakaoNickname',
     'expectedUpdatedAt',
   ])('requires the %s key', async (key) => {
     const input: Record<string, unknown> = { ...complete };
@@ -65,6 +77,15 @@ describe('DandelionUpdateInquiryDto (C2)', () => {
     ).toEqual(['expectedUpdatedAt']);
   });
 
+  it('accepts an optional rejection category and refuses an unknown one', async () => {
+    expect(
+      await fieldsOf(DandelionUpdateInquiryDto, { ...complete, rejectionCategory: 'price' }),
+    ).toEqual([]);
+    expect(
+      await fieldsOf(DandelionUpdateInquiryDto, { ...complete, rejectionCategory: 'busy' }),
+    ).toEqual(['rejectionCategory']);
+  });
+
   it('still validates values that are not null', async () => {
     expect(
       await fieldsOf(DandelionUpdateInquiryDto, { ...complete, desiredConceptId: 'not-a-uuid' }),
@@ -73,17 +94,47 @@ describe('DandelionUpdateInquiryDto (C2)', () => {
 });
 
 describe('DandelionInquiryStatusDto (C3)', () => {
-  it('requires a reason to reject', async () => {
+  it('requires a category and a reason to reject', async () => {
     expect(
       await fieldsOf(DandelionInquiryStatusDto, { expectedStatus: 'pending', status: 'rejected' }),
-    ).toEqual(['reason']);
+    ).toEqual(['reason', 'rejectionCategory']);
     expect(
       await fieldsOf(DandelionInquiryStatusDto, {
         expectedStatus: 'pending',
         reason: '   ',
+        rejectionCategory: 'schedule_conflict',
         status: 'rejected',
       }),
     ).toEqual(['reason']);
+    expect(
+      await fieldsOf(DandelionInquiryStatusDto, {
+        expectedStatus: 'pending',
+        reason: '일정 불가',
+        rejectionCategory: 'schedule_conflict',
+        status: 'rejected',
+      }),
+    ).toEqual([]);
+  });
+
+  it('refuses an unknown rejection category', async () => {
+    expect(
+      await fieldsOf(DandelionInquiryStatusDto, {
+        expectedStatus: 'pending',
+        reason: '일정 불가',
+        rejectionCategory: 'busy',
+        status: 'rejected',
+      }),
+    ).toEqual(['rejectionCategory']);
+  });
+
+  it('refuses a rejection category to reopen', async () => {
+    expect(
+      await fieldsOf(DandelionInquiryStatusDto, {
+        expectedStatus: 'rejected',
+        rejectionCategory: 'price',
+        status: 'pending',
+      }),
+    ).toEqual(['rejectionCategory']);
   });
 
   it('refuses a reason to reopen (D-8)', async () => {

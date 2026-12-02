@@ -192,6 +192,8 @@ export type ReservationCalendarItem = {
   code: string;
   eventAt: string;
   customerName: string;
+  /** 예약자 연락처 (숫자만) */
+  customerPhone: string;
   eventLocation: string;
   conceptName: string;
   status: ReservationStatus;

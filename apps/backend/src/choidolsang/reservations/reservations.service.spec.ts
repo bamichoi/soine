@@ -134,7 +134,7 @@ describe('ChoidolsangReservationsService create', () => {
       }),
     });
     expect(mock.inquiry.update).toHaveBeenCalledWith({
-      data: { rejectionReason: null, status: 'confirmed' },
+      data: { rejectionCategory: null, rejectionReason: null, status: 'confirmed' },
       where: { id: 'inquiry-1' },
     });
     expect(result).toMatchObject({
