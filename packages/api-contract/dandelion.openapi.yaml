@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   description: |
     단델리온이 soine 초이돌상·굿플레이스 데이터를 바꿀 때 쓰는 전용 API (ADR-0020, ADR-0022).
-    업무 데이터를 읽는 API는 없다(CDC로 읽는다). 초이돌상(C1~C12), 굿플레이스(G1~G16), 공용 연결 확인(P1)을 연다.
+    업무 데이터를 읽는 API는 없다(CDC로 읽는다). 초이돌상(C1~C12), 굿플레이스(G1~G18), 공용 연결 확인(P1)을 연다.
 
     ## 경로
     기본 URL은 `https://<api>/integrations/dandelion/v1`이고, 요청 경로는 기본 URL + 아래 `paths` 키다.
@@ -49,7 +49,7 @@ info:
     GET이라 본문·`Content-Type`이 없고, 서명 문자열의 본문 해시는 빈 본문 해시다. `Idempotency-Key`는 요청마다 새 값을 붙인다
     (읽기라 멱등 결과는 저장하지 않는다). 감사 로그에는 `openapi.get`으로 남는다.
     서비스마다 문서가 따로 있다. `GET /choidolsang/openapi.json`은 `/choidolsang/` 아래 작업(C1~C12)과 P1,
-    `GET /goodplace/openapi.json`은 `/goodplace/` 아래 작업(G1~G16)과 P1만 담는다. 경로의 서비스와 서명 키의 서비스가 다르면 403 `service_not_allowed`다.
+    `GET /goodplace/openapi.json`은 `/goodplace/` 아래 작업(G1~G18)과 P1만 담는다. 경로의 서비스와 서명 키의 서비스가 다르면 403 `service_not_allowed`다.
     명세 문서 자신(`GET /{service}/openapi.json`)은 액션이 아니므로 돌려주는 목록에서 뺀다.
     문서 안 `$ref`는 모두 같은 문서 안(`#/components/...`)만 가리킨다.
 
@@ -63,7 +63,7 @@ info:
     - `POST /ping`, `GET /{service}/openapi.json`은 저장하지 않는다.
 
     ## 실행자(actor)·실행 정보(context) (ADR-0021 결정 7)
-    데이터를 바꾸는 요청(C1~C12, G1~G16) 본문 맨 위에 `actor: { id, name? }`와 선택 `context: { run_id?, action_request_id? }`를 둔다.
+    데이터를 바꾸는 요청(C1~C12, G1~G18) 본문 맨 위에 `actor: { id, name? }`와 선택 `context: { run_id?, action_request_id? }`를 둔다.
     soine은 업무 처리 전에 두 필드를 떼어 검증하고 감사 로그에 남긴다(업무 필드 검증에는 들어가지 않는다).
     - `actor.id`는 soine 관리자 id(UUID). 그 직원이 있고 키 서비스 권한이 있어야 한다(아니면 403 `actor_not_allowed`).
     - 감사 로그의 직원 이름은 본문 `actor.name`이 아니라 받을 때의 soine 이름이다.
@@ -633,7 +633,7 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  # ─── 굿플레이스 (ADR-0022 결정 4, G1~G16) ───
+  # ─── 굿플레이스 (ADR-0022 결정 4, G1~G18) ───
   # 금액은 모두 만원 단위 정수다(초이돌상은 원 단위).
 
   /goodplace/customers:
@@ -766,9 +766,12 @@ paths:
       operationId: createMeeting
       summary: 미팅 추가
       description: |
-        G5. 고객의 미팅(케이스)을 하나 추가한다. 상태는 미팅중(`meeting`)으로 시작하고, 미팅 내용(content)이
-        로그의 첫 기록(미팅 날짜)이 된다. 없는 고객이면 404(`details.resource = customer`).
-        희망 평수 최소가 최대보다 크면 422 `pyeong_range_invalid`. 금액은 만원 단위다. 미팅은 지우지 않는다(중단 G11로 정리).
+        G5. 고객의 미팅(케이스)을 하나 추가한다. 상태는 미팅중(`meeting`)으로 시작한다.
+        필수는 고객(customerId)·미팅 이름(title)·첫 미팅 일시(meetAt)뿐이고, 나머지 자세한 항목은 키를 빼거나 null로 보낼 수 있다
+        (나중에 G6으로 채운다). 첫 미팅 일시(meetAt)로 첫 미팅 일정을 함께 만들고 응답 scheduleId로 돌려준다.
+        미팅 내용(content)이 있으면 로그의 첫 기록(첫 미팅 날짜)이 되고, 없으면 기록 없이 만들어 recordId = null이다.
+        없는 고객이면 404(`details.resource = customer`). 희망 평수는 둘 다 있을 때 최소가 최대보다 크면 422 `pyeong_range_invalid`.
+        금액은 만원 단위다. 미팅은 지우지 않는다(중단 G11로 정리).
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -788,7 +791,7 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [meetingId, code, status, recordId, updatedAt]
+                    required: [meetingId, code, status, recordId, scheduleId, updatedAt]
                     properties:
                       meetingId: { type: string, format: uuid }
                       code: { type: string, description: 케이스 번호 }
@@ -796,7 +799,11 @@ paths:
                       recordId:
                         type: [string, 'null']
                         format: uuid
-                        description: 첫 기록(미팅 내용) id
+                        description: 첫 기록(미팅 내용) id. 미팅 내용을 보내지 않았으면 null
+                      scheduleId:
+                        type: string
+                        format: uuid
+                        description: 함께 만든 첫 미팅 일정 id (G18의 scheduleId)
                       updatedAt: { type: string, format: date-time }
         default:
           $ref: '#/components/responses/Error'
@@ -807,7 +814,11 @@ paths:
       summary: 미팅 수정
       description: |
         G6. 미팅 항목을 전체 교체한다. 고객과 상태는 바꾸지 않는다. 받은 updatedAt을 expectedUpdatedAt으로 보낸다.
-        희망 평수 최소가 최대보다 크면 422 `pyeong_range_invalid`. 금액은 만원 단위다.
+        선택 항목도 키는 모두 보내야 하고(빠지면 400), 값 null은 그 항목을 비운다.
+        meetAt은 첫 미팅 일시다. 지금 첫 미팅 일시와 다르면 첫 미팅 일정의 시각을 그 값으로 고치고(같으면 일정은 그대로),
+        그때 진행중단 미팅이면 409 `STATE_CHANGED`, 같은 미팅에 같은 시각 일정이 있으면 409 `ALREADY_EXISTS`다.
+        두 번째 이후 일정은 G17·G18로 다룬다. 일정을 바꿔 첫 미팅 일시가 바뀌면 미팅 updatedAt도 바뀐다.
+        희망 평수는 둘 다 있을 때 최소가 최대보다 크면 422 `pyeong_range_invalid`. 금액은 만원 단위다.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/MeetingId'
@@ -834,6 +845,65 @@ paths:
                       code: { type: string, description: 케이스 번호 }
                       status: { $ref: '#/components/schemas/MeetingStatus' }
                       updatedAt: { type: string, format: date-time }
+        default:
+          $ref: '#/components/responses/Error'
+
+  /goodplace/meetings/{meetingId}/schedules:
+    post:
+      operationId: addMeetingSchedule
+      summary: 미팅 일정 추가
+      description: |
+        G17. 미팅에 일정(다음 만남)을 하나 더한다. 지난 시각도 된다(뒤늦게 적기). 일정을 더해도 미팅 기록은 만들지 않는다.
+        더한 일정이 지금 첫 미팅 일시보다 이르면 첫 미팅 일시(meetings.meetAt)가 그 시각으로 바뀐다.
+        진행중단 미팅이면 409 `STATE_CHANGED`(미팅 재개 G12 뒤에 더한다), 같은 미팅에 같은 시각 일정이 있으면 409 `ALREADY_EXISTS`.
+        없는 미팅이면 404(`details.resource = meeting`). 일정 지우기는 연동으로 열지 않는다(백오피스에서만).
+        되돌릴 수 있다(G18로 고친다).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/MeetingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MeetingScheduleAddInput'
+      responses:
+        '201':
+          description: 추가됨
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetingScheduleResult'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /goodplace/meetings/{meetingId}/schedules/{scheduleId}:
+    put:
+      operationId: updateMeetingSchedule
+      summary: 미팅 일정 수정
+      description: |
+        G18. 미팅 일정의 일시·메모를 전체 교체한다(memo 키는 꼭 보내고 null이면 비운다). 지난 일정도 고칠 수 있다.
+        expectedUpdatedAt은 그 일정(G5·G17 응답의 updatedAt)의 수정 시각이고, 다르면 409 `STATE_CHANGED`.
+        고친 뒤 가장 이른 일정 시각이 첫 미팅 일시(meetings.meetAt)가 된다.
+        진행중단 미팅이면 409 `STATE_CHANGED`, 같은 미팅에 같은 시각의 다른 일정이 있으면 409 `ALREADY_EXISTS`.
+        다른 미팅의 일정 id면 404(`details.resource = schedule`). 되돌릴 수 있다.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/MeetingId'
+        - $ref: '#/components/parameters/MeetingScheduleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MeetingScheduleUpdateInput'
+      responses:
+        '200':
+          description: 수정됨
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetingScheduleResult'
         default:
           $ref: '#/components/responses/Error'
 
@@ -1301,6 +1371,12 @@ components:
       in: path
       required: true
       description: 굿플레이스 미팅 기록 id
+      schema: { type: string, format: uuid }
+    MeetingScheduleId:
+      name: scheduleId
+      in: path
+      required: true
+      description: 굿플레이스 미팅 일정 id
       schema: { type: string, format: uuid }
     ContractId:
       name: contractId
@@ -1774,105 +1850,170 @@ components:
             status: { $ref: '#/components/schemas/ListingStatus' }
             updatedAt: { type: string, format: date-time }
     # 미팅 추가(G5)와 수정(G6)은 같은 미팅 항목을 받는다(시험이 공통 항목이 같은지 확인한다).
+    # 필수는 고객·미팅 이름·첫 미팅 일시뿐이다(ADR-0026 9절). G5는 선택 항목 키를 뺄 수 있고, G6은 키를 모두 보낸다(값 null 허용).
     MeetingCreateInput:
       type: object
       additionalProperties: false
-      required: [customerId, content, title, interestArea, desiredBusiness, desiredPyeongMin, desiredPyeongMax, desiredFloor, desiredRent, maxDeposit, maxPremium, inflowSource, meetAt]
+      required: [customerId, title, meetAt]
       properties:
         actor: { $ref: '#/components/schemas/Actor' }
         context: { $ref: '#/components/schemas/RunContext' }
         customerId: { type: string, format: uuid, description: 미팅을 만들 고객 id }
         content:
-          type: string
-          minLength: 1
+          type: [string, 'null']
           maxLength: 5000
-          description: 미팅 내용(로그의 첫 기록). 앞뒤 공백은 지운다.
-        title: { type: string, minLength: 1, maxLength: 100, description: 미팅 제목 }
-        interestArea: { type: string, minLength: 1, maxLength: 200, description: 관심 상권 }
-        desiredBusiness: { type: string, minLength: 1, maxLength: 200, description: 희망 업종 }
+          description: 미팅 내용(선택). 있으면 로그의 첫 기록이 된다. 앞뒤 공백은 지우고, 비면 기록을 만들지 않는다.
+        title: { type: string, minLength: 1, maxLength: 100, description: 미팅 제목(필수) }
+        interestArea:
+          type: [string, 'null']
+          maxLength: 200
+          description: 관심 상권(선택). 빈 글·null이면 비운다.
+        desiredBusiness:
+          type: [string, 'null']
+          maxLength: 200
+          description: 희망 업종(선택). 빈 글·null이면 비운다.
         desiredPyeongMin:
-          type: number
+          type: [number, 'null']
           minimum: 0.01
           maximum: 100000
-          description: 희망 평수 최소(평, 소수 둘째 자리까지). 최대보다 크면 422 pyeong_range_invalid
+          description: 희망 평수 최소(선택, 평, 소수 둘째 자리까지). 하나만 넣어도 되고, 둘 다 있을 때 최대보다 크면 422 pyeong_range_invalid
         desiredPyeongMax:
-          type: number
+          type: [number, 'null']
           minimum: 0.01
           maximum: 100000
-          description: 희망 평수 최대(평, 소수 둘째 자리까지)
-        desiredFloor: { type: string, minLength: 1, maxLength: 50, description: 희망 층 }
+          description: 희망 평수 최대(선택, 평, 소수 둘째 자리까지)
+        desiredFloor:
+          type: [string, 'null']
+          maxLength: 50
+          description: 희망 층(선택). 빈 글·null이면 비운다.
         desiredRent:
-          type: integer
+          type: [integer, 'null']
           minimum: 0
           maximum: 10000000
-          description: 희망 임대료(만원 단위 정수)
+          description: 희망 임대료(선택, 만원 단위 정수)
         maxDeposit:
-          type: integer
+          type: [integer, 'null']
           minimum: 0
           maximum: 10000000
-          description: 최대 보증금(만원 단위 정수)
+          description: 최대 보증금(선택, 만원 단위 정수). 예산은 최대 보증금과 최대 권리금이 둘 다 있을 때만 계산한다
         maxPremium:
-          type: integer
+          type: [integer, 'null']
           minimum: 0
           maximum: 10000000
-          description: 최대 권리금(만원 단위 정수)
+          description: 최대 권리금(선택, 만원 단위 정수)
         inflowSource:
-          type: string
-          enum: [naver_land, instagram, other]
-          description: 유입 경로(네이버 부동산·인스타그램·기타)
+          type: [string, 'null']
+          enum: [naver_land, instagram, other, null]
+          description: 유입 경로(선택. 네이버 부동산·인스타그램·기타)
         inflowSourceDetail:
           type: [string, 'null']
           minLength: 1
           maxLength: 100
           description: 유입 경로 상세. inflowSource가 other일 때 필수, 아니면 저장하지 않는다(null).
-        meetAt: { type: string, format: date-time, description: 미팅 일시(시간대 포함) }
+        meetAt:
+          type: string
+          format: date-time
+          description: 첫 미팅 일시(필수, 시간대 포함). 미팅 일정 중 가장 이른 시각이다
     MeetingUpdateInput:
       type: object
       additionalProperties: false
-      required: [title, interestArea, desiredBusiness, desiredPyeongMin, desiredPyeongMax, desiredFloor, desiredRent, maxDeposit, maxPremium, inflowSource, meetAt, expectedUpdatedAt]
+      required: [title, interestArea, desiredBusiness, desiredPyeongMin, desiredPyeongMax, desiredFloor, desiredRent, maxDeposit, maxPremium, inflowSource, inflowSourceDetail, meetAt, expectedUpdatedAt]
       properties:
         actor: { $ref: '#/components/schemas/Actor' }
         context: { $ref: '#/components/schemas/RunContext' }
-        title: { type: string, minLength: 1, maxLength: 100, description: 미팅 제목 }
-        interestArea: { type: string, minLength: 1, maxLength: 200, description: 관심 상권 }
-        desiredBusiness: { type: string, minLength: 1, maxLength: 200, description: 희망 업종 }
+        title: { type: string, minLength: 1, maxLength: 100, description: 미팅 제목(필수) }
+        interestArea:
+          type: [string, 'null']
+          maxLength: 200
+          description: 관심 상권(선택). 빈 글·null이면 비운다.
+        desiredBusiness:
+          type: [string, 'null']
+          maxLength: 200
+          description: 희망 업종(선택). 빈 글·null이면 비운다.
         desiredPyeongMin:
-          type: number
+          type: [number, 'null']
           minimum: 0.01
           maximum: 100000
-          description: 희망 평수 최소(평, 소수 둘째 자리까지). 최대보다 크면 422 pyeong_range_invalid
+          description: 희망 평수 최소(선택, 평, 소수 둘째 자리까지). 하나만 넣어도 되고, 둘 다 있을 때 최대보다 크면 422 pyeong_range_invalid
         desiredPyeongMax:
-          type: number
+          type: [number, 'null']
           minimum: 0.01
           maximum: 100000
-          description: 희망 평수 최대(평, 소수 둘째 자리까지)
-        desiredFloor: { type: string, minLength: 1, maxLength: 50, description: 희망 층 }
+          description: 희망 평수 최대(선택, 평, 소수 둘째 자리까지)
+        desiredFloor:
+          type: [string, 'null']
+          maxLength: 50
+          description: 희망 층(선택). 빈 글·null이면 비운다.
         desiredRent:
-          type: integer
+          type: [integer, 'null']
           minimum: 0
           maximum: 10000000
-          description: 희망 임대료(만원 단위 정수)
+          description: 희망 임대료(선택, 만원 단위 정수)
         maxDeposit:
-          type: integer
+          type: [integer, 'null']
           minimum: 0
           maximum: 10000000
-          description: 최대 보증금(만원 단위 정수)
+          description: 최대 보증금(선택, 만원 단위 정수). 예산은 최대 보증금과 최대 권리금이 둘 다 있을 때만 계산한다
         maxPremium:
-          type: integer
+          type: [integer, 'null']
           minimum: 0
           maximum: 10000000
-          description: 최대 권리금(만원 단위 정수)
+          description: 최대 권리금(선택, 만원 단위 정수)
         inflowSource:
-          type: string
-          enum: [naver_land, instagram, other]
-          description: 유입 경로(네이버 부동산·인스타그램·기타)
+          type: [string, 'null']
+          enum: [naver_land, instagram, other, null]
+          description: 유입 경로(선택. 네이버 부동산·인스타그램·기타)
         inflowSourceDetail:
           type: [string, 'null']
           minLength: 1
           maxLength: 100
           description: 유입 경로 상세. inflowSource가 other일 때 필수, 아니면 저장하지 않는다(null).
-        meetAt: { type: string, format: date-time, description: 미팅 일시(시간대 포함) }
+        meetAt:
+          type: string
+          format: date-time
+          description: 첫 미팅 일시(필수, 시간대 포함). 미팅 일정 중 가장 이른 시각이다
         expectedUpdatedAt: { $ref: '#/components/schemas/ExpectedUpdatedAt' }
+    # 미팅 일정 더하기(G17)와 고치기(G18, ADR-0026 결정 7). memo 키는 꼭 보낸다(값 null 허용).
+    MeetingScheduleAddInput:
+      type: object
+      additionalProperties: false
+      required: [meetAt, memo]
+      properties:
+        actor: { $ref: '#/components/schemas/Actor' }
+        context: { $ref: '#/components/schemas/RunContext' }
+        meetAt: { type: string, format: date-time, description: 미팅 일시(시간대 포함) }
+        memo:
+          type: [string, 'null']
+          maxLength: 1000
+          description: 메모(장소, 같이 볼 매물 등). null이나 빈 글이면 비운다. 키는 꼭 보낸다.
+    MeetingScheduleUpdateInput:
+      type: object
+      additionalProperties: false
+      required: [meetAt, memo, expectedUpdatedAt]
+      properties:
+        actor: { $ref: '#/components/schemas/Actor' }
+        context: { $ref: '#/components/schemas/RunContext' }
+        meetAt: { type: string, format: date-time, description: 미팅 일시(시간대 포함) }
+        memo:
+          type: [string, 'null']
+          maxLength: 1000
+          description: 메모(장소, 같이 볼 매물 등). null이나 빈 글이면 비운다. 키는 꼭 보낸다.
+        expectedUpdatedAt: { $ref: '#/components/schemas/ExpectedUpdatedAt' }
+    MeetingScheduleResult:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [meetingId, scheduleId, meetAt, updatedAt]
+          properties:
+            meetingId: { type: string, format: uuid }
+            scheduleId: { type: string, format: uuid }
+            meetAt: { type: string, format: date-time, description: 일정의 미팅 일시 }
+            updatedAt:
+              type: string
+              format: date-time
+              description: 일정(meeting_schedules)의 수정 시각. 일정 수정(G18)의 expectedUpdatedAt으로 쓴다.
     MeetingRecordResult:
       type: object
       required: [data]

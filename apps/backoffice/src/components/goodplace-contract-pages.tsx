@@ -8,6 +8,7 @@ import { GoodplaceStatusBadge } from '@/components/goodplace-status-badge';
 import {
   type ListColumn,
   type ListHiddenFilter,
+  type ListMobileCard,
   type ListSummaryContext,
   ListTable,
 } from '@/components/list-table';
@@ -26,6 +27,7 @@ import {
 } from '@/lib/goodplace-cases-api';
 import { formatManwon } from '@/lib/goodplace-format';
 import { parseRouteCode } from '@/lib/goodplace-route';
+import { readScheduleDate } from '@/lib/goodplace-schedule-links';
 import { CONTRACT_STATUS_LABELS, CONTRACT_STATUSES } from '@/lib/goodplace-status';
 import { TEXT_BUTTON_CLASS_NAME } from '@/lib/ui';
 
@@ -105,6 +107,29 @@ function getRowClassName(c: ContractSummary): string {
   return c.needsAction ? 'bg-[var(--warning-soft)]/50' : '';
 }
 
+/** 모바일 카드: 번호·계약일·상태(처리 필요) / 대상 매물 / 임차인·수수료·잔금·잔금일 */
+function getMobileCard(c: ContractSummary): ListMobileCard {
+  return {
+    badges: (
+      <>
+        <GoodplaceStatusBadge label={CONTRACT_STATUS_LABELS[c.status]} status={c.status} />
+        {c.needsAction ? <StatusBadge label={NEEDS_ACTION_LABEL} tone="idle" /> : null}
+      </>
+    ),
+    details: [
+      `임차인 ${c.customer.name}`,
+      <span className="font-bold text-[var(--foreground)]" key="commission">
+        수수료 {formatManwon(c.commission)}
+      </span>,
+      `잔금 ${formatManwon(c.balance)}`,
+      `잔금일 ${formatInquiryDate(c.balanceDueOn)}`,
+    ],
+    isHighlighted: c.needsAction,
+    meta: `계약일 ${formatInquiryDate(c.contractedOn)}`,
+    title: c.listing.name,
+  };
+}
+
 /** 표 위 안내 줄: 'N건 계약 처리 필요' + 이것만 보기 / 전체 보기 */
 function NeedsActionSummary({
   data,
@@ -148,6 +173,7 @@ export function GoodplaceContractTable() {
       hiddenFilters={HIDDEN_FILTERS}
       load={listContracts}
       minWidth="68rem"
+      mobileCard={getMobileCard}
       rowClassName={getRowClassName}
       rowLink={(c) => ({
         extra: <CopyCodeButton code={c.caseCode} label="케이스 번호" />,
@@ -174,6 +200,8 @@ export function GoodplaceNewContract() {
   const searchParams = useSearchParams();
   const meetingCode = parseRouteCode(searchParams.get('meeting') ?? '');
   const listingCode = parseRouteCode(searchParams.get('listing') ?? '');
+  // 일정 날짜 모달의 [새 계약]에서 오면 ?date=. 틀리면 없는 것처럼 둔다.
+  const contractedOn = readScheduleDate(searchParams.get('date'));
 
   if (!meetingCode) {
     return <Notice text="계약은 미팅 상세의 계약 진행에서 만들 수 있습니다." />;
@@ -183,7 +211,12 @@ export function GoodplaceNewContract() {
     <DataLoader load={getMeeting} loadKey={meetingCode} noun="미팅">
       {(meeting) =>
         meeting.canStartContract ? (
-          <GoodplaceContractForm initialListingCode={listingCode} meeting={meeting} mode="create" />
+          <GoodplaceContractForm
+            initialContractedOn={contractedOn}
+            initialListingCode={listingCode}
+            meeting={meeting}
+            mode="create"
+          />
         ) : (
           <Notice text="이 미팅은 지금 계약을 만들 수 없는 상태입니다." />
         )

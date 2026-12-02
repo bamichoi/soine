@@ -2,7 +2,8 @@
 
 import { CopyCodeButton } from '@/components/copy-code-button';
 import { GoodplaceStatusBadge } from '@/components/goodplace-status-badge';
-import { type ListColumn, ListTable } from '@/components/list-table';
+import { type ListColumn, type ListMobileCard, ListTable } from '@/components/list-table';
+import { formatInquiryDate } from '@/lib/choidolsang-inquiries-api';
 import { formatArea, formatManwon } from '@/lib/goodplace-format';
 import { type GoodplaceListing, listGoodplaceListings } from '@/lib/goodplace-listings-api';
 import { LISTING_STATUS_LABELS, LISTING_STATUSES } from '@/lib/goodplace-status';
@@ -73,6 +74,25 @@ const STATUS_OPTIONS = LISTING_STATUSES.map((value) => ({
   value,
 }));
 
+/** 모바일 카드: 번호·등록일·상태 / 매물 이름 / 주소·면적·층·보증금·임대료·권리금 */
+function getMobileCard(l: GoodplaceListing): ListMobileCard {
+  return {
+    badges: <GoodplaceStatusBadge label={LISTING_STATUS_LABELS[l.status]} status={l.status} />,
+    details: [
+      l.address,
+      formatArea(l.areaM2),
+      l.floor,
+      `보증금 ${formatManwon(l.deposit)}`,
+      `임대료 ${formatManwon(l.rent)}`,
+      <span className="font-bold text-[var(--foreground)]" key="premium">
+        권리금 {formatManwon(l.premium)}
+      </span>,
+    ],
+    meta: `등록일 ${formatInquiryDate(l.createdAt.slice(0, 10))}`,
+    title: l.name,
+  };
+}
+
 export function GoodplaceListingTable() {
   return (
     <ListTable
@@ -82,6 +102,7 @@ export function GoodplaceListingTable() {
       emptyText="아직 등록된 매물이 없습니다."
       load={listGoodplaceListings}
       minWidth="70rem"
+      mobileCard={getMobileCard}
       rowLink={(l) => ({
         extra: <CopyCodeButton code={l.code} label="매물 번호" />,
         href: `/goodplace/listings/${l.code}`,

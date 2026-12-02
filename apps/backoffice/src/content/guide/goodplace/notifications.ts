@@ -2,7 +2,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 
 // 굿플레이스 알림 종류 (ADR-0016). 공통 알림 글(common/notifications.ts) 뒤에 이어 붙는다.
 export const goodplaceNotificationsGuide: GuideArticlePart = {
-  checkedOn: '2026-12-01',
+  checkedOn: '2026-12-02',
   intro: '굿플레이스에서 오는 알림 종류예요.',
   scope: 'goodplace',
   sections: [
@@ -26,8 +26,9 @@ export const goodplaceNotificationsGuide: GuideArticlePart = {
     },
     {
       does: [
-        '미팅중이거나 계약취소 뒤 이어지는 미팅에서 마지막 기록 날짜로부터 7일이 지나면 알림이 하나 와요. 제목은 「미팅 이름」 미팅을 한 지 7일이 지났어요예요.',
-        '마지막 기록 날짜 7일 뒤 0시(한국 시각)부터 떠요. 새 기록을 남기거나 계약을 시작하거나 미팅을 중단하면 사라지고, 새 기록 뒤로 다시 7일이 지나면 한 번 더 와요.',
+        '미팅중이거나 계약취소 뒤 이어지는 미팅에서 마지막으로 만난 날로부터 7일이 지나면 알림이 하나 와요. 제목은 「미팅 이름」 미팅을 한 지 7일이 지났어요예요.',
+        '마지막으로 만난 날은 마지막 미팅 기록 날짜와 지난 미팅 일정 날짜 중 늦은 날이에요. 그날 7일 뒤 0시(한국 시각)부터 떠요.',
+        '다음 미팅 일정(오늘 포함)을 잡아 두면 알림이 오지 않아요. 새 기록을 남기거나, 다음 미팅을 잡거나, 계약을 시작하거나, 미팅을 중단하면 사라지고, 그 뒤로 다시 7일이 지나면 한 번 더 와요.',
       ],
       related: ['meetings'],
       tasks: [
@@ -35,6 +36,7 @@ export const goodplaceNotificationsGuide: GuideArticlePart = {
           steps: [
             '알림을 눌러 그 미팅 상세로 가요.',
             '고객과 이야기한 것이 있으면 `미팅 내용`의 `기록 추가`로 남겨요.',
+            '다시 만나기로 했으면 `미팅 일정`의 `일정 추가`로 다음 미팅을 잡아요.',
             '더 진행하지 않을 미팅이면 `미팅 중단`을 눌러요.',
           ],
           title: '미팅 7일 알림을 받았을 때',

@@ -2,6 +2,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 
 // 초이돌상 업무 흐름 (기획 문서 3-2). 근거: ADR-0004·0006·0007·0012·0013,
 // choidolsang-inquiry-detail.tsx, choidolsang-reservation-detail.tsx, reservation-cancel-dialog.tsx,
+// choidolsang-day-dialog.tsx, month-calendar.tsx,
 // apps/backend/src/choidolsang/reservations/refund-policy.ts.
 export const choidolsangFlowGuide: GuideArticlePart = {
   checkedOn: '2026-12-02',
@@ -29,8 +30,8 @@ export const choidolsangFlowGuide: GuideArticlePart = {
       tasks: [
         {
           steps: [
-            '`문의`에서 `문의 추가`를 눌러요.',
-            '문의 날짜와 문의 내용을 적고, 알면 희망 예약일시, 장소, 희망 돌상 컨셉도 적어요.',
+            '`문의`에서 `문의 추가`를 눌러요. 일정 화면의 `문의 추가`를 눌러도 돼요.',
+            '문의 날짜, 카카오톡 닉네임, 문의 내용을 적고, 알면 희망 예약일시, 장소, 희망 돌상 컨셉도 적어요.',
             '`저장`을 눌러요. 문의는 대기로 시작해요.',
             '고객과 다시 이야기하면 문의 상세의 `기록 추가`로 내용을 이어서 남겨요.',
           ],
@@ -48,8 +49,10 @@ export const choidolsangFlowGuide: GuideArticlePart = {
       title: '문의 받기',
     },
     {
-      does: ['고객이 예약하기로 하면 문의에서 예약을 만들어요.'],
-      related: ['reservations'],
+      does: [
+        '고객이 예약하기로 하면 문의에서 예약을 만들어요. 문의 상세에서 시작해도 되고, 일정에서 날짜를 골라 시작해도 돼요.',
+      ],
+      related: ['reservations', 'schedule'],
       tasks: [
         {
           steps: [
@@ -58,6 +61,15 @@ export const choidolsangFlowGuide: GuideArticlePart = {
             '`예약 확정`을 눌러요. 예약은 예약중으로 시작하고, 문의는 예약확정이 돼요.',
           ],
           title: '예약 만들기',
+        },
+        {
+          steps: [
+            '`일정`에서 행사 날짜를 눌러 그날 창을 열어요.',
+            '`예약 일정 추가`를 누르고 문의 번호나 카카오톡 닉네임으로 문의를 찾아요.',
+            '`이 문의로 예약 일정 추가`를 눌러요. 행사 날짜가 그날로 채워진 예약 확정 화면이 열려요.',
+            '나머지를 채우고 `예약 확정`을 눌러요. 그날 창으로 돌아와 새 예약이 보여요.',
+          ],
+          title: '일정에서 예약 만들기',
         },
       ],
       title: '예약 확정',

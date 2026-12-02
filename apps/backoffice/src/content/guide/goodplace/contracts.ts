@@ -2,7 +2,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 
 // 기획 문서 6-2 초안. 문장을 바꿔야 하면 팀장을 거쳐 기획담당에게 알린다.
 export const goodplaceContractsGuide: GuideArticlePart = {
-  checkedOn: '2026-11-30',
+  checkedOn: '2026-12-02',
   intro: '미팅에서 맺은 임대차 계약을 모아 보고, 잔금일에 완료하거나 취소해요.',
   scope: 'goodplace',
   sections: [
@@ -16,6 +16,7 @@ export const goodplaceContractsGuide: GuideArticlePart = {
       does: [
         '모든 계약을 보여 줘요. 처리가 필요한 계약이 맨 위에, 그 아래는 계약일이 최근인 것부터 와요.',
         '케이스 번호, 임차인, 대상 매물, 임대인으로 찾고, 상태로 걸러 볼 수 있어요.',
+        '모바일에서는 계약마다 카드로 보여요. 처리가 필요한 계약은 바탕색이 달라요. 카드를 누르면 계약 상세로 가요.',
       ],
       related: ['meetings', 'income', 'notifications'],
       screen: 'list',
@@ -111,6 +112,7 @@ export const goodplaceContractsGuide: GuideArticlePart = {
         '금액 칸(보증금·임대료·권리금·계약금·잔금·수수료)은 모두 채워야 해요. 없으면 0을 넣어요.',
         '잔금일은 계약 일자와 같거나 뒤여야 해요. 임대차 종료일은 시작일보다 앞설 수 없어요.',
         '다른 고객이 계약 중이거나 계약완료된 매물로는 계약을 만들 수 없어요.',
+        '미팅의 찾는 조건·예산이 비어 있어도 계약을 시작할 수 있어요. 계약 금액은 이 화면에서 넣어요.',
       ],
       does: ['미팅에서 고른 매물로 계약을 만들거나, 계약예정인 계약을 고쳐요.'],
       screen: 'form',
@@ -124,6 +126,15 @@ export const goodplaceContractsGuide: GuideArticlePart = {
             '`계약 만들기`를 눌러요. 계약은 계약예정으로 시작해요.',
           ],
           title: '계약 만들기',
+        },
+        {
+          steps: [
+            '일정 화면에서 계약할 날짜를 누르고 `일정 추가` → `새 계약`을 골라요.',
+            '케이스 번호, 고객 이름, 연락처로 미팅을 찾아 골라요. 미팅중이거나 계약취소된 미팅만 고를 수 있어요.',
+            '`이 미팅으로 계약 진행`을 누르면 이 화면으로 와요. 계약 일자가 고른 날로 채워져 있고, 미팅 매물이 먼저 보여요.',
+            '저장하면 저장한 계약 일자의 일정 창으로 돌아가요. `취소`를 누르면 고른 날의 일정 창으로 돌아가요.',
+          ],
+          title: '일정에서 계약 시작하기',
         },
       ],
       terms: [

@@ -20,13 +20,14 @@ import {
   AddMeetingListingDto,
   CreateMeetingDto,
   ListMeetingsQueryDto,
+  MeetingScheduleDto,
   UpdateMeetingDto,
 } from './dto/meeting.dto';
 import type { MeetingDetail, MeetingListResponse } from './meetings.service';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { GoodplaceMeetingsService } from './meetings.service';
 
-// 굿플레이스 데이터는 삭제하지 않는다. 미팅 매물 빼기만 연결을 끊는다.
+// 굿플레이스 데이터는 삭제하지 않는다. 미팅 매물 빼기는 연결만 끊고, 미팅 일정은 물리 삭제한다(ADR-0026 D-2).
 @Controller('admin/goodplace/meetings')
 @RequireAdminService('goodplace')
 @UseGuards(AdminSessionGuard)
@@ -65,6 +66,36 @@ export class GoodplaceMeetingsController {
     @Body() body: LogRecordDto,
   ): Promise<MeetingDetail> {
     return this.meetingsService.updateRecord(code, recordId, body);
+  }
+
+  /** 미팅 일정 더하기. 진행중단 미팅·같은 시각 일정은 409 */
+  @Post(':code/schedules')
+  addSchedule(
+    @Param('code') code: string,
+    @Body() body: MeetingScheduleDto,
+  ): Promise<MeetingDetail> {
+    return this.meetingsService.addSchedule(code, body);
+  }
+
+  @Patch(':code/schedules/:scheduleId')
+  updateSchedule(
+    @Param('code') code: string,
+    @Param('scheduleId', ParseUUIDPipe) scheduleId: string,
+    @Body() body: MeetingScheduleDto,
+  ): Promise<MeetingDetail> {
+    return this.meetingsService.updateSchedule(code, scheduleId, body);
+  }
+
+  /**
+   * 미팅 일정 지우기(물리 삭제). 하나 남은 일정·진행중단 미팅은 409.
+   * 사람이 확정해야 함: 데이터 삭제.
+   */
+  @Delete(':code/schedules/:scheduleId')
+  removeSchedule(
+    @Param('code') code: string,
+    @Param('scheduleId', ParseUUIDPipe) scheduleId: string,
+  ): Promise<MeetingDetail> {
+    return this.meetingsService.removeSchedule(code, scheduleId);
   }
 
   @Post(':code/listings')

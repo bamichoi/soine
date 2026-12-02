@@ -20,16 +20,19 @@ import { DandelionSignatureGuard } from '../dandelion-signature.guard';
 import { DandelionUuidPipe } from '../dandelion-uuid.pipe';
 // biome-ignore lint/style/useImportType: ValidationPipe needs the runtime DTO class.
 import {
+  DandelionAddMeetingScheduleDto,
   DandelionCreateMeetingDto,
   DandelionResumeMeetingDto,
   DandelionStopMeetingDto,
   DandelionUpdateMeetingDto,
   DandelionUpdateMeetingRecordDto,
+  DandelionUpdateMeetingScheduleDto,
 } from '../dto/dandelion-goodplace-meeting.dto';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { DandelionGoodplaceActions } from './dandelion-goodplace.actions';
 
 // 미팅 삭제, "미팅 결과" 같은 서비스에 없는 동작, 상태 직접 변경은 만들지 않는다(ADR-0022 4-2 고친 점 7).
+// 미팅 일정 지우기도 열지 않는다(ADR-0026 결정 7: 외부에서 지우는 동작은 만들지 않는다).
 @Controller(`${DANDELION_SERVICE_ROUTES.goodplace}/meetings`)
 @DandelionService('goodplace')
 @UseGuards(DandelionSignatureGuard, DandelionActorGuard)
@@ -65,6 +68,39 @@ export class DandelionGoodplaceMeetingsController {
   ): Promise<void> {
     const reply = await this.idempotency.execute(ctx, {
       run: (tx) => this.actions.updateMeeting(tx, meetingId, body),
+      successStatus: 200,
+    });
+    sendDandelionReply(response, ctx, reply);
+  }
+
+  /** G17 미팅 일정 더하기 */
+  @Post(':meetingId/schedules')
+  @DandelionAction('meeting.schedule.add', { targetParam: 'meetingId', targetType: 'meeting' })
+  async addSchedule(
+    @DandelionContext() ctx: AuthenticatedDandelionContext,
+    @Param('meetingId', DandelionUuidPipe) meetingId: string,
+    @Body() body: DandelionAddMeetingScheduleDto,
+    @Res() response: Response,
+  ): Promise<void> {
+    const reply = await this.idempotency.execute(ctx, {
+      run: (tx) => this.actions.addMeetingSchedule(tx, meetingId, body),
+      successStatus: 201,
+    });
+    sendDandelionReply(response, ctx, reply);
+  }
+
+  /** G18 미팅 일정 고치기 */
+  @Put(':meetingId/schedules/:scheduleId')
+  @DandelionAction('meeting.schedule.update', { targetParam: 'meetingId', targetType: 'meeting' })
+  async updateSchedule(
+    @DandelionContext() ctx: AuthenticatedDandelionContext,
+    @Param('meetingId', DandelionUuidPipe) meetingId: string,
+    @Param('scheduleId', DandelionUuidPipe) scheduleId: string,
+    @Body() body: DandelionUpdateMeetingScheduleDto,
+    @Res() response: Response,
+  ): Promise<void> {
+    const reply = await this.idempotency.execute(ctx, {
+      run: (tx) => this.actions.updateMeetingSchedule(tx, meetingId, scheduleId, body),
       successStatus: 200,
     });
     sendDandelionReply(response, ctx, reply);

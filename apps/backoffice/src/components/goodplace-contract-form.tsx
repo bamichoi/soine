@@ -9,6 +9,7 @@ import { GoodplaceStatusBadge } from '@/components/goodplace-status-badge';
 import { ManwonInput } from '@/components/manwon-input';
 import { AdminApiError } from '@/lib/admin-auth-api';
 import { getSeoulToday } from '@/lib/choidolsang-inquiries-api';
+import { scheduleDayHref } from '@/lib/goodplace-schedule-links';
 import {
   type ContractDetail,
   type ContractFieldsInput,
@@ -37,7 +38,13 @@ import {
 } from '@/lib/ui';
 
 type GoodplaceContractFormProps =
-  | { mode: 'create'; meeting: MeetingDetail; initialListingCode?: string | null }
+  | {
+      mode: 'create';
+      meeting: MeetingDetail;
+      initialListingCode?: string | null;
+      /** 일정 화면에서 온 날짜(?date=). 있으면 계약 일자를 채우고 저장·취소 뒤 그날 모달로 돌아간다 */
+      initialContractedOn?: string | null;
+    }
   | { mode: 'edit'; contract: ContractDetail };
 
 /** 이 상태의 매물로는 새 계약을 만들 수 없다. */
@@ -133,7 +140,7 @@ function toValues(props: GoodplaceContractFormProps): FormValues {
         balanceEdited: false,
         balanceText: '',
         commissionText: '',
-        contractedOn: getSeoulToday(),
+        contractedOn: props.initialContractedOn ?? getSeoulToday(),
         depositText: '',
         downPaymentText: '',
         isMyClient: null,
@@ -357,6 +364,28 @@ function YesNo({
   );
 }
 
+/** [취소]로 갈 곳: 수정은 계약 상세, 일정에서 온 새 계약은 그날 모달, 나머지는 미팅 상세 */
+function getCancelHref(props: GoodplaceContractFormProps): string {
+  if (props.mode === 'edit') {
+    return `/goodplace/contracts/${props.contract.id}`;
+  }
+
+  return props.initialContractedOn
+    ? scheduleDayHref(props.initialContractedOn)
+    : `/goodplace/meetings/${props.meeting.code}`;
+}
+
+/** 저장 뒤 갈 곳: 일정에서 왔으면 저장한 계약 일자의 모달(새 계약 줄이 저장 확인이다), 아니면 계약 상세 */
+function getSavedHref(
+  props: GoodplaceContractFormProps,
+  contractId: string,
+  contractedOn: string,
+): string {
+  return props.mode === 'create' && props.initialContractedOn
+    ? scheduleDayHref(contractedOn)
+    : `/goodplace/contracts/${contractId}`;
+}
+
 export function GoodplaceContractForm(props: GoodplaceContractFormProps) {
   const router = useRouter();
   const idPrefix = useId();
@@ -433,17 +462,14 @@ export function GoodplaceContractForm(props: GoodplaceContractFormProps) {
 
     try {
       const saved = await saveContract(props, toInput(values), listing.id);
-      router.push(`/goodplace/contracts/${saved.id}`);
+      router.push(getSavedHref(props, saved.id, values.contractedOn));
     } catch (error) {
       setErrorMessage(submitErrorText(error, isEdit));
       setIsSubmitting(false);
     }
   }
 
-  const cancelHref =
-    props.mode === 'edit'
-      ? `/goodplace/contracts/${props.contract.id}`
-      : `/goodplace/meetings/${props.meeting.code}`;
+  const cancelHref = getCancelHref(props);
 
   return (
     <form

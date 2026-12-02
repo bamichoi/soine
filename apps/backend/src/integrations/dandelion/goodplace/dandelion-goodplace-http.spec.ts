@@ -28,6 +28,7 @@ const LISTING_ID = '22222222-2222-4222-8222-222222222222';
 const MEETING_ID = '33333333-3333-4333-8333-333333333333';
 const CONTRACT_ID = '44444444-4444-4444-8444-444444444444';
 const RECORD_ID = '55555555-5555-4555-8555-555555555555';
+const SCHEDULE_ID = '66666666-6666-4666-8666-666666666666';
 const UPDATED_AT = '2026-12-01T01:02:03.123Z';
 const V1 = '/integrations/dandelion/v1';
 const GOODPLACE_KEY = { keyId: 'dnd-goodplace-01', secret: GOODPLACE_SECRET };
@@ -119,6 +120,8 @@ const actions = {
   updateListing: jest.fn(ok({ listingId: LISTING_ID })),
   updateMeeting: jest.fn(ok({ meetingId: MEETING_ID })),
   updateMeetingRecord: jest.fn(ok({ recordId: RECORD_ID })),
+  addMeetingSchedule: jest.fn(ok({ meetingId: MEETING_ID, scheduleId: SCHEDULE_ID })),
+  updateMeetingSchedule: jest.fn(ok({ meetingId: MEETING_ID, scheduleId: SCHEDULE_ID })),
 };
 
 let sequence = 0;
@@ -149,7 +152,7 @@ function signed(method: string, path: string, body = '', key = GOODPLACE_KEY) {
 
 type Method = 'post' | 'put' | 'delete';
 
-/** G1~G16 경로와 형식이 맞는 본문 */
+/** G1~G18 경로와 형식이 맞는 본문 (G17·G18은 뒤에 붙여 앞 번호가 그대로다) */
 const ROUTES: [string, Method, string, Record<string, unknown> | null][] = [
   ['G1', 'post', '/goodplace/customers', { name: '김고객', phone: '010-1234-5678' }],
   [
@@ -265,6 +268,18 @@ const ROUTES: [string, Method, string, Record<string, unknown> | null][] = [
     'post',
     `/goodplace/contracts/${CONTRACT_ID}/status`,
     { expectedStatus: 'completed', reason: '임차인 사정', status: 'cancelled' },
+  ],
+  [
+    'G17',
+    'post',
+    `/goodplace/meetings/${MEETING_ID}/schedules`,
+    { meetAt: '2026-12-09T14:00:00+09:00', memo: null },
+  ],
+  [
+    'G18',
+    'put',
+    `/goodplace/meetings/${MEETING_ID}/schedules/${SCHEDULE_ID}`,
+    { expectedUpdatedAt: UPDATED_AT, meetAt: '2026-12-09T14:00:00+09:00', memo: '연남동 2곳' },
   ],
 ];
 
@@ -428,6 +443,97 @@ describe('dandelion goodplace HTTP flow (ADR-0022)', () => {
 
     expect(response.body.error.code).toBe('INVALID_REQUEST');
     expect([...response.body.error.details.fields].sort()).toEqual([...missing]);
+  });
+
+  // ADR-0026 9절: G5는 선택 항목 키를 뺄 수 있고, G6은 키를 모두 보내야 한다(값 null 허용).
+  it('G5 accepts the required fields only and passes no optional value', async () => {
+    const body = {
+      customerId: CUSTOMER_ID,
+      meetAt: '2026-12-05T14:00:00+09:00',
+      title: '합정 카페',
+    };
+    await send('post', '/goodplace/meetings', JSON.stringify(body)).expect(201);
+
+    expect(actions.createMeeting).toHaveBeenCalledWith(expect.anything(), body);
+  });
+
+  it('G6 accepts null optional values and clears empty text to null', async () => {
+    const body = {
+      desiredBusiness: '  ',
+      desiredFloor: null,
+      desiredPyeongMax: null,
+      desiredPyeongMin: 10,
+      desiredRent: null,
+      expectedUpdatedAt: UPDATED_AT,
+      inflowSource: null,
+      inflowSourceDetail: null,
+      interestArea: null,
+      maxDeposit: null,
+      maxPremium: null,
+      meetAt: '2026-12-01T10:00:00+09:00',
+      title: '합정 카페',
+    };
+    await send('put', `/goodplace/meetings/${MEETING_ID}`, JSON.stringify(body)).expect(200);
+
+    expect(actions.updateMeeting).toHaveBeenCalledWith(
+      expect.anything(),
+      MEETING_ID,
+      expect.objectContaining({ desiredBusiness: null, desiredPyeongMin: 10, inflowSource: null }),
+    );
+  });
+
+  it('G6 answers 400 when an optional key is missing', async () => {
+    const {
+      interestArea: _area,
+      maxPremium: _premium,
+      ...body
+    } = ROUTES[5]![3] as Record<string, unknown>;
+    const response = await send('put', `/goodplace/meetings/${MEETING_ID}`, JSON.stringify(body));
+
+    expect(response.status).toBe(400);
+    expect([...response.body.error.details.fields].sort()).toEqual(['interestArea', 'maxPremium']);
+  });
+
+  it('G6 still requires the other inflow detail when the source is other', async () => {
+    const body = { ...(ROUTES[5]![3] as Record<string, unknown>), inflowSourceDetail: null };
+    const response = await send('put', `/goodplace/meetings/${MEETING_ID}`, JSON.stringify(body));
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.details).toEqual({ fields: ['inflowSourceDetail'] });
+  });
+
+  it('G17 requires the memo key and G18 requires expectedUpdatedAt', async () => {
+    const added = await send(
+      'post',
+      `/goodplace/meetings/${MEETING_ID}/schedules`,
+      JSON.stringify({ meetAt: '2026-12-09T14:00:00+09:00' }),
+    ).expect(400);
+    const updated = await send(
+      'put',
+      `/goodplace/meetings/${MEETING_ID}/schedules/${SCHEDULE_ID}`,
+      JSON.stringify({ meetAt: '2026-12-09T14:00:00+09:00', memo: null }),
+    ).expect(400);
+
+    expect(added.body.error.details).toEqual({ fields: ['memo'] });
+    expect(updated.body.error.details).toEqual({ fields: ['expectedUpdatedAt'] });
+  });
+
+  it('G18 audits meeting.schedule.update on the meeting', async () => {
+    await send('put', ROUTES[17]![2], JSON.stringify(ROUTES[17]![3])).expect(200);
+
+    expect(actions.updateMeetingSchedule).toHaveBeenCalledWith(
+      expect.anything(),
+      MEETING_ID,
+      SCHEDULE_ID,
+      { expectedUpdatedAt: UPDATED_AT, meetAt: '2026-12-09T14:00:00+09:00', memo: '연남동 2곳' },
+    );
+    expect(prisma.tx.dandelionAuditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'meeting.schedule.update',
+        targetId: MEETING_ID,
+        targetType: 'meeting',
+      }),
+    });
   });
 
   it('G13 requires expectedMeetingStatus', async () => {

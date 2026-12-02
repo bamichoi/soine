@@ -16,6 +16,11 @@ export const choidolsangGlossaryGuide: GuideArticlePart = {
         },
         {
           meaning:
+            '문의를 남길 때 꼭 넣는 고객 닉네임이에요. 일정에서 문의를 찾을 때도 써요. 예전 문의는 "미입력"이에요.',
+          term: '카카오톡 닉네임',
+        },
+        {
+          meaning:
             '대기 · 예약확정 · 거절 · 취소. 예약확정과 취소는 예약을 만들고 취소할 때 저절로 바뀌어요.',
           term: '문의 상태',
         },
@@ -89,6 +94,20 @@ export const choidolsangGlossaryGuide: GuideArticlePart = {
         {
           meaning: '예약에 더하는 구성품 목록 · 스냅 촬영 포함 여부예요.',
           term: '추가 요청 구성품 · 스냅 촬영',
+        },
+        {
+          meaning: '그 달 문의 중 예약으로 이어진 문의의 비율이에요. 대시보드에서 봐요.',
+          term: '예약 전환률',
+        },
+        {
+          meaning:
+            '그 달 `일정 중복`으로 거절한 문의 수를 예약으로 이어진 문의 수로 나눈 값이에요. 100%를 넘을 수 있어요.',
+          term: '중복 예약률',
+        },
+        {
+          meaning:
+            '사이드 메뉴의 접힌 묶음이에요. 돌상 컨셉, 마케팅, 매출, 후속 평가가 들어 있어요.',
+          term: '기타',
         },
       ],
       title: '초이돌상 용어',

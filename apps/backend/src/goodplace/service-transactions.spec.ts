@@ -16,6 +16,15 @@ const LISTING_ID = '22222222-2222-4222-8222-222222222222';
 const MEETING_ID = '33333333-3333-4333-8333-333333333333';
 const CONTRACT_ID = '44444444-4444-4444-8444-444444444444';
 const RECORD_ID = '55555555-5555-4555-8555-555555555555';
+const SCHEDULE_ID = '66666666-6666-4666-8666-666666666666';
+const SCHEDULE = {
+  createdAt: NOW,
+  id: SCHEDULE_ID,
+  meetAt: NOW,
+  meetingId: MEETING_ID,
+  memo: null,
+  updatedAt: NOW,
+};
 
 const CUSTOMER = {
   code: 'C7K3FQ9A',
@@ -68,6 +77,7 @@ const MEETING = {
   maxPremium: 5000,
   meetAt: NOW,
   records: [],
+  schedules: [SCHEDULE],
   status: 'meeting',
   stoppedAt: null,
   title: '합정 카페',
@@ -185,9 +195,20 @@ function createTx() {
       findUnique: jest.fn((): Promise<unknown> => Promise.resolve(MEETING)),
       findUniqueOrThrow: jest.fn(
         (): Promise<unknown> =>
-          Promise.resolve({ contracts: [], status: 'meeting', stoppedAt: null }),
+          Promise.resolve({ contracts: [], meetAt: NOW, status: 'meeting', stoppedAt: null }),
       ),
       update: jest.fn(() => Promise.resolve(MEETING)),
+    },
+    goodplaceMeetingSchedule: {
+      count: jest.fn(() => Promise.resolve(2)),
+      create: jest.fn(() => Promise.resolve(SCHEDULE)),
+      delete: jest.fn(() => Promise.resolve(SCHEDULE)),
+      // 같은 시각 일정 찾기는 없음, 첫 일정 찾기는 SCHEDULE
+      findFirst: jest.fn(({ where }: { where: Record<string, unknown> }) =>
+        Promise.resolve('meetAt' in where ? null : SCHEDULE),
+      ),
+      findFirstOrThrow: jest.fn(() => Promise.resolve(SCHEDULE)),
+      update: jest.fn(() => Promise.resolve(SCHEDULE)),
     },
     goodplaceMeetingListing: {
       create: jest.fn(() => Promise.resolve({})),
@@ -293,6 +314,31 @@ describe('GoodplaceMeetingsService with an outer transaction', () => {
     ['removeListing', (tx: Transaction) => service.removeListing(MEETING.code, LISTING_ID, tx)],
     ['stop', (tx: Transaction) => service.stop(MEETING.code, '중단 사유', tx)],
     ['findByCode', (tx: Transaction) => service.findByCode(MEETING.code, tx)],
+    [
+      'updateWithFirstMeetAt',
+      (tx: Transaction) =>
+        service.updateWithFirstMeetAt(
+          MEETING.code,
+          { ...MEETING_FIELDS, meetAt: '2026-12-02T10:00:00+09:00' },
+          tx,
+        ),
+    ],
+    [
+      'addSchedule',
+      (tx: Transaction) =>
+        service.addSchedule(MEETING.code, { meetAt: '2026-12-09T14:00:00+09:00' }, tx),
+    ],
+    [
+      'updateSchedule',
+      (tx: Transaction) =>
+        service.updateSchedule(
+          MEETING.code,
+          SCHEDULE_ID,
+          { meetAt: '2026-12-09T14:00:00+09:00', memo: null },
+          tx,
+        ),
+    ],
+    ['removeSchedule', (tx: Transaction) => service.removeSchedule(MEETING.code, SCHEDULE_ID, tx)],
   ])('%s reads and writes only through tx', async (_name, run) => {
     await expect(run(asTx(createTx()))).resolves.toMatchObject({ code: MEETING.code });
   });
@@ -306,6 +352,32 @@ describe('GoodplaceMeetingsService with an outer transaction', () => {
     });
     expect(tx.goodplaceMeetingRecord.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ content: '재개 사유', kind: 'resumed' }),
+    });
+  });
+
+  it('updateWithFirstMeetAt leaves the schedules alone when meetAt is the same', async () => {
+    const tx = createTx();
+    await service.updateWithFirstMeetAt(
+      MEETING.code,
+      { ...MEETING_FIELDS, meetAt: NOW.toISOString() },
+      asTx(tx),
+    );
+
+    expect(tx.goodplaceMeetingSchedule.update).not.toHaveBeenCalled();
+    expect(tx.goodplaceMeeting.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('updateWithFirstMeetAt moves the first schedule when meetAt differs', async () => {
+    const tx = createTx();
+    await service.updateWithFirstMeetAt(
+      MEETING.code,
+      { ...MEETING_FIELDS, meetAt: '2026-12-02T10:00:00+09:00' },
+      asTx(tx),
+    );
+
+    expect(tx.goodplaceMeetingSchedule.update).toHaveBeenCalledWith({
+      data: { meetAt: new Date('2026-12-02T01:00:00.000Z') },
+      where: { id: SCHEDULE_ID },
     });
   });
 

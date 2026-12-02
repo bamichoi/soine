@@ -2,7 +2,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 
 // 초이돌상 자주 묻는 질문. 공통 질문(common/faq.ts) 뒤에 이어 붙는다.
 export const choidolsangFaqGuide: GuideArticlePart = {
-  checkedOn: '2026-11-30',
+  checkedOn: '2026-12-02',
   intro: '초이돌상 업무에서 자주 묻는 질문이에요.',
   scope: 'choidolsang',
   sections: [
@@ -10,7 +10,7 @@ export const choidolsangFaqGuide: GuideArticlePart = {
       questions: [
         {
           answer: [
-            '예약은 문의에서 만들어요. 문의 상세 제목 줄의 `예약 진행`을 눌러요. 처음 온 고객이면 `문의 추가`로 문의부터 남겨요.',
+            '예약은 문의에서 만들어요. 문의 상세 제목 줄의 `예약 진행`이나 일정 날짜 창의 `예약 일정 추가`를 눌러요. 처음 온 고객이면 `문의 추가`로 문의부터 남겨요.',
           ],
           question: '예약 화면에 예약을 만드는 버튼이 없어요.',
         },
@@ -76,6 +76,28 @@ export const choidolsangFaqGuide: GuideArticlePart = {
             '그 컨셉을 지웠어요. 이미 고른 문의와 예약에는 이름이 남지만, 새로 고를 수는 없어요.',
           ],
           question: '돌상 컨셉 이름 옆에 (삭제됨)이 보여요.',
+        },
+        {
+          answer: [
+            '이미 예약확정됐거나 취소된 문의예요. 찾은 문의 아래에 까닭이 보이고, 예약이 있으면 `예약 보기`로 그 예약에 갈 수 있어요.',
+          ],
+          question: '일정에서 `이 문의로 예약 일정 추가`를 누를 수 없어요.',
+        },
+        {
+          answer: [
+            '카카오톡 닉네임 칸이 생기기 전에 남긴 문의예요. 닉네임을 알게 되면 문의 상세의 `수정`에서 고쳐요.',
+          ],
+          question: '카카오톡 닉네임이 "미입력"으로 보여요.',
+        },
+        {
+          answer: [
+            '중복 예약률은 `일정 중복`으로 거절한 문의 수를 예약으로 이어진 문의 수로 나눈 값이에요. 일정 중복 거절이 예약보다 많으면 100%를 넘어요.',
+          ],
+          question: '대시보드의 중복 예약률이 100%를 넘어요.',
+        },
+        {
+          answer: ['사이드 메뉴의 `기타` 묶음 안에 있어요. `기타`를 눌러 펼쳐요.'],
+          question: '사이드 메뉴에 돌상 컨셉·매출·후속 평가가 보이지 않아요.',
         },
       ],
       title: '초이돌상 질문',

@@ -13,7 +13,13 @@ import type { GoodplaceNotificationKind } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { toDateString } from '../common/goodplace-fields';
 import { buildOverdueContractWhere, getContractOverdueSince } from '../contracts/overdue';
-import { getMeetingIdleCutoff, getMeetingIdleSince, MEETING_IDLE_STATUSES } from './meeting-idle';
+import {
+  getMeetingIdleBaseOn,
+  getMeetingIdleCutoff,
+  getMeetingIdleSince,
+  getSeoulTodayStart,
+  MEETING_IDLE_STATUSES,
+} from './meeting-idle';
 
 const OVERDUE_KIND: GoodplaceNotificationKind = 'contract_overdue';
 const OVERDUE_KEY_PREFIX = 'contract-overdue:';
@@ -49,14 +55,15 @@ export function toMeetingIdleDraft(meeting: {
   id: string;
   code: string;
   title: string;
-  lastRecordedOn: Date;
+  /** 기준일 (DATE, UTC 자정) */
+  baseOn: Date;
 }): NotificationDraft {
   return {
     body: '확인이 필요할 것 같아요.',
-    createdAt: getMeetingIdleSince(meeting.lastRecordedOn),
+    createdAt: getMeetingIdleSince(meeting.baseOn),
     linkPath: `/goodplace/meetings/${meeting.code}`,
     refCode: meeting.code,
-    sourceKey: `${MEETING_IDLE_KEY_PREFIX}${meeting.id}:${toDateString(meeting.lastRecordedOn)}`,
+    sourceKey: `${MEETING_IDLE_KEY_PREFIX}${meeting.id}:${toDateString(meeting.baseOn)}`,
     title: `「${meeting.title}」 미팅을 한 지 7일이 지났어요`,
   };
 }
@@ -65,7 +72,8 @@ export function toMeetingIdleDraft(meeting: {
  * 굿플레이스 백오피스 알림. 초이돌상 알림(ADR-0013)과 같은 방식이며 관리자 공용, 읽음도 공용이다.
  * 잔금일이 지난 계약 알림은 목록을 불러올 때 맞춘다: 그런 계약마다 알림을 만들고(sourceKey),
  * 계약완료·계약취소되거나 잔금일이 오늘 이후로 바뀐 계약의 알림은 resolvedAt을 채워 목록에서 뺀다.
- * 미팅 7일 진척 없음 알림도 같은 때 맞춘다(새 기록으로 기준일이 바뀌거나 대상 상태에서 벗어나면 처리됨).
+ * 미팅 7일 진척 없음 알림도 같은 때 맞춘다(새 기록·지난 일정으로 기준일이 바뀌거나, 다가오는 일정이 생기거나,
+ * 대상 상태에서 벗어나면 처리됨).
  */
 @Injectable()
 export class GoodplaceNotificationsService {
@@ -143,35 +151,64 @@ export class GoodplaceNotificationsService {
   }
 
   /**
-   * 미팅 7일 진척 없음 알림을 맞춘다 (ADR-0016 결정 7). 대상은 미팅중·계약취소 미팅이고,
-   * 기준일은 그 미팅의 가장 최근 미팅 기록 날짜(recordedOn, 종류 상관없음)다.
-   * 미팅별 최근 기록 날짜는 DB에서 묶어(groupBy + having) 기준일이 지난 미팅만 고른다.
+   * 미팅 7일 진척 없음 알림을 맞춘다 (ADR-0016 결정 7, ADR-0026 D-3). 대상은 미팅중·계약취소 미팅이다.
+   * 다가오는 일정(오늘 0시 이후)이 있는 미팅은 빼고, 기준일 = max(마지막 기록 날짜, 지난 일정의 한국 날짜)가
+   * 7일 넘게 지난 미팅에 알림을 둔다. 기록이 없는 미팅도 지난 일정으로 대상이 된다.
+   * 기록·지난 일정·다가오는 일정은 미팅별로 DB에서 묶어 한 번씩 읽는다(미팅마다 따로 읽지 않는다).
    */
   async syncIdleMeetings(now: Date): Promise<void> {
-    const where = { status: { in: MEETING_IDLE_STATUSES } };
-    const groups = await this.prisma.goodplaceMeetingRecord.groupBy({
-      _max: { recordedOn: true },
-      by: ['meetingId'],
-      having: { recordedOn: { _max: { lte: getMeetingIdleCutoff(now) } } },
-      where: { meeting: where },
-    });
-    const lastRecordedOnById = new Map<string, Date>();
-    for (const group of groups) {
-      if (group._max.recordedOn) {
-        lastRecordedOnById.set(group.meetingId, group._max.recordedOn);
+    const meeting = { status: { in: MEETING_IDLE_STATUSES } };
+    const todayStart = getSeoulTodayStart(now);
+    const [recordGroups, pastGroups, upcomingGroups] = await this.prisma.$transaction([
+      this.prisma.goodplaceMeetingRecord.groupBy({
+        _max: { recordedOn: true },
+        by: ['meetingId'],
+        orderBy: { meetingId: 'asc' },
+        where: { meeting },
+      }),
+      this.prisma.goodplaceMeetingSchedule.groupBy({
+        _max: { meetAt: true },
+        by: ['meetingId'],
+        orderBy: { meetingId: 'asc' },
+        where: { meetAt: { lt: todayStart }, meeting },
+      }),
+      this.prisma.goodplaceMeetingSchedule.groupBy({
+        by: ['meetingId'],
+        orderBy: { meetingId: 'asc' },
+        where: { meetAt: { gte: todayStart }, meeting },
+      }),
+    ]);
+    const upcoming = new Set(upcomingGroups.map((group) => group.meetingId));
+    const lastRecordedOnById = new Map(
+      recordGroups.map((group) => [group.meetingId, group._max?.recordedOn ?? null]),
+    );
+    const lastPastMeetAtById = new Map(
+      pastGroups.map((group) => [group.meetingId, group._max?.meetAt ?? null]),
+    );
+    const cutoff = getMeetingIdleCutoff(now);
+    const baseOnById = new Map<string, Date>();
+
+    for (const id of new Set([...lastRecordedOnById.keys(), ...lastPastMeetAtById.keys()])) {
+      const baseOn = getMeetingIdleBaseOn(
+        lastRecordedOnById.get(id) ?? null,
+        lastPastMeetAtById.get(id) ?? null,
+      );
+
+      if (!upcoming.has(id) && baseOn && baseOn.getTime() <= cutoff.getTime()) {
+        baseOnById.set(id, baseOn);
       }
     }
 
     const meetings =
-      lastRecordedOnById.size === 0
+      baseOnById.size === 0
         ? []
         : await this.prisma.goodplaceMeeting.findMany({
             select: { code: true, id: true, title: true },
-            where: { ...where, id: { in: [...lastRecordedOnById.keys()] } },
+            where: { ...meeting, id: { in: [...baseOnById.keys()] } },
           });
-    const drafts = meetings.flatMap((meeting) => {
-      const lastRecordedOn = lastRecordedOnById.get(meeting.id);
-      return lastRecordedOn ? [toMeetingIdleDraft({ ...meeting, lastRecordedOn })] : [];
+    const drafts = meetings.flatMap((item) => {
+      const baseOn = baseOnById.get(item.id);
+      return baseOn ? [toMeetingIdleDraft({ ...item, baseOn })] : [];
     });
 
     await this.syncKind(MEETING_IDLE_KIND, drafts, now);

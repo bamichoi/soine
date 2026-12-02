@@ -1,4 +1,5 @@
-// 단델리온 연동 굿플레이스 업무 동작 (ADR-0022 결정 4, G1~G16). 사람이 확정해야 함: 데이터 변경·삭제(G10)·돈(G13~G16).
+// 단델리온 연동 굿플레이스 업무 동작 (ADR-0022 결정 4, G1~G16, ADR-0026 G17·G18).
+// 사람이 확정해야 함: 데이터 변경·삭제(G10)·돈(G13~G16).
 //
 // 모든 동작은 DandelionIdempotencyService가 연 트랜잭션(tx) 안에서 돈다(초이돌상과 같은 방식).
 //  1. 대상 행을 SELECT ... FOR UPDATE로 잠그고 읽는다(굿플레이스 잠금 순서: 미팅 → 계약 → 매물).
@@ -24,7 +25,7 @@ import type { ListingDto } from '../../../goodplace/listings/dto/listing.dto';
 import { GoodplaceListingsService } from '../../../goodplace/listings/listings.service';
 import type {
   AddMeetingListingDto,
-  MeetingFieldsDto,
+  MeetingFieldsWithMeetAtDto,
 } from '../../../goodplace/meetings/dto/meeting.dto';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { GoodplaceMeetingsService } from '../../../goodplace/meetings/meetings.service';
@@ -38,11 +39,13 @@ import type {
 import type { DandelionUpdateCustomerDto } from '../dto/dandelion-goodplace-customer.dto';
 import type { DandelionUpdateListingDto } from '../dto/dandelion-goodplace-listing.dto';
 import type {
+  DandelionAddMeetingScheduleDto,
   DandelionCreateMeetingDto,
   DandelionResumeMeetingDto,
   DandelionStopMeetingDto,
   DandelionUpdateMeetingDto,
   DandelionUpdateMeetingRecordDto,
+  DandelionUpdateMeetingScheduleDto,
 } from '../dto/dandelion-goodplace-meeting.dto';
 
 type Result<T> = { data: T; targetId?: string };
@@ -79,7 +82,7 @@ function listingFields(input: ListingDto): ListingDto {
   };
 }
 
-function meetingFields(input: MeetingFieldsDto): MeetingFieldsDto {
+function meetingFields(input: MeetingFieldsWithMeetAtDto): MeetingFieldsWithMeetAtDto {
   return {
     desiredBusiness: input.desiredBusiness,
     desiredFloor: input.desiredFloor,
@@ -211,6 +214,15 @@ export class DandelionGoodplaceActions {
       .then((listing) => listing.status);
   }
 
+  /** 이번에 더한 일정 id: 같은 미팅에 같은 시각 일정은 하나뿐이라 시각으로 찾는다. */
+  private scheduleAt(tx: Transaction, meetingId: string, meetAt: string) {
+    return tx.goodplaceMeetingSchedule.findUniqueOrThrow({
+      select: { id: true, meetAt: true, updatedAt: true },
+      // biome-ignore lint/style/useNamingConvention: Prisma compound key name.
+      where: { meetingId_meetAt: { meetAt: new Date(meetAt), meetingId } },
+    });
+  }
+
   private recordUpdatedAt(tx: Transaction, recordId: string) {
     return tx.goodplaceMeetingRecord
       .findUniqueOrThrow({ select: { updatedAt: true }, where: { id: recordId } })
@@ -298,7 +310,10 @@ export class DandelionGoodplaceActions {
 
   // ─── 미팅 ───
 
-  /** G5 미팅 추가. 고객 UUID를 고객 번호로 바꿔 넘긴다. 미팅 내용이 첫 기록이 된다. */
+  /**
+   * G5 미팅 추가. 고객 UUID를 고객 번호로 바꿔 넘긴다. 첫 미팅 일시로 첫 일정을 함께 만든다.
+   * 미팅 내용이 있으면 첫 기록이 되고, 없으면 recordId = null.
+   */
   async createMeeting(tx: Transaction, input: DandelionCreateMeetingDto) {
     const customer = await tx.goodplaceCustomer.findUnique({
       select: { code: true },
@@ -310,7 +325,7 @@ export class DandelionGoodplaceActions {
     }
 
     const meeting = await this.meetings.create(
-      { ...meetingFields(input), content: input.content, customerCode: customer.code },
+      { ...meetingFields(input), content: input.content ?? null, customerCode: customer.code },
       tx,
     );
 
@@ -319,6 +334,7 @@ export class DandelionGoodplaceActions {
         code: meeting.code,
         meetingId: meeting.id,
         recordId: meeting.records[0]?.id ?? null,
+        scheduleId: meeting.schedules[0]?.id ?? null,
         status: meeting.status,
         updatedAt: meeting.updatedAt,
       },
@@ -326,12 +342,20 @@ export class DandelionGoodplaceActions {
     } satisfies Result<unknown>;
   }
 
-  /** G6 미팅 수정(전체 교체). 고객과 상태는 바꾸지 않는다. 평수 범위가 뒤집히면 422. */
+  /**
+   * G6 미팅 수정(전체 교체, 선택 항목은 null이면 비운다). 고객과 상태는 바꾸지 않는다. 평수 범위가 뒤집히면 422.
+   * meetAt이 지금 첫 미팅 일시와 다르면 첫 일정 시각을 그 값으로 고친다(ADR-0026 결정 7).
+   * 그때 진행중단 미팅이면 409 STATE_CHANGED, 같은 시각 일정이 이미 있으면 409 ALREADY_EXISTS.
+   */
   async updateMeeting(tx: Transaction, meetingId: string, input: DandelionUpdateMeetingDto) {
     const current = await this.lockMeeting(tx, meetingId);
     assertUpdatedAt(current.updatedAt, input.expectedUpdatedAt);
 
-    const meeting = await this.meetings.update(current.code, meetingFields(input), tx);
+    const meeting = await this.meetings.updateWithFirstMeetAt(
+      current.code,
+      meetingFields(input),
+      tx,
+    );
 
     return {
       data: {
@@ -339,6 +363,73 @@ export class DandelionGoodplaceActions {
         meetingId: meeting.id,
         status: meeting.status,
         updatedAt: meeting.updatedAt,
+      },
+    } satisfies Result<unknown>;
+  }
+
+  /**
+   * G17 미팅 일정 더하기. 지난 시각도 된다. 진행중단 미팅은 409 STATE_CHANGED,
+   * 같은 미팅에 같은 시각 일정이 있으면 409 ALREADY_EXISTS(서비스가 먼저 찾아 낸다).
+   */
+  async addMeetingSchedule(
+    tx: Transaction,
+    meetingId: string,
+    input: DandelionAddMeetingScheduleDto,
+  ) {
+    const meeting = await this.lockMeeting(tx, meetingId);
+    await this.meetings.addSchedule(meeting.code, { meetAt: input.meetAt, memo: input.memo }, tx);
+    const schedule = await this.scheduleAt(tx, meetingId, input.meetAt);
+
+    return {
+      data: {
+        meetAt: schedule.meetAt.toISOString(),
+        meetingId,
+        scheduleId: schedule.id,
+        updatedAt: schedule.updatedAt.toISOString(),
+      },
+    } satisfies Result<unknown>;
+  }
+
+  /**
+   * G18 미팅 일정 고치기(전체 교체). 다른 미팅의 일정 id면 404 schedule, 낡은 expectedUpdatedAt은 409 STATE_CHANGED.
+   * 진행중단 미팅은 409 STATE_CHANGED, 같은 시각 일정이 있으면 409 ALREADY_EXISTS.
+   */
+  async updateMeetingSchedule(
+    tx: Transaction,
+    meetingId: string,
+    scheduleId: string,
+    input: DandelionUpdateMeetingScheduleDto,
+  ) {
+    const meeting = await this.lockMeeting(tx, meetingId);
+    await lockRow(tx, 'meeting_schedules', scheduleId);
+    const schedule = await tx.goodplaceMeetingSchedule.findFirst({
+      select: { updatedAt: true },
+      where: { id: scheduleId, meetingId },
+    });
+
+    if (!schedule) {
+      throw notFound('schedule');
+    }
+
+    assertUpdatedAt(schedule.updatedAt, input.expectedUpdatedAt);
+
+    await this.meetings.updateSchedule(
+      meeting.code,
+      scheduleId,
+      { meetAt: input.meetAt, memo: input.memo },
+      tx,
+    );
+    const updated = await tx.goodplaceMeetingSchedule.findUniqueOrThrow({
+      select: { meetAt: true, updatedAt: true },
+      where: { id: scheduleId },
+    });
+
+    return {
+      data: {
+        meetAt: updated.meetAt.toISOString(),
+        meetingId,
+        scheduleId,
+        updatedAt: updated.updatedAt.toISOString(),
       },
     } satisfies Result<unknown>;
   }

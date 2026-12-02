@@ -3,7 +3,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 // 시작하기 (두 서비스가 같은 글을 쓴다). 근거: admin-login-form.tsx, admin-shell.tsx, list-table.tsx, ADR-0011·0014.
 // '메뉴 한눈에 보기'의 목록은 서비스마다 registry.ts가 채운다.
 export const commonStartGuide: GuideArticlePart = {
-  checkedOn: '2026-11-30',
+  checkedOn: '2026-12-02',
   intro:
     '백오피스에 처음 들어와서 알아 둘 것들이에요. 로그인부터 화면 모양, 목록 쓰는 법까지 담았어요.',
   scope: 'common',
@@ -27,6 +27,7 @@ export const commonStartGuide: GuideArticlePart = {
         '맨 위 머리글 왼쪽에는 서비스 이름이 있어요. 누르면 그 서비스의 첫 화면(일정)으로 가요.',
         '머리글 오른쪽에는 알림 종, 화면 모드, 내 이름, `로그아웃`이 있어요. 내 이름을 누르면 `내 비밀번호 바꾸기`가 나와요.',
         '왼쪽 사이드 메뉴에서 화면을 옮겨요. 지금 보고 있는 메뉴가 도드라져 보여요. 사이드 메뉴 맨 아래에는 이 `사용 설명서`가 있어요.',
+        '사이드 메뉴 맨 아래 powered by Dandelion은 에이전트를 제공하는 단델리온 표시예요. 누르는 버튼이 아니에요.',
       ],
       tasks: [
         {
@@ -36,6 +37,13 @@ export const commonStartGuide: GuideArticlePart = {
             '서랍 아래에는 내 이름, `내 비밀번호 바꾸기`, `로그아웃`, 화면 모드가 있어요.',
           ],
           title: '모바일에서 메뉴 열기',
+        },
+        {
+          steps: [
+            '초이돌상은 돌상 컨셉, 마케팅, 매출, 후속 평가가 `기타` 묶음 안에 있어요. 처음에는 접혀 있어요.',
+            '`기타`를 누르면 펼쳐지고, 한 번 더 누르면 접혀요. 묶음 안 화면에 있으면 펼쳐진 채로 보여요.',
+          ],
+          title: '접힌 메뉴 묶음 펼치기',
         },
       ],
       title: '화면 둘러보기',
@@ -80,6 +88,7 @@ export const commonStartGuide: GuideArticlePart = {
     {
       does: [
         '목록 화면은 모두 같은 방식으로 찾고, 거르고, 정렬해요. 고른 조건은 주소에 남아서 새로 고침해도, 상세에 갔다 와도 그대로예요.',
+        '모바일에서는 몇몇 목록이 표 대신 카드로 보여요. 카드를 누르면 상세로 가요. 카드에는 표 머리글이 없어 정렬할 수 없고, 번호 복사도 상세에서 해요.',
       ],
       tasks: [
         {
