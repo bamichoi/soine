@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { ConceptSelect } from '@/components/concept-select';
 import { DataLoader } from '@/components/data-loader';
 import { FormField } from '@/components/form-field';
@@ -12,6 +12,7 @@ import { StringListInput } from '@/components/string-list-input';
 import { AdminApiError } from '@/lib/admin-auth-api';
 import type { ConceptOption } from '@/lib/choidolsang-concepts-api';
 import {
+  formatSeoulDateTime,
   getFirstLine,
   getInquiry,
   getSeoulToday,
@@ -54,6 +55,11 @@ import {
 
 const INQUIRIES_PATH = '/choidolsang/inquiries';
 const RESERVATIONS_PATH = '/choidolsang/reservations';
+
+/** 일정 화면에서 그날 모달을 연 주소 */
+function scheduleDayHref(date: string): string {
+  return `/choidolsang/schedule?month=${date.slice(0, 7)}&day=${date}`;
+}
 
 type FormValues = {
   assignees: ReservationAssignee[];
@@ -100,10 +106,12 @@ function getValuesFromReservation(reservation: Reservation): FormValues {
 }
 
 // 문의에 적힌 값으로 폼 기본값을 채운다.
-function getInitialValues(inquiry: InquiryDetail): FormValues {
-  const event = inquiry.desiredReservationAt
+// 일정에서 날을 골라 왔으면(eventDate) 행사 날짜는 그날로, 시간은 문의 희망 시간으로 채운다.
+function getInitialValues(inquiry: InquiryDetail, eventDate?: string): FormValues {
+  const desired = inquiry.desiredReservationAt
     ? toSeoulDateAndTime(inquiry.desiredReservationAt)
     : { date: '', time: '' };
+  const event = eventDate ? { date: eventDate, time: desired.time } : desired;
   const concept = inquiry.desiredConcept;
 
   return {
@@ -224,13 +232,40 @@ function getSubmitErrorMessage(error: unknown, isEdit: boolean): string {
   return '예약을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.';
 }
 
+/** 행사 날짜·시간 안내. 일정에서 고른 날이 문의 희망일과 다르면 희망 일시를 한 줄 더 보여 준다. */
+function getEventHint(inquiry: InquiryDetail | null, eventDate?: string): ReactNode {
+  const desiredAt = inquiry?.desiredReservationAt;
+
+  if (!(eventDate && desiredAt) || toSeoulDateAndTime(desiredAt).date === eventDate) {
+    return '한국 시간 기준입니다.';
+  }
+
+  return (
+    <>
+      한국 시간 기준입니다.
+      <br />
+      문의 희망 예약일시: {formatSeoulDateTime(desiredAt)}
+    </>
+  );
+}
+
+/** [취소]로 갈 곳: 수정은 예약 상세, 일정에서 왔으면 그날 모달, 그 밖에는 문의 상세 */
+function getCancelHref(target: FormTarget, inquiryHref: string): string {
+  if (target.kind === 'edit') {
+    return `${RESERVATIONS_PATH}/${target.reservation.code}`;
+  }
+
+  return target.eventDate ? scheduleDayHref(target.eventDate) : inquiryHref;
+}
+
 function SectionTitle({ children }: { children: string }) {
   return <h3 className={FORM_SECTION_TITLE_CLASS_NAME}>{children}</h3>;
 }
 
 /** 문의에서 새 예약을 만들거나, 예약중인 예약을 고친다. */
 type FormTarget =
-  | { kind: 'create'; inquiry: InquiryDetail }
+  /** eventDate: 일정 화면에서 고른 날 (YYYY-MM-DD). 있으면 저장·취소 뒤 일정의 그날 모달로 돌아간다. */
+  | { kind: 'create'; inquiry: InquiryDetail; eventDate?: string }
   | { kind: 'edit'; reservation: Reservation };
 
 function ReservationForm({ target }: { target: FormTarget }) {
@@ -239,14 +274,18 @@ function ReservationForm({ target }: { target: FormTarget }) {
   const isEdit = target.kind === 'edit';
   const inquiryCode = isEdit ? target.reservation.inquiryCode : target.inquiry.code;
   const inquirySummary = isEdit ? null : getFirstLine(target.inquiry.content);
+  const fromScheduleDate = isEdit ? undefined : target.eventDate;
   const [values, setValues] = useState(() =>
-    isEdit ? getValuesFromReservation(target.reservation) : getInitialValues(target.inquiry),
+    isEdit
+      ? getValuesFromReservation(target.reservation)
+      : getInitialValues(target.inquiry, fromScheduleDate),
   );
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const id = (field: string) => `${idPrefix}-${field}`;
   const inquiryHref = `${INQUIRIES_PATH}/${inquiryCode}`;
-  const cancelHref = isEdit ? `${RESERVATIONS_PATH}/${target.reservation.code}` : inquiryHref;
+  const cancelHref = getCancelHref(target, inquiryHref);
+  const eventHint = getEventHint(isEdit ? null : target.inquiry, fromScheduleDate);
   const totalAmount = parseAmountText(values.totalText);
   const depositAmount = parseAmountText(values.depositText) ?? 0;
 
@@ -283,7 +322,12 @@ function ReservationForm({ target }: { target: FormTarget }) {
       const reservation = isEdit
         ? await updateReservation(target.reservation.code, result)
         : await createReservation({ ...result, inquiryCode });
-      router.push(`${RESERVATIONS_PATH}/${reservation.code}`);
+      // 일정에서 왔으면 저장된 행사일의 그날 모달로 돌아간다(새 예약이 목록에 보이는 것이 저장 확인).
+      router.push(
+        fromScheduleDate
+          ? scheduleDayHref(toSeoulDateAndTime(reservation.eventAt).date)
+          : `${RESERVATIONS_PATH}/${reservation.code}`,
+      );
     } catch (error) {
       setErrorMessage(getSubmitErrorMessage(error, isEdit));
       setIsSubmitting(false);
@@ -356,12 +400,7 @@ function ReservationForm({ target }: { target: FormTarget }) {
               value={values.customerPhone}
             />
           </FormField>
-          <FormField
-            hint="한국 시간 기준입니다."
-            htmlFor={id('event-date')}
-            label="행사 날짜·시간"
-            required
-          >
+          <FormField hint={eventHint} htmlFor={id('event-date')} label="행사 날짜·시간" required>
             <div className="flex flex-wrap gap-2">
               <input
                 aria-label="행사 날짜"
@@ -671,8 +710,17 @@ function ReservationNotice({ text, reservationCode }: { text: string; reservatio
   );
 }
 
-/** 문의를 불러와 예약 폼을 연다. 이미 예약된 문의면 그 예약으로 안내한다. */
-export function ChoidolsangReservationCreate({ inquiryCode }: { inquiryCode: string }) {
+/**
+ * 문의를 불러와 예약 폼을 연다. 이미 예약된 문의면 그 예약으로 안내한다.
+ * eventDate는 일정 화면에서 고른 날(YYYY-MM-DD)로, 있으면 행사 날짜를 그날로 채운다.
+ */
+export function ChoidolsangReservationCreate({
+  inquiryCode,
+  eventDate,
+}: {
+  inquiryCode: string;
+  eventDate?: string;
+}) {
   return (
     <DataLoader load={getInquiry} loadKey={inquiryCode} noun="문의">
       {(inquiry) =>
@@ -682,7 +730,7 @@ export function ChoidolsangReservationCreate({ inquiryCode }: { inquiryCode: str
             text="이미 예약이 만들어진 문의입니다."
           />
         ) : (
-          <ReservationForm target={{ inquiry, kind: 'create' }} />
+          <ReservationForm target={{ eventDate, inquiry, kind: 'create' }} />
         )
       }
     </DataLoader>

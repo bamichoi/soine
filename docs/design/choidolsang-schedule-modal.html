@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>초이돌상 일정 - 일정 상세 모달 시안</title>
+<style>
+  /* apps/backoffice/src/app/globals.css 토큰과 같은 값 (라이트) */
+  :root {
+    --background: #f4f6f9; --surface: #ffffff; --foreground: #1d2433; --muted: #667085; --line: #d9dee6;
+    --brand: #094ea3; --brand-hover: #0b5cc0; --brand-strong: #073b7b; --brand-soft: #e6eef8;
+    --error: #b42318; --error-soft: #fef3f2; --success: #067647; --success-soft: #ecfdf3;
+    --warning: #b54708; --warning-soft: #fffaeb; --on-accent: #ffffff;
+    --backdrop: rgb(0 0 0 / 0.4);
+    --faint: rgb(102 112 133 / 0.7);
+    --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.06);
+    --shadow-pop: 0 12px 40px rgba(16, 24, 40, 0.16);
+    --shadow-fill: 0 1px 2px rgba(16, 24, 40, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9ecf0; color: var(--foreground); padding: 32px;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+    font-size: 14px; line-height: 1.5; }
+  h1, h2, h3, p, dl, dd { margin: 0; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  a { color: inherit; text-decoration: none; }
+  a, button { cursor: pointer; }
+  button, input { font: inherit; color: inherit; }
+  .num { font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  .sec-title { font-size: 13px; font-weight: 700; color: var(--muted); margin: 0 0 12px; }
+  .row-of { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; margin-bottom: 48px; }
+  .stage { background: var(--backdrop); border-radius: 16px; padding: 40px; }
+
+  /* Modal (components/modal.tsx) */
+  .modal { width: 34rem; max-width: calc(100vw - 2rem); background: var(--surface); border-radius: 20px; box-shadow: var(--shadow-pop); display: flex; flex-direction: column; }
+  .m-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 24px 24px 8px; }
+  .m-head h2 { font-size: 18px; font-weight: 800; }
+  .m-head p { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .m-body { padding: 16px 24px; }
+  .m-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 24px 24px; }
+  .icon-btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; border: 0; background: none; color: var(--muted); margin: -4px -8px 0 0; }
+  .icon-btn:hover { background: var(--background); color: var(--foreground); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14px; font-weight: 700; white-space: nowrap; border: 1px solid transparent; }
+  .btn-primary { background: var(--brand); color: var(--on-accent); box-shadow: var(--shadow-fill); }
+  .btn-primary:hover { background: var(--brand-hover); }
+  .btn-primary:disabled { opacity: .45; box-shadow: none; pointer-events: none; }
+  .btn-secondary { background: var(--surface); border-color: var(--line); box-shadow: var(--shadow-xs); }
+  .btn-secondary:hover { background: var(--background); }
+  .btn-sm { height: 32px; padding: 0 12px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+  .h44 { height: 44px; }
+
+  .badge { display: inline-flex; align-items: center; height: 22px; border-radius: 6px; padding: 0 8px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .t-active { background: var(--brand-soft); color: var(--brand); }
+  .t-done { background: var(--success-soft); color: var(--success); }
+  .t-idle { background: var(--warning-soft); color: var(--warning); }
+  .t-negative { background: var(--error-soft); color: var(--error); }
+
+  /* 1단계: 그날 예약 목록 */
+  .res-list { display: flex; flex-direction: column; gap: 2px; margin: 0 -12px; }
+  .res { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; }
+  .res:hover { background: var(--background); }
+  .res .time { width: 48px; flex: none; font-size: 15px; font-weight: 800; }
+  .res .body { flex: 1; min-width: 0; }
+  .res .name { display: block; font-size: 15px; font-weight: 700; }
+  .res .sub { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .res .chev { color: var(--muted); }
+  .res:hover .chev { transform: translateX(2px); }
+  .empty { padding: 40px 0; text-align: center; font-size: 14px; color: var(--muted); }
+
+  /* 2단계: 문의 번호로 찾기 */
+  .search { display: flex; gap: 8px; }
+  .input { flex: 1; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid transparent; background: var(--background); padding: 0 14px; font-size: 15px; outline: none; text-transform: uppercase; letter-spacing: .04em; }
+  .input::placeholder { color: var(--faint); text-transform: none; letter-spacing: 0; }
+  .input:focus { border-color: var(--brand); background: var(--surface); }
+  .hint { margin-top: 6px; font-size: 12px; color: var(--faint); }
+  .field-error { margin-top: 6px; font-size: 12px; color: var(--error); }
+  .result { margin-top: 20px; min-height: 160px; }
+  .inq { background: var(--background); border-radius: 12px; padding: 16px; }
+  .inq-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .inq-code { font-size: 13px; color: var(--faint); }
+  .inq-title { margin-top: 8px; font-size: 15px; font-weight: 700; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .inq dl { margin-top: 12px; display: grid; grid-template-columns: 84px 1fr; row-gap: 4px; font-size: 13px; }
+  .inq dt { color: var(--muted); }
+  .inq dd { font-weight: 600; }
+  .note { margin-top: 12px; font-size: 13px; color: var(--muted); }
+  .note.warn { color: var(--warning); }
+  .note a { color: var(--brand); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; margin-left: 4px; }
+  .msg { min-height: 160px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; font-size: 14px; color: var(--muted); }
+  .msg strong { color: var(--foreground); }
+  .msg .err { color: var(--error); }
+
+  /* 모바일 시트 */
+  .phone { width: 375px; height: 720px; border-radius: 28px; overflow: hidden; position: relative; background: var(--background); box-shadow: 0 0 0 8px #1d2433; }
+  .phone .dim { position: absolute; inset: 0; background: var(--backdrop); }
+  .phone .cal-bg { padding: 16px; font-weight: 800; font-size: 22px; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 88%; background: var(--surface); border-radius: 20px 20px 0 0; box-shadow: var(--shadow-pop); display: flex; flex-direction: column; }
+  .sheet .m-head, .sheet .m-body, .sheet .m-foot { padding-left: 16px; padding-right: 16px; }
+  .sheet .res-list { margin: 0 -8px; }
+  .sheet .res { padding: 12px 8px; }
+  .sheet .m-foot .btn { flex: 1; }
+
+  /* 달력 칸 (참고) */
+  .cells { display: flex; gap: 4px; }
+  .cell { width: 132px; height: 112px; border-radius: 12px; padding: 8px; background: var(--surface); display: flex; flex-direction: column; gap: 4px; text-align: left; border: 0; }
+  .cell:hover { background: var(--background); }
+  .cell.open { background: var(--brand-soft); }
+  .cell time { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .cell .today { background: var(--brand); color: var(--on-accent); font-weight: 700; }
+  .chip { border-radius: 6px; padding: 2px 6px; font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell.open .chip.t-active { background: var(--surface); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+</svg>
+
+<!-- 0. 달력 칸 -->
+<p class="sec-title">0. 달력 칸 - 누르면 모달이 열린다. 열린 날 칸만 brand-soft (aria-label "12월 5일 (토) 예약 2건")</p>
+<div class="row-of">
+  <div class="cells">
+    <button class="cell" type="button" aria-haspopup="dialog" aria-label="12월 4일 (금) 예약 없음"><time>4</time></button>
+    <button class="cell open" type="button" aria-haspopup="dialog" aria-label="12월 5일 (토) 예약 2건"><time style="color:var(--brand)">5</time>
+      <span class="chip t-active"><span class="num">11:00</span> 롯데호텔</span>
+      <span class="chip t-active"><span class="num">17:30</span> 자택</span></button>
+    <button class="cell" type="button" aria-haspopup="dialog" aria-label="12월 2일 (수) 예약 1건, 오늘"><time class="today">2</time>
+      <span class="chip t-done"><span class="num">12:00</span> 더채플</span></button>
+  </div>
+</div>
+
+<!-- 1. 일정 상세 -->
+<p class="sec-title">1. 일정 상세 (데스크톱, 가운데 모달) - 예약 있음 / 예약 없음</p>
+<div class="row-of">
+  <div class="stage">
+    <section class="modal" role="dialog" aria-labelledby="t1">
+      <header class="m-head">
+        <div><h2 id="t1">12월 5일 (토)</h2><p>예약 2건</p></div>
+        <button class="icon-btn" type="button" aria-label="닫기"><svg class="i"><use href="#x"/></svg></button>
+      </header>
+      <div class="m-body">
+        <ul class="res-list" aria-label="12월 5일 (토) 예약">
+          <li><a class="res" href="#">
+            <span class="time num">11:00</span>
+            <span class="body"><span class="name">김하늘</span><span class="sub">클래식 화이트 · 롯데호텔 2층 연회장</span></span>
+            <span class="badge t-active">예약중</span><svg class="i chev"><use href="#chev"/></svg>
+          </a></li>
+          <li><a class="res" href="#">
+            <span class="time num">17:30</span>
+            <span class="body"><span class="name">박서준</span><span class="sub">핑크 플라워 · 자택 (성남시 분당구)</span></span>
+            <span class="badge t-active">예약중</span><svg class="i chev"><use href="#chev"/></svg>
+          </a></li>
+        </ul>
+      </div>
+      <footer class="m-foot">
+        <button class="btn btn-primary" type="button"><svg class="i"><use href="#plus"/></svg>예약 일정 추가</button>
+      </footer>
+    </section>
+  </div>
+
+  <div class="stage">
+    <section class="modal" role="dialog" aria-labelledby="t2">
+      <header class="m-head">
+        <div><h2 id="t2">12월 9일 (수)</h2><p>예약 없음</p></div>
+        <button class="icon-btn" type="button" aria-label="닫기"><svg class="i"><use href="#x"/></svg></button>
+      </header>
+      <div class="m-body"><p class="empty">이날은 예약이 없습니다.</p></div>
+      <footer class="m-foot">
+        <button class="btn btn-primary" type="button"><svg class="i"><use href="#plus"/></svg>예약 일정 추가</button>
+      </footer>
+    </section>
+  </div>
+</div>
+
+<!-- 2. 문의 번호로 찾기 -->
+<p class="sec-title">2. 예약 일정 추가 (같은 모달 2단계) - 찾기 전 / 대기 문의 찾음(희망일 다름) / 예약할 수 없는 문의 / 못 찾음</p>
+<div class="row-of">
+  <div class="stage">
+    <section class="modal" role="dialog" aria-labelledby="t3">
+      <header class="m-head">
+        <div><h2 id="t3">예약 일정 추가</h2><p>12월 5일 (토)에 연결할 문의 번호를 입력해 주세요.</p></div>
+        <button class="icon-btn" type="button" aria-label="닫기"><svg class="i"><use href="#x"/></svg></button>
+      </header>
+      <div class="m-body">
+        <div class="search">
+          <input class="input mono" aria-label="문의 번호" placeholder="예: 7K3FQ9AM" maxlength="20" autocomplete="off" spellcheck="false" />
+          <button class="btn btn-secondary h44" type="button" disabled style="opacity:.45">찾기</button>
+        </div>
+        <p class="hint">문의 목록·상세에 있는 8자리 번호입니다.</p>
+        <div class="result"></div>
+      </div>
+      <footer class="m-foot">
+        <button class="btn btn-secondary" type="button">이전</button>
+        <button class="btn btn-primary" type="button" disabled>이 문의로 예약 일정 추가</button>
+      </footer>
+    </section>
+  </div>
+
+  <div class="stage">
+    <section class="modal" role="dialog" aria-labelledby="t4">
+      <header class="m-head">
+        <div><h2 id="t4">예약 일정 추가</h2><p>12월 5일 (토)에 연결할 문의 번호를 입력해 주세요.</p></div>
+        <button class="icon-btn" type="button" aria-label="닫기"><svg class="i"><use href="#x"/></svg></button>
+      </header>
+      <div class="m-body">
+        <div class="search">
+          <input class="input mono" aria-label="문의 번호" value="7k3fq9am" maxlength="20" />
+          <button class="btn btn-secondary h44" type="button">찾기</button>
+        </div>
+        <div class="result" aria-live="polite">
+          <article class="inq" aria-label="찾은 문의">
+            <div class="inq-top"><span class="inq-code mono">7K3FQ9AM</span><span class="badge t-idle">대기</span></div>
+            <p class="inq-title">12월 초 돌잔치 예정이에요. 클래식 화이트 컨셉으로 상담 받고 싶습니다.</p>
+            <dl>
+              <dt>문의일</dt><dd class="num">2026.11.20</dd>
+              <dt>희망 예약일시</dt><dd class="num">2026.12.07 14:00</dd>
+              <dt>장소</dt><dd>롯데호텔 2층 연회장</dd>
+            </dl>
+          </article>
+          <p class="note">희망 예약일(12월 7일)과 다른 날입니다. 예약 폼의 행사 날짜는 12월 5일로 채웁니다.</p>
+        </div>
+      </div>
+      <footer class="m-foot">
+        <button class="btn btn-secondary" type="button">이전</button>
+        <button class="btn btn-primary" type="button">이 문의로 예약 일정 추가</button>
+      </footer>
+    </section>
+  </div>
+
+  <div class="stage">
+    <section class="modal" role="dialog" aria-labelledby="t5">
+      <header class="m-head">
+        <div><h2 id="t5">예약 일정 추가</h2><p>12월 5일 (토)에 연결할 문의 번호를 입력해 주세요.</p></div>
+        <button class="icon-btn" type="button" aria-label="닫기"><svg class="i"><use href="#x"/></svg></button>
+      </header>
+      <div class="m-body">
+        <div class="search">
+          <input class="input mono" aria-label="문의 번호" value="QP82MZ4A" maxlength="20" />
+          <button class="btn btn-secondary h44" type="button">찾기</button>
+        </div>
+        <div class="result" aria-live="polite">
+          <article class="inq" aria-label="찾은 문의">
+            <div class="inq-top"><span class="inq-code mono">QP82MZ4A</span><span class="badge t-done">예약확정</span></div>
+            <p class="inq-title">돌상 대여 가능 날짜 문의드립니다.</p>
+            <dl>
+              <dt>문의일</dt><dd class="num">2026.11.02</dd>
+              <dt>희망 예약일시</dt><dd class="num">2026.12.05 11:00</dd>
+              <dt>장소</dt><dd>더채플 앳 청담</dd>
+            </dl>
+          </article>
+          <p class="note">이미 예약확정된 문의입니다.<a href="#">예약 보기</a></p>
+        </div>
+      </div>
+      <footer class="m-foot">
+        <button class="btn btn-secondary" type="button">이전</button>
+        <button class="btn btn-primary" type="button" disabled>이 문의로 예약 일정 추가</button>
+      </footer>
+    </section>
+  </div>
+
+  <div class="stage">
+    <section class="modal" role="dialog" aria-labelledby="t6">
+      <header class="m-head">
+        <div><h2 id="t6">예약 일정 추가</h2><p>12월 5일 (토)에 연결할 문의 번호를 입력해 주세요.</p></div>
+        <button class="icon-btn" type="button" aria-label="닫기"><svg class="i"><use href="#x"/></svg></button>
+      </header>
+      <div class="m-body">
+        <div class="search">
+          <input class="input mono" aria-label="문의 번호" value="7K3FQ9AN" maxlength="20" />
+          <button class="btn btn-secondary h44" type="button">찾기</button>
+        </div>
+        <div class="result" aria-live="polite">
+          <div class="msg"><span><strong class="mono">‘7K3FQ9AN’</strong> 문의를 찾지 못했습니다.<br />번호를 다시 확인해 주세요.</span></div>
+        </div>
+      </div>
+      <footer class="m-foot">
+        <button class="btn btn-secondary" type="button">이전</button>
+        <button class="btn btn-primary" type="button" disabled>이 문의로 예약 일정 추가</button>
+      </footer>
+    </section>
+  </div>
+</div>
+
+<!-- 3. 모바일 -->
+<p class="sec-title">3. 모바일 (768 미만) - 아래에서 올라오는 시트, 좌우 16px, 아래 버튼 꽉 차게</p>
+<div class="row-of">
+  <div class="phone">
+    <div class="cal-bg">일정</div>
+    <div class="dim"></div>
+    <section class="sheet" role="dialog" aria-labelledby="t7">
+      <header class="m-head">
+        <div><h2 id="t7">12월 5일 (토)</h2><p>예약 2건</p></div>
+        <button class="icon-btn" type="button" aria-label="닫기"><svg class="i"><use href="#x"/></svg></button>
+      </header>
+      <div class="m-body">
+        <ul class="res-list">
+          <li><a class="res" href="#">
+            <span class="time num">11:00</span>
+            <span class="body"><span class="name">김하늘</span><span class="sub">클래식 화이트 · 롯데호텔 2층 연회장</span></span>
+            <span class="badge t-active">예약중</span>
+          </a></li>
+          <li><a class="res" href="#">
+            <span class="time num">17:30</span>
+            <span class="body"><span class="name">박서준</span><span class="sub">핑크 플라워 · 자택</span></span>
+            <span class="badge t-done">완료</span>
+          </a></li>
+        </ul>
+      </div>
+      <footer class="m-foot" style="padding-bottom:24px">
+        <button class="btn btn-primary" type="button"><svg class="i"><use href="#plus"/></svg>예약 일정 추가</button>
+      </footer>
+    </section>
+  </div>
+</div>
+</body>
+</html>

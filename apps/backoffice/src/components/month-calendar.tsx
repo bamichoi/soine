@@ -1,10 +1,12 @@
 'use client';
 
-import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { ErrorNotice, GroupHead, Notice, PageHead, PeriodNav } from '@/components/page-parts';
-import { ReservationStatusBadge } from '@/components/reservation-status-badge';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import {
+  ChoidolsangDayDialog,
+  type DayReservationsState,
+} from '@/components/choidolsang-day-dialog';
+import { ErrorNotice, PageHead, PeriodNav } from '@/components/page-parts';
 import {
   addDays,
   addMonths,
@@ -12,24 +14,18 @@ import {
   type CalendarDay,
   formatDayHeading,
   formatYearMonthParam,
+  parseDateKey,
   parseYearMonth,
   WEEKDAY_LABELS,
   type YearMonth,
 } from '@/lib/calendar';
 import { getSeoulToday, toSeoulDateAndTime } from '@/lib/choidolsang-inquiries-api';
 import {
-  ASSIGNEE_UNSET_LABEL,
-  formatAssignees,
   listCalendarReservations,
   type ReservationCalendarItem,
   type ReservationStatus,
 } from '@/lib/choidolsang-reservations-api';
-import {
-  FAINT_CLASS_NAME,
-  FOCUS_CLASS_NAME,
-  ROW_CLASS_NAME,
-  SECONDARY_BUTTON_CLASS_NAME,
-} from '@/lib/ui';
+import { FAINT_CLASS_NAME, FOCUS_CLASS_NAME, SECONDARY_BUTTON_CLASS_NAME } from '@/lib/ui';
 
 /** 넓은 화면에서 한 칸에 보여 줄 예약 수. 넘치면 +N으로 줄인다. */
 const MAX_CHIPS_PER_DAY = 2;
@@ -38,13 +34,6 @@ const CHIP_CLASS_NAMES: Record<ReservationStatus, string> = {
   cancelled: 'bg-[var(--background)] text-[var(--muted)]',
   completed: 'bg-[var(--success-soft)] text-[var(--success)]',
   reserved: 'bg-[var(--brand-soft)] text-[var(--brand)]',
-};
-
-/** 아래 목록 왼쪽 52px 배지 색 */
-const BADGE_CLASS_NAMES: Record<ReservationStatus, string> = {
-  cancelled: 'bg-[var(--background)] text-[var(--muted)]',
-  completed: 'bg-[var(--success-soft)] text-[var(--success)]',
-  reserved: 'bg-[var(--brand-soft)] text-[var(--brand-strong)]',
 };
 
 const DOT_CLASS_NAMES: Record<ReservationStatus, string> = {
@@ -83,34 +72,85 @@ function groupByDate(items: ReservationCalendarItem[]): Map<string, ReservationC
   return byDate;
 }
 
+/** 달력 칸에서 누른 키로 옮겨 갈 칸 번호. 다루지 않는 키면 null */
+function getKeyTarget(key: string, index: number, weekStart: number): number | null {
+  switch (key) {
+    case 'ArrowLeft':
+      return index - 1;
+    case 'ArrowRight':
+      return index + 1;
+    case 'ArrowUp':
+      return index - 7;
+    case 'ArrowDown':
+      return index + 7;
+    case 'Home':
+      return weekStart;
+    case 'End':
+      return weekStart + 6;
+    default:
+      return null;
+  }
+}
+
 type DayCellProps = {
   day: CalendarDay;
   isToday: boolean;
-  isSelected: boolean;
-  reservations: ReservationCalendarItem[];
-  onSelect: (date: string) => void;
+  /** 모달이 열린 날 */
+  isOpen: boolean;
+  /** 로빙 tabindex에서 Tab으로 들어오는 칸 */
+  isTabStop: boolean;
+  /** 불러오기 전이면 null (건수를 모른다) */
+  reservations: ReservationCalendarItem[] | null;
+  buttonRef: (element: HTMLButtonElement | null) => void;
+  onOpen: (date: string) => void;
+  onFocus: (date: string) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, date: string) => void;
 };
 
-function chipClassName(item: ReservationCalendarItem, isSelected: boolean): string {
-  // 고른 날(연한 파랑 바탕)에서는 예약중 칩이 묻히지 않게 흰 바탕으로 둔다.
-  return isSelected && item.status === 'reserved'
+function chipClassName(item: ReservationCalendarItem, isOpen: boolean): string {
+  // 모달이 열린 날(연한 파랑 바탕)에서는 예약중 칩이 묻히지 않게 흰 바탕으로 둔다.
+  return isOpen && item.status === 'reserved'
     ? 'bg-[var(--surface)] text-[var(--brand)]'
     : CHIP_CLASS_NAMES[item.status];
 }
 
-function DayCell({ day, isToday, isSelected, reservations, onSelect }: DayCellProps) {
-  const hidden = reservations.length - MAX_CHIPS_PER_DAY;
+/** 12월 5일 (토) 예약 2건 / 예약 없음 / 끝에 ', 오늘'. 불러오는 중이면 날짜만 */
+function getDayCellLabel(date: string, isToday: boolean, count: number | null): string {
+  const heading = formatDayHeading(date);
+  const label =
+    count === null ? heading : count > 0 ? `${heading} 예약 ${count}건` : `${heading} 예약 없음`;
+
+  return isToday ? `${label}, 오늘` : label;
+}
+
+function DayCell({
+  day,
+  isToday,
+  isOpen,
+  isTabStop,
+  reservations,
+  buttonRef,
+  onOpen,
+  onFocus,
+  onKeyDown,
+}: DayCellProps) {
+  const items = reservations ?? [];
+  const hidden = items.length - MAX_CHIPS_PER_DAY;
   const otherMonth = day.isCurrentMonth ? '' : 'opacity-40';
 
   return (
     <td className="p-0 align-top">
       <button
-        aria-label={`${formatDayHeading(day.date)} 예약 ${reservations.length}건`}
-        aria-pressed={isSelected}
+        aria-haspopup="dialog"
+        aria-label={getDayCellLabel(day.date, isToday, reservations ? reservations.length : null)}
         className={`flex h-16 w-full cursor-pointer flex-col gap-1 rounded-xl p-1.5 text-left sm:h-28 sm:p-2 ${
-          isSelected ? 'bg-[var(--brand-soft)]' : 'hover:bg-[var(--background)]'
+          isOpen ? 'bg-[var(--brand-soft)]' : 'hover:bg-[var(--background)]'
         } ${FOCUS_CLASS_NAME}`}
-        onClick={() => onSelect(day.date)}
+        onClick={() => onOpen(day.date)}
+        onFocus={() => onFocus(day.date)}
+        onKeyDown={(event) => onKeyDown(event, day.date)}
+        ref={buttonRef}
+        tabIndex={isTabStop ? 0 : -1}
         type="button"
       >
         <time
@@ -125,9 +165,9 @@ function DayCell({ day, isToday, isSelected, reservations, onSelect }: DayCellPr
         </time>
 
         {/* 좁은 화면: 점으로 예약 수만 */}
-        {reservations.length > 0 ? (
+        {items.length > 0 ? (
           <span aria-hidden="true" className={`flex flex-wrap gap-0.5 sm:hidden ${otherMonth}`}>
-            {reservations.slice(0, 4).map((item) => (
+            {items.slice(0, 4).map((item) => (
               <span
                 className={`size-1.5 rounded-full ${DOT_CLASS_NAMES[item.status]}`}
                 key={item.code}
@@ -141,9 +181,9 @@ function DayCell({ day, isToday, isSelected, reservations, onSelect }: DayCellPr
           aria-hidden="true"
           className={`hidden w-full min-w-0 flex-col gap-0.5 sm:flex ${otherMonth}`}
         >
-          {reservations.slice(0, MAX_CHIPS_PER_DAY).map((item) => (
+          {items.slice(0, MAX_CHIPS_PER_DAY).map((item) => (
             <span
-              className={`truncate rounded-md px-1.5 py-0.5 text-[11px] leading-4 font-semibold ${chipClassName(item, isSelected)}`}
+              className={`truncate rounded-md px-1.5 py-0.5 text-[11px] leading-4 font-semibold ${chipClassName(item, isOpen)}`}
               key={item.code}
             >
               <span className="tabular-nums">{getEventTime(item)}</span> {item.eventLocation}
@@ -188,67 +228,20 @@ function CalendarTop() {
   );
 }
 
-function ReservationRow({ item }: { item: ReservationCalendarItem }) {
-  return (
-    <li>
-      <Link
-        className={`${ROW_CLASS_NAME} grid grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-3 md:grid-cols-[56px_minmax(0,1fr)_auto] md:gap-[18px]`}
-        href={`/choidolsang/reservations/${item.code}`}
-      >
-        <span
-          className={`flex size-[52px] flex-col items-center justify-center rounded-2xl leading-[1.15] ${BADGE_CLASS_NAMES[item.status]}`}
-        >
-          <b className="text-[15px] font-extrabold tabular-nums">{getEventTime(item)}</b>
-          <span className="text-[11px] font-bold">예약</span>
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate text-base font-bold">{item.eventLocation}</span>
-          <span className="mt-0.5 block truncate text-sm text-[var(--muted)]">
-            {item.conceptName} · {item.customerName}
-          </span>
-          <span className={`mt-0.5 block truncate text-xs font-semibold ${FAINT_CLASS_NAME}`}>
-            담당 {formatAssignees(item.assignees) ?? ASSIGNEE_UNSET_LABEL}
-          </span>
-        </span>
-        <ReservationStatusBadge status={item.status} />
-      </Link>
-    </li>
-  );
-}
-
-function DayReservations({ date, state }: { date: string; state: LoadState }) {
-  const reservations = state.kind === 'loaded' ? (state.byDate.get(date) ?? []) : [];
-
-  return (
-    <section aria-label={`${formatDayHeading(date)} 예약`} aria-live="polite">
-      <GroupHead
-        count={state.kind === 'loaded' ? `${reservations.length.toLocaleString('ko-KR')}건` : null}
-        title={`${formatDayHeading(date)} 예약`}
-      />
-      {state.kind === 'loading' ? <Notice text="불러오고 있습니다." /> : null}
-      {state.kind === 'loaded' && reservations.length === 0 ? (
-        <Notice text="이날은 예약이 없습니다." />
-      ) : null}
-      {reservations.length > 0 ? (
-        <ul className="grid gap-2">
-          {reservations.map((item) => (
-            <ReservationRow item={item} key={item.code} />
-          ))}
-        </ul>
-      ) : null}
-    </section>
-  );
-}
-
-// 월 달력. 보고 있는 달은 주소(?month=2026-11)에 남겨 새로고침해도 유지한다.
-// 예약중·완료 예약을 행사 날짜 칸에 표시하고, 날짜를 누르면 아래에 그날 예약 목록을 보여 준다.
+// 월 달력. 보고 있는 달(?month=2026-11)과 열린 날 모달(?day=2026-11-24)을 주소에 남겨 새로고침해도 유지한다.
+// 예약중·완료 예약을 행사 날짜 칸에 표시하고, 날짜를 누르면 그날 일정 상세 모달을 연다.
 export function MonthCalendar() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const today = getSeoulToday();
   const thisMonth = parseYearMonth(today.slice(0, 7)) as YearMonth;
-  const current = parseYearMonth(searchParams.get('month')) ?? thisMonth;
+  const dayParam = parseDateKey(searchParams.get('day'));
+  // month가 없고 day만 있으면 day의 달을 보여 준다.
+  const current =
+    parseYearMonth(searchParams.get('month')) ??
+    (dayParam ? parseYearMonth(dayParam.slice(0, 7)) : null) ??
+    thisMonth;
   const days = buildMonthDays(current);
   const weeks = Array.from({ length: days.length / 7 }, (_, index) =>
     days.slice(index * 7, index * 7 + 7),
@@ -258,16 +251,19 @@ export function MonthCalendar() {
   const rangeTo = addDays(days[days.length - 1].date, 1);
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [reloadKey, setReloadKey] = useState(0);
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
-
-  // 고른 날짜가 보고 있는 달이 아니면 오늘(이번 달) 또는 그 달 1일을 고른다.
+  // 로빙 tabindex: 마지막으로 포커스한 칸. 보이는 칸이 아니면 오늘(이번 달) 또는 그 달 1일.
+  const [focusDate, setFocusDate] = useState<string | null>(null);
+  const cellRefs = useRef(new Map<string, HTMLButtonElement>());
+  const previousOpenDateRef = useRef<string | null>(null);
+  const isVisible = (date: string | null) => days.some((day) => day.date === date);
+  // 보이는 칸이 아닌 날은 예약을 받아 오지 않았으므로 모달을 열지 않는다.
+  const openDate = isVisible(dayParam) ? dayParam : null;
   const monthPrefix = formatYearMonthParam(current);
-  const activeDate =
-    selectedDate?.startsWith(monthPrefix) === true
-      ? selectedDate
-      : isThisMonth
-        ? today
-        : `${monthPrefix}-01`;
+  const tabStopDate = isVisible(focusDate)
+    ? (focusDate as string)
+    : isThisMonth
+      ? today
+      : `${monthPrefix}-01`;
 
   useEffect(() => {
     let isActive = true;
@@ -292,27 +288,80 @@ export function MonthCalendar() {
     };
   }, [rangeFrom, rangeTo, reloadKey]);
 
-  function goTo(target: YearMonth) {
+  // 모달이 닫히면(주소에서 day가 빠지면) 그 날 칸으로 포커스를 돌린다.
+  useEffect(() => {
+    const previous = previousOpenDateRef.current;
+    previousOpenDateRef.current = openDate;
+
+    if (previous && !openDate) {
+      setFocusDate(previous);
+      cellRefs.current.get(previous)?.focus();
+    }
+  }, [openDate]);
+
+  /** 보는 달과 열린 날을 주소로 만든다. 이번 달이고 열린 날도 이번 달이면 month는 생략한다. */
+  function buildHref(target: YearMonth, day: string | null): string {
+    const params = new URLSearchParams();
+    const targetParam = formatYearMonthParam(target);
     const isTargetThisMonth = target.year === thisMonth.year && target.month === thisMonth.month;
-    router.replace(
-      isTargetThisMonth ? pathname : `${pathname}?month=${formatYearMonthParam(target)}`,
-      { scroll: false },
-    );
+
+    if (!isTargetThisMonth || (day !== null && !day.startsWith(targetParam))) {
+      params.set('month', targetParam);
+    }
+
+    if (day) {
+      params.set('day', day);
+    }
+
+    const query = params.toString();
+
+    return query ? `${pathname}?${query}` : pathname;
   }
+
+  function goTo(target: YearMonth) {
+    setFocusDate(null);
+    router.replace(buildHref(target, null), { scroll: false });
+  }
+
+  function openDay(date: string) {
+    setFocusDate(date);
+    router.replace(buildHref(current, date), { scroll: false });
+  }
+
+  function closeDay() {
+    router.replace(buildHref(current, null), { scroll: false });
+  }
+
+  // 방향키로 하루·일주일씩, Home/End로 그 주 첫날·끝날로 옮긴다. 보이는 칸 끝에서는 멈춘다.
+  function handleCellKeyDown(event: KeyboardEvent<HTMLButtonElement>, date: string) {
+    const index = days.findIndex((day) => day.date === date);
+    const weekStart = index - (index % 7);
+    const target = getKeyTarget(event.key, index, weekStart);
+
+    if (target === null) {
+      return;
+    }
+
+    event.preventDefault();
+
+    if (target >= 0 && target < days.length) {
+      cellRefs.current.get(days[target].date)?.focus();
+    }
+  }
+
+  const dayState: DayReservationsState =
+    state.kind === 'loaded'
+      ? { items: openDate ? (state.byDate.get(openDate) ?? []) : [], kind: 'loaded' }
+      : state;
 
   return (
     <div>
-      {/* 오늘을 고른 상태일 때만 '오늘'을 누를 수 없다. */}
+      {/* 이번 달을 보고 있으면 '오늘'을 누를 수 없다. 모달은 열지 않는다. */}
       <PageHead title="일정">
         <button
           className={SECONDARY_BUTTON_CLASS_NAME}
-          disabled={activeDate === today}
-          onClick={() => {
-            setSelectedDate(today);
-            if (!isThisMonth) {
-              goTo(thisMonth);
-            }
-          }}
+          disabled={isThisMonth}
+          onClick={() => goTo(thisMonth)}
           type="button"
         >
           오늘
@@ -357,12 +406,24 @@ export function MonthCalendar() {
               <tr key={week[0].date}>
                 {week.map((day) => (
                   <DayCell
+                    buttonRef={(element) => {
+                      if (element) {
+                        cellRefs.current.set(day.date, element);
+                      } else {
+                        cellRefs.current.delete(day.date);
+                      }
+                    }}
                     day={day}
-                    isSelected={day.date === activeDate}
+                    isOpen={day.date === openDate}
+                    isTabStop={day.date === tabStopDate}
                     isToday={day.date === today}
                     key={day.date}
-                    onSelect={setSelectedDate}
-                    reservations={state.kind === 'loaded' ? (state.byDate.get(day.date) ?? []) : []}
+                    onFocus={setFocusDate}
+                    onKeyDown={handleCellKeyDown}
+                    onOpen={openDay}
+                    reservations={
+                      state.kind === 'loaded' ? (state.byDate.get(day.date) ?? []) : null
+                    }
                   />
                 ))}
               </tr>
@@ -371,7 +432,16 @@ export function MonthCalendar() {
         </table>
       </section>
 
-      <DayReservations date={activeDate} state={state} />
+      {openDate ? (
+        <ChoidolsangDayDialog
+          date={openDate}
+          key={openDate}
+          onClose={closeDay}
+          onRetry={() => setReloadKey((key) => key + 1)}
+          state={dayState}
+          today={today}
+        />
+      ) : null}
     </div>
   );
 }

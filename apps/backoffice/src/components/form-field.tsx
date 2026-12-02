@@ -4,7 +4,8 @@ type FormFieldProps = {
   label: string;
   htmlFor?: string;
   required?: boolean;
-  hint?: string;
+  /** 입력칸 아래 안내. 여러 줄이면 <br />로 나눈다. */
+  hint?: ReactNode;
   children: ReactNode;
 };
 
