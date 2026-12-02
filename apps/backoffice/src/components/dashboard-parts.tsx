@@ -384,22 +384,37 @@ const INFLOW_COLOR_CLASS_NAMES: Record<InflowKey, string> = {
   other: 'bg-[var(--muted)]/35',
 };
 
-/** 전체 미팅의 유입 경로 비율: 가로 누적 막대 한 줄 + 범례 */
+/**
+ * 전체 미팅의 유입 경로 비율: 가로 누적 막대 한 줄 + 범례.
+ * 비율은 유입 경로를 넣은 미팅끼리 내고, 미입력은 막대 아래 한 줄로 따로 센다(ADR-0026 D-6).
+ */
 export function InflowCard({ inflow }: { inflow: InflowCounts }) {
-  const { total, items } = buildInflowShares(inflow);
+  const { total, unknown, items } = buildInflowShares(inflow);
+  const unknownLine =
+    unknown > 0 ? (
+      <p className="mt-3 flex items-center justify-between border-t border-[var(--line)]/60 pt-3 text-[13px] text-[var(--muted)]">
+        <span>
+          미입력<span className={FAINT_CLASS_NAME}> · 비율에서 뺐어요</span>
+        </span>
+        <span className="w-12 text-right tabular-nums">{formatCount(unknown)}건</span>
+      </p>
+    ) : null;
 
   return (
     <section className={DASHBOARD_CARD_CLASS_NAME}>
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="text-[15px] font-bold">유입 비율</h3>
         <span className={`text-[13px] ${FAINT_CLASS_NAME} tabular-nums`}>
-          전체 미팅 {formatCount(total)}건
+          전체 미팅 {formatCount(total + unknown)}건
         </span>
       </div>
       {total === 0 ? (
         <>
           <div aria-hidden="true" className="mt-4 h-3 w-full rounded-full bg-[var(--background)]" />
-          <p className="mt-3 text-[13px] text-[var(--muted)]">아직 미팅이 없습니다</p>
+          <p className="mt-3 text-[13px] text-[var(--muted)]">
+            {unknown > 0 ? '아직 유입 경로를 넣은 미팅이 없습니다' : '아직 미팅이 없습니다'}
+          </p>
+          {unknownLine}
         </>
       ) : (
         <>
@@ -443,6 +458,7 @@ export function InflowCard({ inflow }: { inflow: InflowCounts }) {
               );
             })}
           </ul>
+          {unknownLine}
         </>
       )}
     </section>

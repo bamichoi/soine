@@ -1,7 +1,7 @@
 'use client';
 
 import { CopyCodeButton } from '@/components/copy-code-button';
-import { type ListColumn, ListTable } from '@/components/list-table';
+import { type ListColumn, type ListMobileCard, ListTable } from '@/components/list-table';
 import { formatInquiryDate } from '@/lib/choidolsang-inquiries-api';
 import {
   type GoodplaceCustomerSummary,
@@ -43,6 +43,15 @@ const COLUMNS: ListColumn<GoodplaceCustomerSummary>[] = [
   },
 ];
 
+/** 모바일 카드: 번호·등록일 / 이름 / 연락처·미팅 건수. 상태가 없어 배지는 두지 않는다. */
+function getMobileCard(c: GoodplaceCustomerSummary): ListMobileCard {
+  return {
+    details: [formatPhone(c.phone), `미팅 ${c.meetingCount}건`],
+    meta: `등록일 ${formatInquiryDate(c.createdAt.slice(0, 10))}`,
+    title: c.name,
+  };
+}
+
 export function GoodplaceCustomerTable() {
   return (
     <ListTable
@@ -52,6 +61,7 @@ export function GoodplaceCustomerTable() {
       emptyText="아직 등록된 고객이 없습니다."
       load={listGoodplaceCustomers}
       minWidth="40rem"
+      mobileCard={getMobileCard}
       rowLink={(c) => ({
         extra: <CopyCodeButton code={c.code} label="고객 번호" />,
         href: `/goodplace/customers/${c.code}`,

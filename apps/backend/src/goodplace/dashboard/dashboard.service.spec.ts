@@ -3,7 +3,7 @@ import type { PrismaService } from '../../prisma/prisma.service';
 import { closingQuery, GoodplaceDashboardService, inflowQuery } from './dashboard.service';
 
 type MonthRow = { month: number; total: number; converted: number };
-type InflowRow = { source: string; count: number };
+type InflowRow = { source: string | null; count: number };
 
 function setup(monthRows: MonthRow[] = [], inflowRows: InflowRow[] = []) {
   const prisma = {
@@ -41,6 +41,8 @@ describe('GoodplaceDashboardService', () => {
       [
         { count: 62, source: 'naver_land' },
         { count: 36, source: 'instagram' },
+        // 유입 경로를 아직 넣지 않은 미팅
+        { count: 5, source: null },
       ],
     );
 
@@ -54,8 +56,8 @@ describe('GoodplaceDashboardService', () => {
           { converted: 0, month: 3, total: 6 },
         ],
       },
-      // 미팅이 없는 경로는 0
-      inflow: { instagram: 36, naverLand: 62, other: 0 },
+      // 미팅이 없는 경로는 0, 유입 경로가 없는 미팅은 unknown
+      inflow: { instagram: 36, naverLand: 62, other: 0, unknown: 5 },
       month: 3,
       year: 2026,
     });
@@ -95,7 +97,7 @@ describe('GoodplaceDashboardService', () => {
 
     const result = await service.get(seoul('2026-01-05T00:00:00'));
 
-    expect(result.inflow).toEqual({ instagram: 0, naverLand: 0, other: 0 });
+    expect(result.inflow).toEqual({ instagram: 0, naverLand: 0, other: 0, unknown: 0 });
     expect(result.closing.months).toEqual([{ converted: 0, month: 1, total: 0 }]);
   });
 });
@@ -105,7 +107,8 @@ describe('closingQuery', () => {
     closingQuery(seoul('2026-01-01T00:00:00'), seoul('2027-01-01T00:00:00')).text,
   );
 
-  it('groups meetings by the Korean month of the meeting time', () => {
+  // meetAt은 첫 미팅 일시(미팅 일정 중 가장 이른 시각)다(ADR-0026 결정 3).
+  it('groups meetings by the Korean month of the first meeting time', () => {
     expect(sql).toContain(`EXTRACT(MONTH FROM m."meetAt" AT TIME ZONE 'Asia/Seoul')`);
     expect(sql).toContain('m."meetAt" >= $1 AND m."meetAt" < $2');
   });

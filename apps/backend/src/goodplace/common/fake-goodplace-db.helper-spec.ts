@@ -4,7 +4,14 @@ import type { PrismaService } from '../../prisma/prisma.service';
 
 type Row = Record<string, unknown>;
 
-export type FakeMeeting = { id: string; code: string; status: string; stoppedAt: Date | null };
+export type FakeMeeting = {
+  id: string;
+  code: string;
+  status: string;
+  stoppedAt: Date | null;
+  /** 첫 미팅 일시 (일정 시험에서만 쓴다) */
+  meetAt?: Date;
+};
 export type FakeListing = {
   id: string;
   status: string;
@@ -13,6 +20,13 @@ export type FakeListing = {
 };
 export type FakeContract = { id: string; meetingId: string; listingId: string; status: string };
 export type FakeLink = { meetingId: string; listingId: string };
+export type FakeSchedule = {
+  id: string;
+  meetingId: string;
+  meetAt: Date;
+  memo: string | null;
+  createdAt: Date;
+};
 export type FakeRecord = {
   id: string;
   meetingId: string;
@@ -22,14 +36,32 @@ export type FakeRecord = {
 
 type Where = Record<string, unknown>;
 
+function same(value: unknown, condition: unknown): boolean {
+  return value instanceof Date && condition instanceof Date
+    ? value.getTime() === condition.getTime()
+    : value === condition;
+}
+
 function matches(row: Row, where: Where = {}): boolean {
   return Object.entries(where).every(([key, condition]) => {
     if (condition && typeof condition === 'object' && 'in' in condition) {
       return (condition as { in: unknown[] }).in.includes(row[key]);
     }
 
-    return row[key] === condition;
+    if (condition && typeof condition === 'object' && 'not' in condition) {
+      return !same(row[key], (condition as { not: unknown }).not);
+    }
+
+    return same(row[key], condition);
   });
+}
+
+/** 일정 순서 (시각, 만든 순서) */
+function bySchedule(a: Row, b: Row): number {
+  return (
+    (a.meetAt as Date).getTime() - (b.meetAt as Date).getTime() ||
+    (a.createdAt as Date).getTime() - (b.createdAt as Date).getTime()
+  );
 }
 
 export function createFakeGoodplaceDb(seed: {
@@ -38,6 +70,7 @@ export function createFakeGoodplaceDb(seed: {
   contracts?: FakeContract[];
   links?: FakeLink[];
   records?: FakeRecord[];
+  schedules?: FakeSchedule[];
 }) {
   const db = {
     contracts: (seed.contracts ?? []).map((row) => ({ ...row })) as (FakeContract & Row)[],
@@ -46,6 +79,7 @@ export function createFakeGoodplaceDb(seed: {
     locks: [] as string[],
     meetings: (seed.meetings ?? []).map((row) => ({ ...row })) as (FakeMeeting & Row)[],
     records: (seed.records ?? []).map((row) => ({ ...row })) as Row[],
+    schedules: (seed.schedules ?? []).map((row) => ({ ...row })) as (FakeSchedule & Row)[],
   };
 
   const meetingById = (id: string) => db.meetings.find((meeting) => meeting.id === id);
@@ -144,6 +178,36 @@ export function createFakeGoodplaceDb(seed: {
           db.links.find((row) => matches(row, { ...where.meetingId_listingId })) ?? null,
         ),
       ),
+    },
+    goodplaceMeetingSchedule: {
+      count: jest.fn(({ where }: { where: Where }) =>
+        Promise.resolve(db.schedules.filter((row) => matches(row, where)).length),
+      ),
+      create: jest.fn(({ data }: { data: Row }) => {
+        const schedule = {
+          createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, db.schedules.length + 100)),
+          id: `schedule-${db.schedules.length + 100}`,
+          memo: null,
+          ...data,
+        } as FakeSchedule & Row;
+        db.schedules.push(schedule);
+        return Promise.resolve(schedule);
+      }),
+      delete: jest.fn(({ where }: { where: Where }) => {
+        const schedule = db.schedules.find((row) => matches(row, where));
+        db.schedules = db.schedules.filter((row) => row !== schedule);
+        return Promise.resolve(schedule);
+      }),
+      findFirst: jest.fn(({ where }: { where: Where }) =>
+        Promise.resolve(
+          [...db.schedules].sort(bySchedule).find((row) => matches(row, where)) ?? null,
+        ),
+      ),
+      update: jest.fn(({ data, where }: { data: Row; where: Where }) => {
+        const schedule = db.schedules.find((row) => matches(row, where));
+        Object.assign(schedule ?? {}, data);
+        return Promise.resolve(schedule);
+      }),
     },
     goodplaceMeetingRecord: {
       create: jest.fn(({ data }: { data: Row }) => {

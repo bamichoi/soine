@@ -2,7 +2,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 
 // 공통 자주 묻는 질문. 서비스 질문은 서비스 파일이 뒤에 이어 붙는다.
 export const commonFaqGuide: GuideArticlePart = {
-  checkedOn: '2026-11-30',
+  checkedOn: '2026-12-02',
   intro: '백오피스를 쓰며 자주 묻는 질문이에요.',
   scope: 'common',
   sections: [
@@ -49,6 +49,19 @@ export const commonFaqGuide: GuideArticlePart = {
         {
           answer: ['화면 모드는 브라우저마다 따로 기억돼요. 그 기기에서 한 번 더 골라 주세요.'],
           question: '다른 기기에서는 화면 모드가 달라요.',
+        },
+        {
+          answer: [
+            '에이전트에는 지난 대화 목록이 없어요. 브라우저 뒤로 가기로 돌아가면 보던 대화가 보여요.',
+            '`에이전트` 메뉴를 다시 누르면 새 대화가 열려요.',
+          ],
+          question: '에이전트에서 지난 대화를 찾을 수 없어요.',
+        },
+        {
+          answer: [
+            '에이전트는 기록을 바꾸기 전에 승인 카드를 보여 줘요. `승인`을 누르기 전에는 바뀌지 않아요. `거절`하면 그대로예요.',
+          ],
+          question: '에이전트가 기록을 마음대로 바꾸나요?',
         },
       ],
       title: '공통 질문',

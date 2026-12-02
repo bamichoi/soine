@@ -164,7 +164,21 @@ describe('buildDemoData', () => {
       'choidolsang.notifications': ['readAt', 'resolvedAt'],
       'choidolsang.reservations': ['cancelledAt', 'refundAmount', 'cancelRevenue', 'completedAt'],
       'goodplace.contracts': ['cancelReason', 'completedAt', 'cancelledAt'],
-      'goodplace.meetings': ['inflowSourceDetail', 'stoppedAt'],
+      // 일정만 먼저 잡은 미팅은 자세한 항목이 비어 있다(ADR-0026 9절).
+      'goodplace.meeting_schedules': ['memo'],
+      'goodplace.meetings': [
+        'inflowSourceDetail',
+        'stoppedAt',
+        'interestArea',
+        'desiredBusiness',
+        'desiredPyeongMin',
+        'desiredPyeongMax',
+        'desiredFloor',
+        'desiredRent',
+        'maxDeposit',
+        'maxPremium',
+        'inflowSource',
+      ],
       'goodplace.notifications': ['readAt', 'resolvedAt'],
     };
     for (const table of BUSINESS_TABLES) {
@@ -312,6 +326,52 @@ describe('buildDemoData', () => {
     }
     for (const record of rows('goodplace.meeting_records')) {
       assert.ok(linkKeys.has(`${record.meetingId}:${record.listingId}`));
+    }
+  });
+
+  it('미팅마다 일정이 있고 첫 미팅 일시는 가장 이른 일정이다 (ADR-0026)', () => {
+    const schedules = rows('goodplace.meeting_schedules');
+    const meetings = rows('goodplace.meetings');
+    const keys = new Set(schedules.map((row) => `${row.meetingId}:${row.meetAt.toISOString()}`));
+    assert.equal(keys.size, schedules.length);
+
+    for (const meeting of meetings) {
+      const own = schedules.filter((row) => row.meetingId === meeting.id);
+      assert.ok(own.length >= 1, meeting.code);
+      const earliest = Math.min(...own.map((row) => row.meetAt.getTime()));
+      assert.equal(earliest, meeting.meetAt.getTime());
+
+      if (meeting.status === 'stopped') {
+        assert.equal(own.length, 1);
+      }
+    }
+
+    // 여러 번 만난 미팅과 다음 미팅을 잡아 둔 미팅이 있다.
+    const counts = new Map();
+    for (const row of schedules) {
+      counts.set(row.meetingId, (counts.get(row.meetingId) ?? 0) + 1);
+    }
+    assert.ok([...counts.values()].some((count) => count >= 3));
+    assert.ok(
+      schedules.some(
+        (row) =>
+          row.meetAt > NOW && meetings.find((meeting) => meeting.id === row.meetingId).meetAt < NOW,
+      ),
+    );
+  });
+
+  it('일정만 먼저 잡은 미팅은 필수 항목만 있고 기록·미팅 매물이 없다', () => {
+    const records = rows('goodplace.meeting_records');
+    const links = rows('goodplace.meeting_listings');
+    const bare = rows('goodplace.meetings').filter((meeting) => meeting.interestArea === null);
+
+    assert.ok(bare.length > 0);
+    for (const meeting of bare) {
+      assert.ok(meeting.title && meeting.meetAt > NOW && meeting.status === 'meeting');
+      assert.equal(meeting.inflowSource, null);
+      assert.equal(meeting.maxDeposit, null);
+      assert.ok(!records.some((record) => record.meetingId === meeting.id));
+      assert.ok(!links.some((link) => link.meetingId === meeting.id));
     }
   });
 

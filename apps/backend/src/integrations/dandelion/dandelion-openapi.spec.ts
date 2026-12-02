@@ -32,7 +32,7 @@ const CHOIDOLSANG_OPERATIONS = [
   'deleteConcept',
 ];
 
-/** P1, G1~G16 (G15·G16은 한 작업, ADR-0022 4-2). 초이돌상 operationId와 겹치지 않는다. */
+/** P1, G1~G18 (G15·G16은 한 작업, ADR-0022 4-2, G17·G18은 ADR-0026). 초이돌상 operationId와 겹치지 않는다. */
 const GOODPLACE_OPERATIONS = [
   'ping',
   'createCustomer',
@@ -47,6 +47,8 @@ const GOODPLACE_OPERATIONS = [
   'removeMeetingListing',
   'stopMeeting',
   'resumeMeeting',
+  'addMeetingSchedule',
+  'updateMeetingSchedule',
   'createContract',
   'updateContract',
   'changeContractStatus',
@@ -219,7 +221,7 @@ describe('dandelion OpenAPI document', () => {
     );
   });
 
-  it('serves P1 and G1~G16 to a goodplace key without the document itself', () => {
+  it('serves P1 and G1~G18 to a goodplace key without the document itself', () => {
     const ids = operationsOf(goodplace).map(([, , operation]) => operation.operationId);
 
     expect(ids.sort()).toEqual([...GOODPLACE_OPERATIONS].sort());

@@ -151,7 +151,13 @@ describeWithDatabase('dandelion goodplace with a real database (ADR-0022)', () =
       title: '통합시험 미팅',
     }).expect(201);
     created.meetings.push(response.body.data.meetingId);
-    return response.body.data as { meetingId: string; recordId: string; status: string };
+    return response.body.data as {
+      meetingId: string;
+      recordId: string;
+      scheduleId: string;
+      status: string;
+      updatedAt: string;
+    };
   }
 
   beforeAll(async () => {
@@ -196,10 +202,13 @@ describeWithDatabase('dandelion goodplace with a real database (ADR-0022)', () =
 
   afterAll(async () => {
     if (prisma) {
-      // 시험이 만든 업무 행만 지운다(계약 → 미팅(기록·미팅 매물은 함께 지워짐) → 매물 → 고객 → 직원).
+      // 시험이 만든 업무 행만 지운다(계약 → 미팅의 기록·일정·미팅 매물 → 미팅 → 매물 → 고객 → 직원).
       const meetingIds = created.meetings;
       await prisma.goodplaceContract.deleteMany({ where: { meetingId: { in: meetingIds } } });
       await prisma.goodplaceMeetingRecord.deleteMany({ where: { meetingId: { in: meetingIds } } });
+      await prisma.goodplaceMeetingSchedule.deleteMany({
+        where: { meetingId: { in: meetingIds } },
+      });
       await prisma.goodplaceMeetingListing.deleteMany({ where: { meetingId: { in: meetingIds } } });
       await prisma.goodplaceMeeting.deleteMany({ where: { id: { in: meetingIds } } });
       await prisma.goodplaceListing.deleteMany({ where: { id: { in: created.listings } } });
@@ -429,5 +438,112 @@ describeWithDatabase('dandelion goodplace with a real database (ADR-0022)', () =
 
     const readded = await send('post', path, { listingId: listing.listingId }).expect(200);
     expect(readded.body.data.added).toBe(true);
+  });
+
+  // ADR-0026: 미팅 일정(G5 첫 일정, G17·G18, G6 호환)과 첫 미팅 일시(meetAt) 맞추기
+  it('keeps meetAt as the earliest schedule through G5, G17, G18 and G6', async () => {
+    const customer = await createCustomer();
+    const meeting = await createMeeting(customer.customerId);
+    const firstAt = new Date(MEETING_FIELDS.meetAt);
+    const meetAtOf = async () =>
+      (
+        await prisma.goodplaceMeeting.findUniqueOrThrow({
+          select: { meetAt: true },
+          where: { id: meeting.meetingId },
+        })
+      ).meetAt.toISOString();
+
+    expect(
+      await prisma.goodplaceMeetingSchedule.findMany({
+        select: { id: true, meetAt: true },
+        where: { meetingId: meeting.meetingId },
+      }),
+    ).toEqual([{ id: meeting.scheduleId, meetAt: firstAt }]);
+
+    // G17 다음 미팅 → 첫 미팅 일시는 그대로
+    const path = `/goodplace/meetings/${meeting.meetingId}/schedules`;
+    const next = await send('post', path, {
+      meetAt: '2026-12-09T14:00:00+09:00',
+      memo: '연남동 2곳',
+    }).expect(201);
+    expect(next.body.data).toMatchObject({
+      meetAt: '2026-12-09T05:00:00.000Z',
+      meetingId: meeting.meetingId,
+    });
+    expect(await meetAtOf()).toBe(firstAt.toISOString());
+
+    // 같은 시각은 409 ALREADY_EXISTS, 일정은 늘지 않는다.
+    const duplicate = await send('post', path, {
+      meetAt: '2026-12-09T14:00:00+09:00',
+      memo: null,
+    }).expect(409);
+    expect(duplicate.body.error.code).toBe('ALREADY_EXISTS');
+    expect(
+      await prisma.goodplaceMeetingSchedule.count({ where: { meetingId: meeting.meetingId } }),
+    ).toBe(2);
+
+    // G18로 두 번째 일정을 첫 일정보다 앞으로 → 첫 미팅 일시가 바뀐다. 낡은 updatedAt은 409.
+    const schedulePath = `${path}/${next.body.data.scheduleId}`;
+    await send('put', schedulePath, {
+      expectedUpdatedAt: next.body.data.updatedAt,
+      meetAt: '2026-11-25T10:00:00+09:00',
+      memo: null,
+    }).expect(200);
+    expect(await meetAtOf()).toBe('2026-11-25T01:00:00.000Z');
+    const stale = await send('put', schedulePath, {
+      expectedUpdatedAt: next.body.data.updatedAt,
+      meetAt: '2026-11-26T10:00:00+09:00',
+      memo: null,
+    }).expect(409);
+    expect(stale.body.error.code).toBe('STATE_CHANGED');
+
+    // G6: 선택 항목을 null로 비우고, 다른 meetAt이면 첫 일정 시각을 그 값으로 고친다.
+    const current = await prisma.goodplaceMeeting.findUniqueOrThrow({
+      select: { updatedAt: true },
+      where: { id: meeting.meetingId },
+    });
+    await send('put', `/goodplace/meetings/${meeting.meetingId}`, {
+      ...MEETING_FIELDS,
+      desiredBusiness: null,
+      desiredFloor: null,
+      desiredPyeongMax: null,
+      desiredPyeongMin: null,
+      desiredRent: null,
+      expectedUpdatedAt: current.updatedAt.toISOString(),
+      inflowSource: null,
+      inflowSourceDetail: null,
+      interestArea: null,
+      maxDeposit: null,
+      maxPremium: null,
+      meetAt: '2026-11-20T10:00:00+09:00',
+      title: '통합시험 미팅',
+    }).expect(200);
+    const cleared = await prisma.goodplaceMeeting.findUniqueOrThrow({
+      where: { id: meeting.meetingId },
+    });
+    expect(cleared).toMatchObject({ inflowSource: null, interestArea: null, maxDeposit: null });
+    expect(cleared.meetAt.toISOString()).toBe('2026-11-20T01:00:00.000Z');
+  });
+
+  it('creates a meeting from the required fields only, with a schedule and without a record', async () => {
+    const customer = await createCustomer();
+    const response = await send('post', '/goodplace/meetings', {
+      customerId: customer.customerId,
+      meetAt: '2026-12-05T14:00:00+09:00',
+      title: '필수만 넣은 미팅',
+    }).expect(201);
+    created.meetings.push(response.body.data.meetingId);
+
+    expect(response.body.data.recordId).toBeNull();
+    expect(
+      await prisma.goodplaceMeetingRecord.count({
+        where: { meetingId: response.body.data.meetingId },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.goodplaceMeetingSchedule.count({
+        where: { meetingId: response.body.data.meetingId },
+      }),
+    ).toBe(1);
   });
 });

@@ -5,8 +5,15 @@ import {
   type FakeLink,
   type FakeListing,
   type FakeRecord,
+  type FakeSchedule,
 } from '../common/fake-goodplace-db.helper-spec';
-import { buildMeetingSearch, GoodplaceMeetingsService } from './meetings.service';
+import { pickScheduleTimes } from '../common/meeting-schedules';
+import {
+  buildMeetingSearch,
+  GoodplaceMeetingsService,
+  toBudget,
+  toMeetingSchedules,
+} from './meetings.service';
 
 const CODE = 'K7K3FQ9A';
 
@@ -35,6 +42,7 @@ function setup({
   links = [{ listingId: 'listing-a', meetingId: 'meeting-1' }],
   contracts = [],
   records = [],
+  schedules = [],
 }: {
   meetingStatus?: string;
   stoppedAt?: Date | null;
@@ -42,13 +50,23 @@ function setup({
   links?: FakeLink[];
   contracts?: FakeContract[];
   records?: FakeRecord[];
+  schedules?: FakeSchedule[];
 } = {}) {
   const fake = createFakeGoodplaceDb({
     contracts,
     links,
     listings,
     records,
-    meetings: [{ code: CODE, id: 'meeting-1', status: meetingStatus, stoppedAt }],
+    schedules,
+    meetings: [
+      {
+        code: CODE,
+        id: 'meeting-1',
+        meetAt: schedules[0]?.meetAt,
+        status: meetingStatus,
+        stoppedAt,
+      },
+    ],
   });
   const service = new GoodplaceMeetingsService(fake.prisma);
   jest.spyOn(service, 'findByCode').mockResolvedValue({} as never);
@@ -80,7 +98,7 @@ describe('GoodplaceMeetingsService.create', () => {
     return { meeting, service };
   }
 
-  it('creates a meeting with its first log on the Seoul date of the meeting', async () => {
+  it('creates a meeting with its first schedule and its first log on the Seoul date of the meeting', async () => {
     const { meeting, service } = createService();
 
     await service.create({
@@ -100,8 +118,54 @@ describe('GoodplaceMeetingsService.create', () => {
             { content: '첫 미팅', kind: 'note', recordedOn: new Date('2026-11-28T00:00:00.000Z') },
           ],
         },
+        schedules: { create: [{ meetAt: new Date('2026-11-28T14:30:00.000Z') }] },
       }),
     });
+  });
+
+  it('creates a meeting from the required fields only, without a first record', async () => {
+    const { meeting, service } = createService();
+
+    await service.create({
+      customerCode: 'C7K3FQ9A',
+      meetAt: '2026-12-05T14:00:00+09:00',
+      title: '연남동 카페 자리',
+    });
+
+    const { data } = (
+      meeting.create.mock.calls[0] as unknown as [{ data: Record<string, unknown> }]
+    )[0];
+    expect(data).not.toHaveProperty('records');
+    expect(data).toEqual(
+      expect.objectContaining({
+        desiredBusiness: null,
+        desiredPyeongMax: null,
+        desiredPyeongMin: null,
+        inflowSource: null,
+        inflowSourceDetail: null,
+        interestArea: null,
+        maxDeposit: null,
+        schedules: { create: [{ meetAt: new Date('2026-12-05T05:00:00.000Z') }] },
+        title: '연남동 카페 자리',
+      }),
+    );
+  });
+
+  it('accepts one side of the pyeong range', async () => {
+    const { meeting, service } = createService();
+
+    await service.create({
+      customerCode: 'C7K3FQ9A',
+      desiredPyeongMin: 15,
+      meetAt: FIELDS.meetAt,
+      title: '연남동',
+    });
+
+    const { data } = (
+      meeting.create.mock.calls[0] as unknown as [{ data: Record<string, unknown> }]
+    )[0];
+    expect(String(data.desiredPyeongMin)).toBe('15');
+    expect(data.desiredPyeongMax).toBeNull();
   });
 
   it('refuses an unknown customer and a reversed pyeong range', async () => {
@@ -354,5 +418,180 @@ describe('GoodplaceMeetingsService stop and resume', () => {
 
   it('refuses to resume a meeting that is not stopped', async () => {
     await expect(setup().service.resume(CODE, '사유')).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('meeting summary values', () => {
+  it('computes the budget only when both deposit and premium are known', () => {
+    expect(toBudget(3000, 5000)).toBe(8000);
+    expect(toBudget(3000, 0)).toBe(3000);
+    expect(toBudget(3000, null)).toBeNull();
+    expect(toBudget(null, 5000)).toBeNull();
+  });
+
+  it('picks the next and the last meeting time around now', () => {
+    const now = new Date('2026-12-05T05:00:00.000Z');
+    const times = [
+      new Date('2026-11-20T05:00:00.000Z'),
+      new Date('2026-12-01T05:00:00.000Z'),
+      // 지금과 같은 시각은 다음 미팅이다.
+      new Date('2026-12-05T05:00:00.000Z'),
+      new Date('2026-12-09T05:00:00.000Z'),
+    ];
+
+    expect(pickScheduleTimes(times, now)).toEqual({
+      lastMeetAt: new Date('2026-12-01T05:00:00.000Z'),
+      nextMeetAt: new Date('2026-12-05T05:00:00.000Z'),
+    });
+    expect(pickScheduleTimes([times[0]], now)).toEqual({
+      lastMeetAt: times[0],
+      nextMeetAt: null,
+    });
+  });
+
+  it('numbers schedules in order', () => {
+    const at = (iso: string) => ({
+      id: iso,
+      meetAt: new Date(iso),
+      memo: null,
+      updatedAt: new Date(iso),
+    });
+
+    expect(
+      toMeetingSchedules([at('2026-11-20T05:00:00.000Z'), at('2026-12-09T05:00:00.000Z')]).map(
+        (schedule) => schedule.sequence,
+      ),
+    ).toEqual([1, 2]);
+  });
+});
+
+describe('GoodplaceMeetingsService.list', () => {
+  function listService() {
+    const findMany = jest.fn(() => Promise.resolve([]));
+    const prisma = {
+      $transaction: jest.fn((operations: Promise<unknown>[]) => Promise.all(operations)),
+      goodplaceMeeting: { count: jest.fn(() => Promise.resolve(0)), findMany },
+      goodplaceMeetingSchedule: { findMany: jest.fn(() => Promise.resolve([])) },
+    };
+
+    return { findMany, service: new GoodplaceMeetingsService(prisma as never) };
+  }
+
+  it.each(['asc', 'desc'] as const)('puts empty values last when sorting %s', async (order) => {
+    const { findMany, service } = listService();
+
+    await service.list({ order, sort: 'interestArea' });
+    await service.list({ order, sort: 'desiredBusiness' });
+
+    const orderBys = (findMany.mock.calls as unknown as [{ orderBy: unknown[] }][]).map(
+      ([args]) => args.orderBy[0],
+    );
+    expect(orderBys).toEqual([
+      { interestArea: { nulls: 'last', sort: order } },
+      { desiredBusiness: { nulls: 'last', sort: order } },
+    ]);
+  });
+});
+
+describe('GoodplaceMeetingsService schedules', () => {
+  const FIRST: FakeSchedule = {
+    createdAt: new Date('2026-11-01T00:00:00.000Z'),
+    id: 'schedule-1',
+    meetAt: new Date('2026-11-28T05:30:00.000Z'),
+    meetingId: 'meeting-1',
+    memo: null,
+  };
+  const SECOND: FakeSchedule = {
+    createdAt: new Date('2026-11-02T00:00:00.000Z'),
+    id: 'schedule-2',
+    meetAt: new Date('2026-12-09T05:00:00.000Z'),
+    meetingId: 'meeting-1',
+    memo: '연남동 매물 2곳',
+  };
+
+  it('adds a schedule and moves the first meeting time when it is earlier', async () => {
+    const { db, meeting, service } = setup({ schedules: [FIRST] });
+
+    await service.addSchedule(CODE, { meetAt: '2026-12-09T14:00:00+09:00', memo: '다음 미팅' });
+    expect(meeting('meeting-1')?.meetAt).toEqual(FIRST.meetAt);
+
+    await service.addSchedule(CODE, { meetAt: '2026-11-20T10:00:00+09:00' });
+    expect(meeting('meeting-1')?.meetAt).toEqual(new Date('2026-11-20T01:00:00.000Z'));
+    expect(db.schedules).toHaveLength(3);
+    expect(db.schedules[1]).toEqual(expect.objectContaining({ memo: '다음 미팅' }));
+    expect(db.locks).toEqual(['meetings:meeting-1', 'meetings:meeting-1']);
+  });
+
+  it('refuses a second schedule at the same time in the same meeting', async () => {
+    const { db, service } = setup({ schedules: [FIRST] });
+
+    await expect(
+      service.addSchedule(CODE, { meetAt: '2026-11-28T14:30:00+09:00' }),
+    ).rejects.toThrow('Meeting already has a schedule at this time');
+    expect(db.schedules).toHaveLength(1);
+  });
+
+  it('refuses to add, update or remove schedules of a stopped meeting', async () => {
+    const { db, service } = setup({ meetingStatus: 'stopped', schedules: [FIRST, SECOND] });
+
+    await expect(
+      service.addSchedule(CODE, { meetAt: '2026-12-20T14:00:00+09:00' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.updateSchedule(CODE, 'schedule-2', { meetAt: '2026-12-20T14:00:00+09:00' }),
+    ).rejects.toThrow('Meeting is stopped');
+    await expect(service.removeSchedule(CODE, 'schedule-2')).rejects.toThrow('Meeting is stopped');
+    expect(db.schedules).toHaveLength(2);
+  });
+
+  it('updates a schedule and keeps meetAt as the earliest schedule', async () => {
+    const { db, meeting, service } = setup({ schedules: [FIRST, SECOND] });
+
+    // 첫 일정을 두 번째보다 뒤로 옮기면 두 번째 일정이 첫 미팅이 된다.
+    await service.updateSchedule(CODE, 'schedule-1', {
+      meetAt: '2026-12-20T14:00:00+09:00',
+      memo: null,
+    });
+
+    expect(meeting('meeting-1')?.meetAt).toEqual(SECOND.meetAt);
+    expect(db.schedules[0]).toEqual(
+      expect.objectContaining({ meetAt: new Date('2026-12-20T05:00:00.000Z'), memo: null }),
+    );
+  });
+
+  it('allows moving a schedule to its own time and refuses another schedule time', async () => {
+    const { service } = setup({ schedules: [FIRST, SECOND] });
+
+    await expect(
+      service.updateSchedule(CODE, 'schedule-2', { meetAt: '2026-12-09T14:00:00+09:00' }),
+    ).resolves.toBeDefined();
+    await expect(
+      service.updateSchedule(CODE, 'schedule-2', { meetAt: '2026-11-28T14:30:00+09:00' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('removes any schedule but the last one and re-syncs the first meeting time', async () => {
+    const { db, meeting, service } = setup({ schedules: [FIRST, SECOND] });
+
+    await service.removeSchedule(CODE, 'schedule-1');
+
+    expect(db.schedules.map((schedule) => schedule.id)).toEqual(['schedule-2']);
+    expect(meeting('meeting-1')?.meetAt).toEqual(SECOND.meetAt);
+
+    await expect(service.removeSchedule(CODE, 'schedule-2')).rejects.toThrow(
+      'Cannot remove the only schedule',
+    );
+    expect(db.schedules).toHaveLength(1);
+  });
+
+  it('returns 404 for a schedule of another meeting', async () => {
+    const { service } = setup({ schedules: [FIRST, { ...SECOND, meetingId: 'meeting-2' }] });
+
+    await expect(service.removeSchedule(CODE, 'schedule-2')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(
+      service.updateSchedule(CODE, 'schedule-2', { meetAt: '2026-12-20T14:00:00+09:00' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

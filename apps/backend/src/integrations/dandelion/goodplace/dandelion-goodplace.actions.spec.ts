@@ -14,6 +14,8 @@ const RECORD_ID = '55555555-5555-4555-8555-555555555555';
 const OTHER_ID = '66666666-6666-4666-8666-666666666666';
 const UPDATED_AT = new Date('2026-12-01T01:02:03.123Z');
 const RECORD_UPDATED_AT = new Date('2026-12-01T02:00:00.000Z');
+const SCHEDULE_ID = '77777777-7777-4777-8777-777777777777';
+const SCHEDULE_UPDATED_AT = new Date('2026-12-01T05:00:00.000Z');
 
 const CUSTOMER_INPUT = { memo: null, name: '김고객', phone: '01012345678' };
 
@@ -39,7 +41,7 @@ const MEETING_FIELDS = {
   desiredPyeongMin: 10,
   desiredRent: 200,
   inflowSource: 'naver_land' as const,
-  inflowSourceDetail: undefined,
+  inflowSourceDetail: null,
   interestArea: '합정',
   maxDeposit: 3000,
   maxPremium: 5000,
@@ -70,6 +72,7 @@ const MEETING_DETAIL = {
   code: 'M7K3FQ9A',
   id: MEETING_ID,
   records: [{ id: 'record-1' }],
+  schedules: [{ id: SCHEDULE_ID }],
   status: 'meeting',
   updatedAt: '2026-12-01T03:00:00.000Z',
 };
@@ -130,6 +133,16 @@ function createTx() {
       findMany: jest.fn(() => Promise.resolve([{ id: 'record-1' }])),
       findUniqueOrThrow: jest.fn(() => Promise.resolve({ updatedAt: RECORD_UPDATED_AT })),
     },
+    goodplaceMeetingSchedule: {
+      findFirst: jest.fn((): Promise<unknown> => Promise.resolve({ updatedAt: UPDATED_AT })),
+      findUniqueOrThrow: jest.fn(() =>
+        Promise.resolve({
+          id: SCHEDULE_ID,
+          meetAt: new Date('2026-12-09T05:00:00.000Z'),
+          updatedAt: SCHEDULE_UPDATED_AT,
+        }),
+      ),
+    },
   };
 }
 
@@ -155,6 +168,7 @@ function setup() {
   };
   const meetings = {
     addListing: jest.fn(() => Promise.resolve(MEETING_DETAIL)),
+    addSchedule: jest.fn(() => Promise.resolve(MEETING_DETAIL)),
     addRecord: jest.fn(() =>
       Promise.resolve({ ...MEETING_DETAIL, records: [{ id: 'record-1' }, { id: RECORD_ID }] }),
     ),
@@ -172,6 +186,8 @@ function setup() {
     ),
     update: jest.fn(() => Promise.resolve(MEETING_DETAIL)),
     updateRecord: jest.fn(() => Promise.resolve(MEETING_DETAIL)),
+    updateSchedule: jest.fn(() => Promise.resolve(MEETING_DETAIL)),
+    updateWithFirstMeetAt: jest.fn(() => Promise.resolve(MEETING_DETAIL)),
   };
   const contractDetail = {
     cancelledAt: null,
@@ -394,7 +410,7 @@ describe('DandelionGoodplaceActions meetings', () => {
     expect(meetings.create).not.toHaveBeenCalled();
   });
 
-  it('G5 creates the meeting from the customer code and reports the first record', async () => {
+  it('G5 creates the meeting from the customer code and reports the first record and schedule', async () => {
     const { actions, meetings, txClient } = setup();
     const result = await actions.createMeeting(txClient, {
       ...MEETING_FIELDS,
@@ -411,6 +427,7 @@ describe('DandelionGoodplaceActions meetings', () => {
         code: 'M7K3FQ9A',
         meetingId: MEETING_ID,
         recordId: 'record-1',
+        scheduleId: SCHEDULE_ID,
         status: 'meeting',
         updatedAt: MEETING_DETAIL.updatedAt,
       },
@@ -418,7 +435,24 @@ describe('DandelionGoodplaceActions meetings', () => {
     });
   });
 
-  it('G6 locks the meeting and updates by code', async () => {
+  it('G5 creates a meeting with only the required fields and reports recordId null', async () => {
+    const { actions, meetings, txClient } = setup();
+    meetings.create.mockResolvedValueOnce({ ...MEETING_DETAIL, records: [] });
+
+    const result = await actions.createMeeting(txClient, {
+      customerId: CUSTOMER_ID,
+      meetAt: MEETING_FIELDS.meetAt,
+      title: '합정 카페',
+    });
+
+    expect(meetings.create).toHaveBeenCalledWith(
+      expect.objectContaining({ content: null, customerCode: 'C7K3FQ9A', title: '합정 카페' }),
+      txClient,
+    );
+    expect(result.data).toMatchObject({ recordId: null, scheduleId: SCHEDULE_ID });
+  });
+
+  it('G6 locks the meeting and updates by code, moving the first schedule when meetAt differs', async () => {
     const { actions, meetings, tx, txClient } = setup();
     await actions.updateMeeting(txClient, MEETING_ID, {
       ...MEETING_FIELDS,
@@ -426,7 +460,92 @@ describe('DandelionGoodplaceActions meetings', () => {
     });
 
     expect(lockedTables(tx)).toEqual([`meetings:${MEETING_ID}`]);
-    expect(meetings.update).toHaveBeenCalledWith('M7K3FQ9A', MEETING_FIELDS, txClient);
+    expect(meetings.updateWithFirstMeetAt).toHaveBeenCalledWith(
+      'M7K3FQ9A',
+      MEETING_FIELDS,
+      txClient,
+    );
+    expect(meetings.update).not.toHaveBeenCalled();
+  });
+
+  it('G17 adds a schedule by meeting code and reports the new schedule', async () => {
+    const { actions, meetings, tx, txClient } = setup();
+    const result = await actions.addMeetingSchedule(txClient, MEETING_ID, {
+      meetAt: '2026-12-09T14:00:00+09:00',
+      memo: null,
+    });
+
+    expect(lockedTables(tx)).toEqual([`meetings:${MEETING_ID}`]);
+    expect(meetings.addSchedule).toHaveBeenCalledWith(
+      'M7K3FQ9A',
+      { meetAt: '2026-12-09T14:00:00+09:00', memo: null },
+      txClient,
+    );
+    expect(result).toEqual({
+      data: {
+        meetAt: '2026-12-09T05:00:00.000Z',
+        meetingId: MEETING_ID,
+        scheduleId: SCHEDULE_ID,
+        updatedAt: SCHEDULE_UPDATED_AT.toISOString(),
+      },
+    });
+  });
+
+  it('G18 answers 404 schedule for a schedule of another meeting', async () => {
+    const { actions, meetings, tx, txClient } = setup();
+    tx.goodplaceMeetingSchedule.findFirst.mockResolvedValueOnce(null);
+
+    const error = await errorOf(() =>
+      actions.updateMeetingSchedule(txClient, MEETING_ID, OTHER_ID, {
+        expectedUpdatedAt: UPDATED_AT.toISOString(),
+        meetAt: '2026-12-09T14:00:00+09:00',
+        memo: null,
+      }),
+    );
+
+    expect(error.details).toEqual({ resource: 'schedule' });
+    expect(meetings.updateSchedule).not.toHaveBeenCalled();
+  });
+
+  it('G18 locks meeting then schedule and rejects a stale expectedUpdatedAt', async () => {
+    const { actions, meetings, tx, txClient } = setup();
+
+    const error = await errorOf(() =>
+      actions.updateMeetingSchedule(txClient, MEETING_ID, SCHEDULE_ID, {
+        expectedUpdatedAt: '2026-11-30T00:00:00.000Z',
+        meetAt: '2026-12-09T14:00:00+09:00',
+        memo: '연남동 2곳',
+      }),
+    );
+
+    expect(error.code).toBe('STATE_CHANGED');
+    expect(lockedTables(tx)).toEqual([
+      `meetings:${MEETING_ID}`,
+      `meeting_schedules:${SCHEDULE_ID}`,
+    ]);
+    expect(meetings.updateSchedule).not.toHaveBeenCalled();
+  });
+
+  it('G18 updates the schedule by meeting code and reports its updatedAt', async () => {
+    const { actions, meetings, txClient } = setup();
+    const result = await actions.updateMeetingSchedule(txClient, MEETING_ID, SCHEDULE_ID, {
+      expectedUpdatedAt: UPDATED_AT.toISOString(),
+      meetAt: '2026-12-09T14:00:00+09:00',
+      memo: '연남동 2곳',
+    });
+
+    expect(meetings.updateSchedule).toHaveBeenCalledWith(
+      'M7K3FQ9A',
+      SCHEDULE_ID,
+      { meetAt: '2026-12-09T14:00:00+09:00', memo: '연남동 2곳' },
+      txClient,
+    );
+    expect(result.data).toEqual({
+      meetAt: '2026-12-09T05:00:00.000Z',
+      meetingId: MEETING_ID,
+      scheduleId: SCHEDULE_ID,
+      updatedAt: SCHEDULE_UPDATED_AT.toISOString(),
+    });
   });
 
   it('answers 404 meeting for a missing meeting', async () => {

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { DataLoader } from '@/components/data-loader';
 import {
@@ -17,6 +17,7 @@ import {
   InfoSheet,
 } from '@/components/detail-parts';
 import { GoodplaceListingPicker } from '@/components/goodplace-listing-picker';
+import { GoodplaceMeetingSchedules } from '@/components/goodplace-meeting-schedules';
 import { GoodplaceStatusBadge } from '@/components/goodplace-status-badge';
 import { Icon } from '@/components/icon';
 import { LogPanel } from '@/components/log-panel';
@@ -30,6 +31,7 @@ import {
   addMeetingRecord,
   getMeeting,
   INFLOW_SOURCE_LABELS,
+  MEETING_LATER_SECTION_ID,
   MEETING_RECORD_KIND_LABELS,
   type MeetingDetail,
   type MeetingListing,
@@ -53,6 +55,8 @@ import {
 } from '@/lib/goodplace-status';
 import {
   DANGER_BUTTON_CLASS_NAME,
+  EMPTY_VALUE,
+  FAINT_CLASS_NAME,
   FOCUS_CLASS_NAME,
   ICON_BUTTON_CLASS_NAME,
   PRIMARY_BUTTON_CLASS_NAME,
@@ -448,6 +452,44 @@ function MeetingActions({
   );
 }
 
+/** 아직 넣지 않은 칸. 정보 시트는 "없음"이 아니라 "아직 안 넣음"임을 글자로 알린다(3-5). */
+const NOT_ENTERED = <span className={`text-[15px] font-semibold ${FAINT_CLASS_NAME}`}>미입력</span>;
+
+function textOrNotEntered(value: string | null) {
+  return value ?? NOT_ENTERED;
+}
+
+function moneyOrNotEntered(value: number | null, prefix = '') {
+  return value === null ? NOT_ENTERED : `${prefix}${formatManwon(value)}`;
+}
+
+/** 희망 평수: 둘 다 → 15~20평, 한쪽만 → 15평 이상 / 20평 이하 */
+function formatPyeongRange(min: number | null, max: number | null): string | null {
+  if (min !== null && max !== null) {
+    return `${formatDecimal(min)}~${formatDecimal(max)}평`;
+  }
+
+  if (min !== null) {
+    return `${formatDecimal(min)}평 이상`;
+  }
+
+  return max === null ? null : `${formatDecimal(max)}평 이하`;
+}
+
+/** 아직 채우지 않은 선택 칸 수 (유입 경로·관심 상권·희망 업종·희망 평수·희망 층수·희망 임대료·최대 보증금·최대 권리금) */
+function countEmptyFields(meeting: MeetingDetail): number {
+  return [
+    meeting.inflowSource,
+    meeting.interestArea,
+    meeting.desiredBusiness,
+    meeting.desiredPyeongMin ?? meeting.desiredPyeongMax,
+    meeting.desiredFloor,
+    meeting.desiredRent,
+    meeting.maxDeposit,
+    meeting.maxPremium,
+  ].filter((value) => value === null).length;
+}
+
 function MeetingBody({
   meeting,
   onChange,
@@ -456,10 +498,16 @@ function MeetingBody({
   onChange: (next: MeetingDetail) => void;
 }) {
   const { customer } = meeting;
-  const inflow =
-    meeting.inflowSource === 'other'
-      ? `기타 · ${meeting.inflowSourceDetail ?? ''}`
-      : INFLOW_SOURCE_LABELS[meeting.inflowSource];
+  let inflow: ReactNode = NOT_ENTERED;
+
+  if (meeting.inflowSource === 'other') {
+    inflow = `기타 · ${meeting.inflowSourceDetail ?? ''}`;
+  } else if (meeting.inflowSource) {
+    inflow = INFLOW_SOURCE_LABELS[meeting.inflowSource];
+  }
+
+  const pyeong = formatPyeongRange(meeting.desiredPyeongMin, meeting.desiredPyeongMax);
+  const emptyCount = countEmptyFields(meeting);
 
   return (
     <article>
@@ -477,7 +525,7 @@ function MeetingBody({
         title={meeting.title}
       />
 
-      {/* 고객은 시트의 '고객' 묶음에만 둔다. 묶음 순서로만 중요도를 준다. */}
+      {/* 고객은 시트의 '고객' 묶음에만 둔다. 묶음 순서로만 중요도를 준다. 첫 미팅은 아래 '미팅 일정' 첫 줄에 있다. */}
       <InfoSheet label="미팅 정보">
         <InfoGroup title="고객">
           <InfoItem label="이름">
@@ -486,40 +534,65 @@ function MeetingBody({
           <InfoItem label="연락처">
             <PhoneNumber phone={customer.phone} />
           </InfoItem>
-          <InfoItem label="미팅 일시">
-            <span className="tabular-nums">{formatSeoulDateTime(meeting.meetAt)}</span>
+          <InfoItem label="다음 미팅">
+            {meeting.nextMeetAt ? (
+              <span className="tabular-nums">{formatSeoulDateTime(meeting.nextMeetAt)}</span>
+            ) : (
+              EMPTY_VALUE
+            )}
           </InfoItem>
           <InfoItem label="유입 경로">{inflow}</InfoItem>
         </InfoGroup>
         <InfoGroup title="찾는 조건">
-          <InfoItem label="희망 업종">{meeting.desiredBusiness}</InfoItem>
-          <InfoItem label="관심 상권">{meeting.interestArea}</InfoItem>
+          <InfoItem label="희망 업종">{textOrNotEntered(meeting.desiredBusiness)}</InfoItem>
+          <InfoItem label="관심 상권">{textOrNotEntered(meeting.interestArea)}</InfoItem>
           <InfoItem
             label="희망 평수"
-            sub={`약 ${formatDecimal(pyeongToSquareMeters(meeting.desiredPyeongMin))}~${formatDecimal(pyeongToSquareMeters(meeting.desiredPyeongMax))}㎡`}
+            sub={
+              meeting.desiredPyeongMin !== null && meeting.desiredPyeongMax !== null
+                ? `약 ${formatDecimal(pyeongToSquareMeters(meeting.desiredPyeongMin))}~${formatDecimal(pyeongToSquareMeters(meeting.desiredPyeongMax))}㎡`
+                : undefined
+            }
           >
-            <span className="tabular-nums">
-              {formatDecimal(meeting.desiredPyeongMin)}~{formatDecimal(meeting.desiredPyeongMax)}평
-            </span>
+            {pyeong ? <span className="tabular-nums">{pyeong}</span> : NOT_ENTERED}
           </InfoItem>
-          <InfoItem label="희망 층수">{meeting.desiredFloor}</InfoItem>
+          <InfoItem label="희망 층수">{textOrNotEntered(meeting.desiredFloor)}</InfoItem>
         </InfoGroup>
         <InfoGroup title="예산">
-          <InfoItem isMoney label="예산" sub="보증금 + 권리금">
-            {formatManwon(meeting.budget)}
+          <InfoItem
+            isMoney
+            label="예산"
+            sub={meeting.budget === null ? undefined : '보증금 + 권리금'}
+          >
+            {moneyOrNotEntered(meeting.budget)}
           </InfoItem>
           <InfoItem isMoney label="최대 가용 보증금">
-            {formatManwon(meeting.maxDeposit)}
+            {moneyOrNotEntered(meeting.maxDeposit)}
           </InfoItem>
           <InfoItem isMoney label="최대 가용 권리금">
-            {formatManwon(meeting.maxPremium)}
+            {moneyOrNotEntered(meeting.maxPremium)}
           </InfoItem>
           <InfoItem isMoney label="희망 임대료">
-            월 {formatManwon(meeting.desiredRent)}
+            {moneyOrNotEntered(meeting.desiredRent, '월 ')}
           </InfoItem>
         </InfoGroup>
+        {emptyCount > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-[var(--line)]/60 py-3.5">
+            <p className="text-[13px] text-[var(--muted)]">
+              아직 채우지 않은 정보가 {emptyCount}칸 있어요.
+            </p>
+            <Link
+              className={ROW_ACTION_BUTTON_CLASS_NAME}
+              href={`/goodplace/meetings/${meeting.code}/edit#${MEETING_LATER_SECTION_ID}`}
+            >
+              정보 채우기
+              <Icon className={ROW_ACTION_ICON_CLASS_NAME} name="chevron-right" />
+            </Link>
+          </div>
+        ) : null}
       </InfoSheet>
 
+      <GoodplaceMeetingSchedules meeting={meeting} onChange={onChange} />
       <MeetingListings meeting={meeting} onChange={onChange} />
       <MeetingContracts meeting={meeting} />
 

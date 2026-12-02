@@ -9,6 +9,10 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { BALANCE_DUE_BEFORE_CONTRACT_MESSAGE } from '../../goodplace/contracts/dto/contract.dto';
+import {
+  SCHEDULE_NOT_FOUND_MESSAGE,
+  SCHEDULE_TAKEN_MESSAGE,
+} from '../../goodplace/common/meeting-schedules';
 
 export const DANDELION_ERRORS = {
   ALREADY_EXISTS: { message: '이미 등록되어 있습니다.', status: 409 },
@@ -105,6 +109,7 @@ const NOT_FOUND_RESOURCES: Record<string, string> = {
   'Listing not found': 'listing',
   'Meeting not found': 'meeting',
   'Record not found': 'record',
+  [SCHEDULE_NOT_FOUND_MESSAGE]: 'schedule',
 };
 
 const ALREADY_EXISTS_MESSAGES = new Set([
@@ -112,6 +117,8 @@ const ALREADY_EXISTS_MESSAGES = new Set([
   // 굿플레이스: 같은 연락처의 고객(G1·G2), 미팅에 계약중·계약완료 계약이 이미 있음(G13)
   'A customer with this phone already exists',
   'Meeting already has a contract in progress or completed',
+  // 같은 미팅에 같은 시각 일정(G6·G17·G18, ADR-0026 결정 7). 진행중단 미팅('Meeting is stopped')은 STATE_CHANGED다.
+  SCHEDULE_TAKEN_MESSAGE,
 ]);
 
 const BUSINESS_RULES: Record<string, string> = {

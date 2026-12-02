@@ -41,7 +41,48 @@ function inRange(value: Date, range: DateRange) {
   return value >= range.gte && value < range.lt;
 }
 
-function setup(contracts: Contract[]) {
+type Schedule = {
+  id: string;
+  meetingId: string;
+  meetAt: Date;
+  memo: string | null;
+  createdAt: Date;
+  meeting: {
+    id: string;
+    code: string;
+    status: string;
+    title: string;
+    customer: { name: string };
+  };
+};
+
+const MEETING = {
+  code: 'M7K3FQ9A',
+  customer: { name: '홍길동' },
+  id: 'meeting-1',
+  status: 'meeting',
+  title: '연남동 카페 자리',
+};
+
+function schedule(id: string, meetAt: string, overrides: Partial<Schedule> = {}): Schedule {
+  return {
+    createdAt: new Date(meetAt),
+    id,
+    meetAt: new Date(meetAt),
+    meeting: MEETING,
+    meetingId: MEETING.id,
+    memo: null,
+    ...overrides,
+  };
+}
+
+type ScheduleWhere = {
+  meetAt?: DateRange;
+  meeting?: { status: { in: string[] } };
+  meetingId?: { in: string[] };
+};
+
+function setup(contracts: Contract[], schedules: Schedule[] = []) {
   const prisma = {
     $transaction: jest.fn((queries: Promise<unknown>[]) => Promise.all(queries)),
     goodplaceContract: {
@@ -56,7 +97,20 @@ function setup(contracts: Contract[]) {
         ),
       ),
     },
-    goodplaceMeeting: { findMany: jest.fn(() => Promise.resolve([])) },
+    goodplaceMeetingSchedule: {
+      findMany: jest.fn(({ where }: { where: ScheduleWhere }) =>
+        Promise.resolve(
+          schedules
+            .filter(
+              (row) =>
+                (!where.meetAt || inRange(row.meetAt, where.meetAt)) &&
+                (!where.meeting || where.meeting.status.in.includes(row.meeting.status)) &&
+                (!where.meetingId || where.meetingId.in.includes(row.meetingId)),
+            )
+            .sort((a, b) => a.meetAt.getTime() - b.meetAt.getTime()),
+        ),
+      ),
+    },
   };
 
   return new GoodplaceScheduleService(prisma as unknown as PrismaService);
@@ -107,5 +161,63 @@ describe('GoodplaceScheduleService balance items', () => {
     await expect(setup([]).list({ from: '2026-01-01', to: '2026-06-01' })).rejects.toBeInstanceOf(
       BadRequestException,
     );
+  });
+});
+
+describe('GoodplaceScheduleService meeting schedules', () => {
+  // 한 미팅에 일정 셋: 11-20(첫 미팅), 12-05(2번째), 12-09(3번째)
+  const SCHEDULES = [
+    schedule('schedule-1', '2026-11-20T05:00:00.000Z'),
+    schedule('schedule-2', '2026-12-05T05:00:00.000Z', { memo: '연남동 매물 2곳' }),
+    schedule('schedule-3', '2026-12-09T05:00:00.000Z'),
+  ];
+
+  it('shows every schedule of a meeting with its schedule id and sequence', async () => {
+    const service = setup([], SCHEDULES);
+
+    const items = await service.list({ from: '2026-11-30', to: '2027-01-11' });
+
+    expect(items).toEqual([
+      {
+        caseCode: 'M7K3FQ9A',
+        customerName: '홍길동',
+        date: '2026-12-05',
+        id: 'schedule-2',
+        kind: 'meeting',
+        meetAt: '2026-12-05T05:00:00.000Z',
+        meetingId: 'meeting-1',
+        memo: '연남동 매물 2곳',
+        sequence: 2,
+        status: 'meeting',
+        title: '연남동 카페 자리',
+      },
+      expect.objectContaining({ id: 'schedule-3', sequence: 3 }),
+    ]);
+  });
+
+  it('uses the Seoul midnight as the range boundary', async () => {
+    const service = setup(
+      [],
+      [
+        // 2026-11-30 23:59 (한국 시각) → 범위 밖
+        schedule('before', '2026-11-30T14:59:00.000Z', { meetingId: 'meeting-2' }),
+        // 2026-12-01 00:00 (한국 시각) → 범위 안, 날짜는 12-01
+        schedule('first', '2026-11-30T15:00:00.000Z', { meetingId: 'meeting-3' }),
+      ],
+    );
+
+    const items = await service.list({ from: '2026-12-01', to: '2026-12-08' });
+
+    expect(items.map((item) => `${item.id}:${item.date}`)).toEqual(['first:2026-12-01']);
+  });
+
+  it('hides schedules of a stopped meeting', async () => {
+    const stopped = { ...MEETING, status: 'stopped' };
+    const service = setup(
+      [],
+      SCHEDULES.map((row) => ({ ...row, meeting: stopped })),
+    );
+
+    await expect(service.list({ from: '2026-11-30', to: '2027-01-11' })).resolves.toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { requestAdminApi } from '@/lib/admin-auth-api';
+import { AdminApiError, requestAdminApi } from '@/lib/admin-auth-api';
 import type { GoodplaceListingOption } from '@/lib/goodplace-listings-api';
 import type { GoodplaceContractStatus, GoodplaceMeetingStatus } from '@/lib/goodplace-status';
 import { type ListQuery, type Paginated, withListParams } from '@/lib/list-query';
@@ -45,12 +45,28 @@ export type MeetingSummary = {
   code: string;
   title: string;
   customer: CustomerRef;
-  interestArea: string;
-  desiredBusiness: string;
-  budget: number;
-  /** 미팅 일시 */
+  /** 관심 상권. 아직 넣지 않았으면 null */
+  interestArea: string | null;
+  desiredBusiness: string | null;
+  /** 예산 = 최대 보증금 + 최대 권리금. 둘 중 하나라도 없으면 null */
+  budget: number | null;
+  /** 첫 미팅 일시 (미팅 일정 중 가장 이른 시각) */
   meetAt: string;
+  /** 다음 미팅 일시 (지금과 같거나 뒤인 일정 중 가장 이른 것). 없으면 null */
+  nextMeetAt: string | null;
+  /** 최근 미팅 일시 (지금보다 앞인 일정 중 가장 늦은 것). 없으면 null */
+  lastMeetAt: string | null;
   status: GoodplaceMeetingStatus;
+};
+
+/** 미팅 일정 한 줄 (ADR-0026) */
+export type MeetingSchedule = {
+  id: string;
+  meetAt: string;
+  memo: string | null;
+  /** N번째 미팅 (1부터) */
+  sequence: number;
+  updatedAt: string;
 };
 
 export type MeetingContract = {
@@ -67,15 +83,17 @@ export type MeetingListing = GoodplaceListingOption & {
 };
 
 export type MeetingDetail = MeetingSummary & {
-  desiredPyeongMin: number;
-  desiredPyeongMax: number;
-  desiredFloor: string;
-  desiredRent: number;
-  maxDeposit: number;
-  maxPremium: number;
-  inflowSource: InflowSource;
+  desiredPyeongMin: number | null;
+  desiredPyeongMax: number | null;
+  desiredFloor: string | null;
+  desiredRent: number | null;
+  maxDeposit: number | null;
+  maxPremium: number | null;
+  inflowSource: InflowSource | null;
   inflowSourceDetail: string | null;
   stoppedAt: string | null;
+  /** 미팅 일정 (시각순, 1건 이상) */
+  schedules: MeetingSchedule[];
   records: MeetingRecord[];
   listings: MeetingListing[];
   /** 이 미팅의 계약 (최근 순, 취소된 계약 포함) */
@@ -86,26 +104,60 @@ export type MeetingDetail = MeetingSummary & {
   updatedAt: string;
 };
 
+/** 미팅 수정. 필수는 제목뿐이고 나머지는 비우면 null (첫 미팅 일시는 미팅 일정에서 고친다) */
 export type MeetingFieldsInput = {
   title: string;
-  interestArea: string;
-  desiredBusiness: string;
-  desiredPyeongMin: number;
-  desiredPyeongMax: number;
-  desiredFloor: string;
-  desiredRent: number;
-  maxDeposit: number;
-  maxPremium: number;
-  inflowSource: InflowSource;
+  interestArea: string | null;
+  desiredBusiness: string | null;
+  desiredPyeongMin: number | null;
+  desiredPyeongMax: number | null;
+  desiredFloor: string | null;
+  desiredRent: number | null;
+  maxDeposit: number | null;
+  maxPremium: number | null;
+  inflowSource: InflowSource | null;
   inflowSourceDetail: string | null;
-  /** 미팅 일시 (시간대 포함 ISO 8601) */
-  meetAt: string;
 };
 
+/** 새 미팅. 첫 미팅 일시로 첫 일정을 함께 만들고, 미팅 내용이 있으면 첫 기록이 된다 */
 export type CreateMeetingInput = MeetingFieldsInput & {
   customerCode: string;
-  content: string;
+  /** 첫 미팅 일시 (시간대 포함 ISO 8601) */
+  meetAt: string;
+  content: string | null;
 };
+
+/** 미팅 수정 폼의 선택 묶음 id. 미팅 상세 [정보 채우기]가 수정 폼의 #later로 온다. */
+export const MEETING_LATER_SECTION_ID = 'later';
+
+/** 미팅 일정 더하기·고치기 */
+export type MeetingScheduleInput = {
+  /** 미팅 일시 (시간대 포함 ISO 8601) */
+  meetAt: string;
+  memo: string | null;
+};
+
+/** 미팅 일정 409의 이유 (백엔드 meeting-schedules.ts 오류 문구와 같다) */
+export const MEETING_SCHEDULE_CONFLICTS = {
+  lastSchedule: 'Cannot remove the only schedule',
+  stopped: 'Meeting is stopped',
+  taken: 'Meeting already has a schedule at this time',
+} as const;
+
+export type MeetingScheduleConflict = keyof typeof MEETING_SCHEDULE_CONFLICTS;
+
+/** 오류가 미팅 일정 409이면 그 이유, 아니면 null */
+export function getMeetingScheduleConflict(error: unknown): MeetingScheduleConflict | null {
+  if (!(error instanceof AdminApiError) || error.status !== 409) {
+    return null;
+  }
+
+  const entry = Object.entries(MEETING_SCHEDULE_CONFLICTS).find(
+    ([, message]) => message === error.reason,
+  );
+
+  return (entry?.[0] as MeetingScheduleConflict | undefined) ?? null;
+}
 
 export type ContractSummary = {
   id: string;
@@ -215,6 +267,17 @@ export const addMeetingListing = (code: string, listingId: string) =>
 /** 미팅 매물 빼기: 미팅과 매물의 연결만 끊는다. 계약이 걸린 매물은 뺄 수 없다(409). */
 export const removeMeetingListing = (code: string, listingId: string) =>
   sendJson<MeetingDetail>(`${meetingPath(code)}/listings/${listingId}`, 'DELETE');
+/** 미팅 일정 더하기. 진행중단 미팅·같은 시각 일정은 409 */
+export const addMeetingSchedule = (code: string, input: MeetingScheduleInput) =>
+  sendJson<MeetingDetail>(`${meetingPath(code)}/schedules`, 'POST', input);
+export const updateMeetingSchedule = (
+  code: string,
+  scheduleId: string,
+  input: MeetingScheduleInput,
+) => sendJson<MeetingDetail>(`${meetingPath(code)}/schedules/${scheduleId}`, 'PATCH', input);
+/** 미팅 일정 지우기(되돌릴 수 없음). 하나 남은 일정·진행중단 미팅은 409 */
+export const removeMeetingSchedule = (code: string, scheduleId: string) =>
+  sendJson<MeetingDetail>(`${meetingPath(code)}/schedules/${scheduleId}`, 'DELETE');
 export const stopMeeting = (code: string, reason: string) =>
   sendJson<MeetingDetail>(`${meetingPath(code)}/stop`, 'POST', { reason });
 export const resumeMeeting = (code: string, reason: string) =>

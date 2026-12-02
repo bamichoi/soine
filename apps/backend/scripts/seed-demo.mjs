@@ -188,6 +188,12 @@ export const BUSINESS_TABLES = [
   },
   {
     casts: {},
+    columns: ['id', 'meetingId', 'meetAt', 'memo', 'createdAt', 'updatedAt'],
+    schema: 'goodplace',
+    table: 'meeting_schedules',
+  },
+  {
+    casts: {},
     columns: ['meetingId', 'listingId', 'createdAt'],
     schema: 'goodplace',
     table: 'meeting_listings',
@@ -1361,6 +1367,16 @@ const MEETING_PLAN = [
  * 앞의 pastBalance건은 잔금일이 지났고(확정수입에서 빠짐), 나머지는 잔금일이 아직이다(예정수입에서 빠짐).
  */
 const COMPLETED_CANCEL_PLAN = { count: 4, pastBalance: 3 };
+/** 일정만 먼저 잡은 미팅(고객·미팅 이름·첫 미팅 일시만 있음, ADR-0026 9절). 맨 뒤에 새 고객으로 더한다. */
+const SCHEDULE_ONLY_COUNT = 3;
+/** 미팅 일정 메모 예시 */
+const SCHEDULE_MEMOS = [
+  '매물 2곳 같이 보기',
+  '임대인 미팅 동행',
+  '잔금 전 현장 확인',
+  '계약서 초안 같이 읽기',
+  '주차 확인하러 다시 방문',
+];
 const CUSTOMER_COUNT = 170;
 const FREE_LISTING_COUNT = 80;
 const MEETING_HOURS = [10, 11, 13, 14, 15, 16, 17, 19];
@@ -2072,16 +2088,130 @@ function buildGoodplace(ctx) {
 
   finishCustomers(ctx, customers, meetings);
   const extra = buildCompletedCancelCases(ctx, books);
+  // 아래 둘은 앞의 행을 다 만든 뒤에 만들어 기존 시연 행이 바뀌지 않는다.
+  const scheduleOnly = buildScheduleOnlyCases(ctx, books);
+  const allMeetings = [...meetings, ...extra.meetings, ...scheduleOnly.meetings];
 
   return {
     'goodplace.contracts': [...contracts, ...extra.contracts],
-    'goodplace.customers': [...customers, ...extra.customers],
+    'goodplace.customers': [...customers, ...extra.customers, ...scheduleOnly.customers],
     'goodplace.listings': [...listings, ...extra.listings],
     'goodplace.meeting_listings': [...links, ...extra.links],
     'goodplace.meeting_records': [...records, ...extra.records],
-    'goodplace.meetings': [...meetings, ...extra.meetings],
+    'goodplace.meeting_schedules': buildMeetingSchedules(ctx, allMeetings),
+    'goodplace.meetings': allMeetings,
     'goodplace.notifications': [...notifications, ...extra.notifications],
   };
+}
+
+/**
+ * 일정만 먼저 잡은 미팅(ADR-0026 9절): 고객·미팅 이름·첫 미팅 일시만 있고 나머지 항목·미팅 기록·미팅 매물이 없다.
+ * 새 고객으로 만들고, 첫 미팅은 오늘 뒤다.
+ */
+function buildScheduleOnlyCases(ctx, books) {
+  const { rng } = ctx;
+  const customers = [];
+  const meetings = [];
+
+  for (let index = 0; index < SCHEDULE_ONLY_COUNT; index += 1) {
+    const customer = newCustomer(ctx, books);
+    const area = rng.pick(GP_AREAS);
+    const business = rng.pick(BUSINESSES);
+    const meetKey = addDays(ctx.today, rng.int(1, 14));
+    const createdAt = ctx.past(ctx.at(ctx.today, 9, 20));
+    customer.createdAt = new Date(createdAt.getTime() - rng.int(5, 120) * MINUTE_MS);
+    customer.memo = `${area.interest} 쪽 문의. 자세한 조건은 첫 미팅에서 듣기로 함.`;
+    customer.updatedAt = customer.createdAt;
+    customers.push(customer);
+    meetings.push({
+      code: ctx.code(),
+      createdAt,
+      customerId: customer.id,
+      desiredBusiness: null,
+      desiredFloor: null,
+      desiredPyeongMax: null,
+      desiredPyeongMin: null,
+      desiredRent: null,
+      id: ctx.uuid(),
+      inflowSource: null,
+      inflowSourceDetail: null,
+      interestArea: null,
+      maxDeposit: null,
+      maxPremium: null,
+      meetAt: seoulTime(meetKey, rng.pick(MEETING_HOURS), rng.pick([0, 30])),
+      status: 'meeting',
+      stoppedAt: null,
+      title: `${area.dong} ${business} 첫 상담`,
+      updatedAt: createdAt,
+    });
+  }
+
+  return { customers, meetings };
+}
+
+/**
+ * 미팅 일정(ADR-0026). 미팅마다 첫 일정(첫 미팅 일시 = meetings.meetAt)이 있고, 진행 중인 미팅 몇몇에는
+ * 지난 두 번째 만남과 다가오는 다음 미팅을 더한다. 더한 일정은 늘 첫 일정보다 뒤라 meetAt이 그대로 가장 이른 시각이다.
+ * 진행중단 미팅에는 더하지 않는다(일정을 더할 수 없다).
+ */
+function buildMeetingSchedules(ctx, meetings) {
+  return meetings.flatMap((meeting) => [
+    scheduleRow(ctx, meeting, meeting.meetAt, meeting.createdAt, null),
+    ...extraSchedules(ctx, meeting),
+  ]);
+}
+
+function scheduleRow(ctx, meeting, meetAt, createdAt, memo) {
+  return { createdAt, id: ctx.uuid(), meetAt, meetingId: meeting.id, memo, updatedAt: createdAt };
+}
+
+/** 첫 일정 뒤에 더한 일정: 지난 두 번째 만남과 다가오는 다음 미팅(계약중이면 잔금 전 미팅) */
+function extraSchedules(ctx, meeting) {
+  if (meeting.status === 'stopped' || meeting.meetAt.getTime() >= ctx.now.getTime()) {
+    return [];
+  }
+
+  const open = meeting.status === 'meeting' || meeting.status === 'contract_cancelled';
+  const second = open ? pastSecondSchedule(ctx, meeting) : null;
+  const next = upcomingSchedule(ctx, meeting, open, second?.meetAt ?? meeting.meetAt);
+
+  return [second, next].filter(Boolean);
+}
+
+/** 지난 두 번째 만남(지금보다 앞). 없으면 null */
+function pastSecondSchedule(ctx, meeting) {
+  const { rng } = ctx;
+
+  if (!rng.chance(0.4)) {
+    return null;
+  }
+
+  const key = addDays(toSeoulDateKey(meeting.meetAt), rng.int(2, 10));
+  const meetAt = seoulTime(key, rng.pick(MEETING_HOURS), rng.pick([0, 30]));
+
+  if (meetAt.getTime() >= ctx.now.getTime() - HOUR_MS) {
+    return null;
+  }
+
+  const createdAt = ctx.past(plusMinutes(meeting.meetAt, rng.int(60, 24 * 60)), meeting.meetAt);
+  const memo = rng.chance(0.5) ? rng.pick(SCHEDULE_MEMOS) : null;
+  return scheduleRow(ctx, meeting, meetAt, createdAt, memo);
+}
+
+/** 다가오는 다음 미팅(오늘 뒤). 없으면 null */
+function upcomingSchedule(ctx, meeting, open, previous) {
+  const { rng } = ctx;
+  const wants = open ? rng.chance(0.35) : meeting.status === 'contracting' && rng.chance(0.2);
+
+  if (!wants) {
+    return null;
+  }
+
+  const key = addDays(ctx.today, rng.int(1, 21));
+  const meetAt = seoulTime(key, rng.pick(MEETING_HOURS), rng.pick([0, 30]));
+  const createdAt = ctx.past(plusMinutes(previous, rng.int(60, 3 * 24 * 60)), previous);
+  const memo = rng.chance(0.6) ? rng.pick(SCHEDULE_MEMOS) : null;
+  return scheduleRow(ctx, meeting, meetAt, createdAt, memo);
 }
 
 function newCustomer(ctx, books) {

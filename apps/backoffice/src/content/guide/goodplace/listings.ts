@@ -2,7 +2,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 
 // 화면 코드(goodplace-listing-*.tsx)를 읽고 쓴 글. 기획담당 검토 전.
 export const goodplaceListingsGuide: GuideArticlePart = {
-  checkedOn: '2026-11-30',
+  checkedOn: '2026-12-02',
   intro: '임대로 내놓은 가게 자리를 등록하고, 어느 미팅과 계약에 걸려 있는지 봐요.',
   scope: 'goodplace',
   sections: [
@@ -13,14 +13,21 @@ export const goodplaceListingsGuide: GuideArticlePart = {
       does: [
         '등록한 매물을 최근에 등록한 것부터 보여 줘요.',
         '매물 번호, 매물 이름, 주소, 의뢰인으로 찾고, 상태로 걸러 볼 수 있어요.',
+        '모바일에서는 매물마다 카드로 보여요. 카드를 누르면 매물 상세로 가요.',
       ],
       related: ['meetings', 'contracts'],
       screen: 'list',
       states: [
         { meaning: '걸린 미팅도 계약도 없어 새로 권할 수 있어요.', term: '계약가능' },
         { meaning: '진행 중인 미팅의 미팅 매물로 들어가 있어요.', term: '미팅중' },
-        { meaning: '이 매물로 맺은 계약예정인 계약이 있어요.', term: '계약중' },
-        { meaning: '이 매물로 맺은 계약이 완료됐어요.', term: '계약완료' },
+        {
+          meaning: '이 매물로 맺은 계약예정인 계약이 있어요. 다른 미팅에 더할 수 없어요.',
+          term: '계약중',
+        },
+        {
+          meaning: '이 매물로 맺은 계약이 완료됐어요. 미팅에 더할 수 없어요.',
+          term: '계약완료',
+        },
       ],
       tasks: [
         {
@@ -72,7 +79,8 @@ export const goodplaceListingsGuide: GuideArticlePart = {
       terms: [
         { meaning: '㎡로 적고, 평으로 바꾼 값을 함께 보여 줘요.', term: '면적' },
         {
-          meaning: '이 매물로 한 미팅이에요. 미팅 일시, 미팅 상태, 이 매물 계약 상태가 보여요.',
+          meaning:
+            '이 매물로 한 미팅이에요. 첫 미팅 일시(그 미팅의 가장 이른 미팅 일정), 미팅 상태, 이 매물 계약 상태가 보여요.',
           term: '미팅 내역',
         },
         {

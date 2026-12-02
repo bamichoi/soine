@@ -12,8 +12,16 @@ type ScheduleCase = {
 
 export type GoodplaceScheduleItem =
   | (ScheduleCase & {
+      /** id는 미팅 일정 id다(같은 미팅이 같은 날 두 번 있어도 겹치지 않는다). */
       kind: 'meeting';
+      meetingId: string;
+      /** 이 일정의 미팅 일시 */
       meetAt: string;
+      /** N번째 미팅 (1부터) */
+      sequence: number;
+      /** 일정 메모 */
+      memo: string | null;
+      /** 미팅 상태 */
       status: GoodplaceMeetingStatus;
       /** 미팅 제목 */
       title: string;
@@ -28,7 +36,7 @@ export type GoodplaceScheduleItem =
       balance: number;
     });
 
-/** 기간(from 이상 to 미만) 안의 미팅·계약·잔금 일정. 진행중단 미팅과 취소된 계약은 빠진다. */
+/** 기간(from 이상 to 미만) 안의 미팅 일정·계약·잔금. 진행중단 미팅과 취소된 계약은 빠진다. */
 export async function listGoodplaceSchedule(
   from: string,
   to: string,
