@@ -171,8 +171,15 @@ export class CreateDirectReservationDto extends ReservationFieldsDto {
   inquiryContent?: string | null;
 }
 
-/** 예약중인 예약을 고친다. 문의는 바꿀 수 없다. */
-export class UpdateReservationDto extends ReservationFieldsDto {}
+/**
+ * 예약중인 예약을 고친다. 이어진 문의는 바꿀 수 없다.
+ * inquiryContent를 보내면 이어진 문의의 문의 내용(첫 기록)을 고친다. null이면 비우고, 빠지면 그대로 둔다.
+ */
+export class UpdateReservationDto extends ReservationFieldsDto {
+  /** 문의 내용 (선택, 최대 5000자) */
+  @OptionalInquiryContentField()
+  inquiryContent?: string | null;
+}
 
 /**
  * 예약을 취소환불한다. 환불액(원)을 보내지 않으면 환불 규칙값(ADR-0012)을 쓴다.
