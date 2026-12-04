@@ -927,7 +927,7 @@ components:
       type: object
       description: 초이돌상 예약. code(예약 번호)는 함께 만든 문의의 번호와 같다
       required:
-        [id, code, inquiryCode, customerName, customerPhone, eventAt, eventLocation, babyName,
+        [id, code, inquiryCode, inquiryContent, customerName, customerPhone, eventAt, eventLocation, babyName,
          babyGender, concept, guestCount, hasSnap, requests, extraComponents, totalAmount,
          depositAmount, balanceAmount, confirmedOn, status, assignees, cancelledAt, refundAmount,
          cancelRevenue, refundPolicy, completedAt, needsCompletion, createdAt, updatedAt]
@@ -935,6 +935,9 @@ components:
         id: { type: string, format: uuid }
         code: { type: string }
         inquiryCode: { type: string }
+        inquiryContent:
+          type: [string, 'null']
+          description: 이어진 문의의 문의 내용(그 문의의 첫 기록). 기록이 없으면 null
         customerName: { type: string }
         customerPhone: { type: string }
         eventAt: { type: string, format: date-time }

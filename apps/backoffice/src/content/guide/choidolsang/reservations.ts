@@ -81,7 +81,7 @@ export const choidolsangReservationsGuide: GuideArticlePart = {
         '행사 일시가 지났는데 예약중이면 제목 아래에 행사 일시가 지났다는 안내가 보여요.',
       ],
       does: [
-        '예약 하나의 예약자, 행사, 상품, 금액을 한곳에서 봐요. 제목은 예약자 이름이에요.',
+        '예약 하나의 예약자, 행사, 상품, 금액과 문의 내용을 한곳에서 봐요. 제목은 예약자 이름이에요.',
         '행사를 마치면 업무 완료로, 고객이 취소하면 예약 취소로 정리해요.',
       ],
       related: ['sales', 'schedule'],
@@ -163,6 +163,7 @@ export const choidolsangReservationsGuide: GuideArticlePart = {
           steps: [
             '예약 상세 제목 줄의 `수정`을 눌러요.',
             '바꿀 칸을 고치고 `저장`을 눌러요. 그만두려면 `취소`를 눌러요.',
+            '문의 내용도 여기서 고쳐요. 비우고 저장하면 문의 내용이 지워져요.',
           ],
           title: '예약 수정하기',
         },

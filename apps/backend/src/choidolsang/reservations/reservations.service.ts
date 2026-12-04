@@ -51,6 +51,8 @@ export type Reservation = {
   code: string;
   /** 예약을 만든 문의의 문의 번호 */
   inquiryCode: string;
+  /** 이어진 문의의 문의 내용(그 문의의 첫 기록). 기록이 없으면 null */
+  inquiryContent: string | null;
   customerName: string;
   /** 예약자 연락처 (숫자만) */
   customerPhone: string;
@@ -115,12 +117,20 @@ export type ReservationListResponse = {
 
 type ReservationWithRelations = ChoidolsangReservation & {
   concept: ChoidolsangConcept;
-  inquiry: { code: string };
+  inquiry: { code: string; records: { content: string }[] };
 };
+
+/** 문의 내용 = 이어진 문의의 첫 기록(기록 날짜, 남긴 순서로 가장 앞) */
+const FIRST_INQUIRY_RECORD = {
+  orderBy: [{ recordedOn: 'asc' }, { createdAt: 'asc' }],
+  take: 1,
+} satisfies Prisma.ChoidolsangInquiryRecordFindManyArgs;
 
 const RESERVATION_INCLUDE = {
   concept: true,
-  inquiry: { select: { code: true } },
+  inquiry: {
+    select: { code: true, records: { ...FIRST_INQUIRY_RECORD, select: { content: true } } },
+  },
 } satisfies Prisma.ChoidolsangReservationInclude;
 
 function toReservation(reservation: ReservationWithRelations, now = new Date()): Reservation {
@@ -150,6 +160,7 @@ function toReservation(reservation: ReservationWithRelations, now = new Date()):
     hasSnap: reservation.hasSnap,
     id: reservation.id,
     inquiryCode: reservation.inquiry.code,
+    inquiryContent: reservation.inquiry.records[0]?.content ?? null,
     needsCompletion: isOverdueReservation(reservation, now),
     refundAmount: reservation.refundAmount,
     refundPolicy: {
@@ -585,7 +596,7 @@ export class ChoidolsangReservationsService {
 
     await runInTransaction(this.prisma, outerTx, async (tx) => {
       const current = await tx.choidolsangReservation.findUnique({
-        select: { conceptId: true, status: true },
+        select: { conceptId: true, confirmedOn: true, inquiryId: true, status: true },
         where: { code },
       });
 
@@ -610,9 +621,51 @@ export class ChoidolsangReservationsService {
       if (count === 0) {
         throw new ConflictException('Reservation changed while editing');
       }
+
+      if (input.inquiryContent !== undefined) {
+        await this.saveInquiryContent(
+          tx,
+          current.inquiryId,
+          input.inquiryContent,
+          current.confirmedOn,
+        );
+      }
     });
 
     return this.findByCode(code, outerTx);
+  }
+
+  /**
+   * 예약 수정에서 받은 문의 내용을 이어진 문의의 첫 기록에 반영한다(테이블은 그대로, ADR-0028).
+   * 첫 기록이 있으면 내용을 고치고, 없으면 예약 확정 날짜로 새로 남긴다. 비우면(null) 첫 기록을 지운다.
+   * 사람이 확정해야 함: 문의 내용을 비울 때 첫 기록을 지우는 규칙.
+   */
+  private async saveInquiryContent(
+    tx: Transaction,
+    inquiryId: string,
+    content: string | null,
+    confirmedOn: Date,
+  ) {
+    const first = await tx.choidolsangInquiryRecord.findFirst({
+      ...FIRST_INQUIRY_RECORD,
+      select: { content: true, id: true },
+      where: { inquiryId },
+    });
+
+    if (content === null) {
+      if (first) {
+        await tx.choidolsangInquiryRecord.delete({ where: { id: first.id } });
+      }
+      return;
+    }
+
+    if (!first) {
+      await tx.choidolsangInquiryRecord.create({
+        data: { content, inquiryId, recordedOn: confirmedOn },
+      });
+    } else if (first.content !== content) {
+      await tx.choidolsangInquiryRecord.update({ data: { content }, where: { id: first.id } });
+    }
   }
 
   /**

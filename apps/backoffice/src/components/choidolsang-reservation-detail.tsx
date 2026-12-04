@@ -191,7 +191,7 @@ function ReservationBody({ reservation, onChange }: ReservationActionsProps) {
       <NeedsCompletionBanner reservation={reservation} />
 
       {/* 예약자 이름은 제목에만 둔다. 묶음 순서(사람 → 행사 → 상품 → 금액)로만 중요도를 준다.
-          문의는 메뉴에서 숨겨 문의 줄을 두지 않는다(ADR-0028). */}
+          문의는 메뉴에서 숨겨 문의 줄을 두지 않고, 이어진 문의의 문의 내용만 글 묶음으로 보여 준다(ADR-0028). */}
       <InfoSheet label="예약 정보">
         <InfoGroup title="예약자">
           <InfoItem label="연락처">
@@ -231,6 +231,7 @@ function ReservationBody({ reservation, onChange }: ReservationActionsProps) {
           title="추가 요청 구성품"
         />
         <InfoTextGroup text={reservation.requests} title="추가 요청 사항" />
+        <InfoTextGroup text={reservation.inquiryContent} title="문의 내용" />
         <InfoGroup title="금액">
           <InfoItem isMoney label="최종 결제 금액">
             {formatWon(reservation.totalAmount)}
