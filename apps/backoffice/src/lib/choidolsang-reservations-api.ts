@@ -52,6 +52,8 @@ export type Reservation = {
   code: string;
   /** 예약을 만든 문의의 문의 번호 */
   inquiryCode: string;
+  /** 이어진 문의의 문의 내용(그 문의의 첫 기록). 없으면 null */
+  inquiryContent: string | null;
   customerName: string;
   /** 예약자 연락처 (숫자만) */
   customerPhone: string;
@@ -171,10 +173,13 @@ export async function createDirectReservation(
   return (await response.json()) as Reservation;
 }
 
-/** 예약중인 예약을 고친다. 완료·취소환불된 예약은 409 */
+/**
+ * 예약중인 예약을 고친다. 완료·취소환불된 예약은 409.
+ * inquiryContent는 이어진 문의의 문의 내용을 고친다(null이면 비운다, 빠지면 그대로).
+ */
 export async function updateReservation(
   code: string,
-  input: ReservationFieldsInput,
+  input: ReservationFieldsInput & { inquiryContent?: string | null },
 ): Promise<Reservation> {
   const response = await requestAdminApi(reservationPath(code), {
     body: JSON.stringify(input),

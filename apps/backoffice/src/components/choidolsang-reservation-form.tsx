@@ -103,7 +103,7 @@ function getValuesFromReservation(reservation: Reservation): FormValues {
     extraComponents: toStringListItems(reservation.extraComponents),
     guestCountText: String(reservation.guestCount),
     hasSnap: reservation.hasSnap,
-    inquiryContent: '',
+    inquiryContent: reservation.inquiryContent ?? '',
     kakaoNickname: '',
     requests: reservation.requests ?? '',
     totalText: toAmountText(String(reservation.totalAmount)),
@@ -337,6 +337,38 @@ function InquiryRow({ inquiry }: { inquiry: InquiryDetail }) {
   );
 }
 
+/** 문의 내용 칸 안내. 바로 예약·수정에만 칸을 두고, 문의에서 만드는 예약은 null(칸 없음) */
+function getInquiryContentHint(kind: FormTarget['kind']): string | null {
+  if (kind === 'edit') {
+    return '이 예약과 이어진 문의의 문의 내용이에요. 고치면 문의에도 그대로 반영돼요.';
+  }
+
+  return kind === 'direct' ? '처음 연락해 온 내용을 남겨 두고 싶을 때만 적어요.' : null;
+}
+
+/** 폼 종류에 맞게 저장한다. 바로 예약·수정은 문의 내용을 함께 보낸다(이어진 문의의 첫 기록, ADR-0028). */
+function saveReservation(
+  target: FormTarget,
+  result: ReservationFieldsInput,
+  values: FormValues,
+): Promise<Reservation> {
+  const inquiryContent = values.inquiryContent.trim() || null;
+
+  if (target.kind === 'edit') {
+    return updateReservation(target.reservation.code, { ...result, inquiryContent });
+  }
+
+  if (target.kind === 'direct') {
+    return createDirectReservation({
+      ...result,
+      inquiryContent,
+      kakaoNickname: values.kakaoNickname.trim() || null,
+    });
+  }
+
+  return createReservation({ ...result, inquiryCode: target.inquiry.code });
+}
+
 function SectionTitle({ children }: { children: string }) {
   return <h3 className={FORM_SECTION_TITLE_CLASS_NAME}>{children}</h3>;
 }
@@ -354,6 +386,7 @@ function ReservationForm({ target }: { target: FormTarget }) {
   const idPrefix = useId();
   const isEdit = target.kind === 'edit';
   const isDirect = target.kind === 'direct';
+  const inquiryContentHint = getInquiryContentHint(target.kind);
   const fromScheduleDate = target.kind === 'edit' ? undefined : target.eventDate;
   const [values, setValues] = useState(() => getInitialFormValues(target));
   const [errorMessage, setErrorMessage] = useState('');
@@ -397,16 +430,7 @@ function ReservationForm({ target }: { target: FormTarget }) {
     setIsSubmitting(true);
 
     try {
-      const reservation =
-        target.kind === 'edit'
-          ? await updateReservation(target.reservation.code, result)
-          : target.kind === 'direct'
-            ? await createDirectReservation({
-                ...result,
-                inquiryContent: values.inquiryContent.trim() || null,
-                kakaoNickname: values.kakaoNickname.trim() || null,
-              })
-            : await createReservation({ ...result, inquiryCode: target.inquiry.code });
+      const reservation = await saveReservation(target, result, values);
       // 일정에서 왔으면 저장된 행사일의 그날 모달로 돌아간다(새 예약이 목록에 보이는 것이 저장 확인).
       router.push(
         fromScheduleDate
@@ -530,12 +554,8 @@ function ReservationForm({ target }: { target: FormTarget }) {
               <span className={INPUT_UNIT_CLASS_NAME}>명</span>
             </div>
           </FormField>
-          {isDirect ? (
-            <FormField
-              hint="처음 연락해 온 내용을 남겨 두고 싶을 때만 적어요."
-              htmlFor={id('inquiry-content')}
-              label="문의 내용"
-            >
+          {inquiryContentHint ? (
+            <FormField hint={inquiryContentHint} htmlFor={id('inquiry-content')} label="문의 내용">
               <textarea
                 className={`${INPUT_TEXTAREA_CLASS_NAME} min-h-28`}
                 id={id('inquiry-content')}

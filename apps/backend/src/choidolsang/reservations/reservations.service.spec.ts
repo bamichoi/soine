@@ -38,7 +38,7 @@ const RESERVATION = {
   guestCount: 10,
   hasSnap: true,
   id: 'reservation-1',
-  inquiry: { code: '7K3FQ9AM' },
+  inquiry: { code: '7K3FQ9AM', records: [] },
   inquiryId: 'inquiry-1',
   refundAmount: null,
   requests: null,
@@ -84,10 +84,17 @@ function createPrismaMock() {
   const concept = {
     findFirst: jest.fn((): Promise<unknown> => Promise.resolve({ id: CONCEPT.id })),
   };
+  const record = {
+    create: jest.fn(() => Promise.resolve({})),
+    delete: jest.fn(() => Promise.resolve({})),
+    findFirst: jest.fn((): Promise<unknown> => Promise.resolve(null)),
+    update: jest.fn(() => Promise.resolve({})),
+  };
   const tx = {
     $executeRaw: jest.fn(() => Promise.resolve(1)),
     choidolsangConcept: concept,
     choidolsangInquiry: inquiry,
+    choidolsangInquiryRecord: record,
     choidolsangReservation: reservation,
   };
   const prisma = {
@@ -99,6 +106,7 @@ function createPrismaMock() {
     concept,
     inquiry,
     prisma,
+    record,
     reservation,
     service: new ChoidolsangReservationsService(prisma as unknown as PrismaService),
     tx,
@@ -522,6 +530,58 @@ describe('ChoidolsangReservationsService update', () => {
     mock.reservation.findUnique.mockResolvedValue(null);
 
     await expect(mock.service.update('ZZZZZZZZ', FIELDS)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  describe('inquiry content (이어진 문의의 첫 기록)', () => {
+    beforeEach(() => {
+      mock.reservation.findUnique.mockResolvedValue({
+        ...RESERVATION,
+        conceptId: CONCEPT.id,
+        confirmedOn: new Date('2026-11-24T00:00:00.000Z'),
+        inquiryId: 'inquiry-1',
+        status: 'reserved',
+      });
+    });
+
+    it('leaves the records alone when inquiryContent is not sent', async () => {
+      await mock.service.update('R7K3FQ9A', FIELDS);
+
+      expect(mock.record.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('edits the first record of the linked inquiry', async () => {
+      mock.record.findFirst.mockResolvedValue({ content: '처음 내용', id: 'record-1' });
+
+      await mock.service.update('R7K3FQ9A', { ...FIELDS, inquiryContent: '고친 내용' });
+
+      expect(mock.record.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { inquiryId: 'inquiry-1' } }),
+      );
+      expect(mock.record.update).toHaveBeenCalledWith({
+        data: { content: '고친 내용' },
+        where: { id: 'record-1' },
+      });
+    });
+
+    it('adds a first record dated on the confirmed day when there is none', async () => {
+      await mock.service.update('R7K3FQ9A', { ...FIELDS, inquiryContent: '새 내용' });
+
+      expect(mock.record.create).toHaveBeenCalledWith({
+        data: {
+          content: '새 내용',
+          inquiryId: 'inquiry-1',
+          recordedOn: new Date('2026-11-24T00:00:00.000Z'),
+        },
+      });
+    });
+
+    it('removes the first record when the content is cleared', async () => {
+      mock.record.findFirst.mockResolvedValue({ content: '처음 내용', id: 'record-1' });
+
+      await mock.service.update('R7K3FQ9A', { ...FIELDS, inquiryContent: null });
+
+      expect(mock.record.delete).toHaveBeenCalledWith({ where: { id: 'record-1' } });
+    });
   });
 });
 

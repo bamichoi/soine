@@ -64,7 +64,7 @@ const RESERVATION = {
   guestCount: 10,
   hasSnap: false,
   id: 'reservation-1',
-  inquiry: { code: '7K3FQ9AM' },
+  inquiry: { code: '7K3FQ9AM', records: [] },
   inquiryId: 'inquiry-1',
   refundAmount: null,
   requests: null,
