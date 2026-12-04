@@ -292,13 +292,43 @@ const RESERVATION_ORDER_BY: Record<
   totalAmount: (order) => ({ totalAmount: order }),
 };
 
+type ListSegment = {
+  orderBy: Prisma.ChoidolsangReservationOrderByWithRelationInput[];
+  where: ReservationWhere;
+};
+
+/** 이어 붙인 구간들에서 [skip, skip + size) 범위가 구간마다 어디에 걸리는지 */
+export function sliceSegments(
+  totals: number[],
+  skip: number,
+  size: number,
+): { index: number; skip: number; take: number }[] {
+  const slices: { index: number; skip: number; take: number }[] = [];
+  let start = 0;
+  let remaining = size;
+
+  totals.forEach((segmentTotal, index) => {
+    const segmentSkip = Math.max(0, skip - start);
+    const take = Math.min(remaining, segmentTotal - segmentSkip);
+    start += segmentTotal;
+
+    if (take > 0) {
+      slices.push({ index, skip: segmentSkip, take });
+      remaining -= take;
+    }
+  });
+
+  return slices;
+}
+
 @Injectable()
 export class ChoidolsangReservationsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
    * 예약 목록. 정렬을 고르지 않으면 업무 완료가 필요한 예약(행사 일시 오름차순)을 맨 위에 두고,
-   * 그 아래에 나머지를 행사 일시가 늦은 순으로 둔다. 정렬을 고르면 그 정렬만 따른다.
+   * 그 아래에 다가오는 행사를 가까운 순으로, 맨 아래에 지난 행사를 최근 순으로 둔다.
+   * 정렬을 고르면 그 정렬만 따른다.
    */
   async list({
     field = 'all',
@@ -350,42 +380,47 @@ export class ChoidolsangReservationsService {
       };
     }
 
-    // 기본 정렬: [업무 완료 필요 | 나머지] 두 구간을 이어 붙여 페이지를 자른다.
+    // 기본 정렬: [업무 완료 필요 | 다가오는 행사 | 지난 행사] 세 구간을 이어 붙여 페이지를 자른다.
     // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
-    const pinnedWhere: ReservationWhere = { AND: [where, overdue] };
-    // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
-    const restWhere: ReservationWhere = { AND: [where, { NOT: overdue }] };
-    const [total, pinnedTotal, needsCompletionCount] = await this.prisma.$transaction([
+    const rest: ReservationWhere = { NOT: overdue };
+    const segments: ListSegment[] = [
+      // 업무 완료가 필요한 예약: 오래 밀린 것부터
+      // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+      { orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }], where: { AND: [where, overdue] } },
+      // 다가오는 행사: 가까운 것부터
+      {
+        orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
+        // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+        where: { AND: [where, rest, { eventAt: { gte: now } }] },
+      },
+      // 지난 행사: 최근 것부터
+      {
+        orderBy: [{ eventAt: 'desc' }, { createdAt: 'desc' }],
+        // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+        where: { AND: [where, rest, { eventAt: { lt: now } }] },
+      },
+    ];
+    const [total, needsCompletionCount, ...segmentTotals] = await this.prisma.$transaction([
       this.prisma.choidolsangReservation.count({ where }),
-      this.prisma.choidolsangReservation.count({ where: pinnedWhere }),
       this.prisma.choidolsangReservation.count({ where: overdue }),
+      ...segments.map((segment) =>
+        this.prisma.choidolsangReservation.count({ where: segment.where }),
+      ),
     ]);
-    const pinnedTake = Math.max(0, Math.min(size, pinnedTotal - skip));
-    const restTake = size - pinnedTake;
-    const [pinned, rest] = await Promise.all([
-      pinnedTake > 0
-        ? this.prisma.choidolsangReservation.findMany({
-            include: RESERVATION_INCLUDE,
-            // 오래 밀린 것부터
-            orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
-            skip,
-            take: pinnedTake,
-            where: pinnedWhere,
-          })
-        : Promise.resolve([]),
-      restTake > 0
-        ? this.prisma.choidolsangReservation.findMany({
-            include: RESERVATION_INCLUDE,
-            orderBy,
-            skip: Math.max(0, skip - pinnedTotal),
-            take: restTake,
-            where: restWhere,
-          })
-        : Promise.resolve([]),
-    ]);
+    const pages = await Promise.all(
+      sliceSegments(segmentTotals, skip, size).map(({ index, skip: segmentSkip, take }) =>
+        this.prisma.choidolsangReservation.findMany({
+          include: RESERVATION_INCLUDE,
+          orderBy: segments[index]?.orderBy,
+          skip: segmentSkip,
+          take,
+          where: segments[index]?.where,
+        }),
+      ),
+    );
 
     return {
-      items: [...pinned, ...rest].map((reservation) => toReservation(reservation, now)),
+      items: pages.flat().map((reservation) => toReservation(reservation, now)),
       needsCompletionCount,
       pagination: toPagination(page, size, total),
     };

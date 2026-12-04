@@ -264,7 +264,7 @@ export class ListReservationsQueryDto {
   @IsIn(RESERVATION_NEEDS)
   needs?: ReservationNeeds;
 
-  /** 정렬 열. 없으면 업무 완료가 필요한 예약을 맨 위에 두고 그 아래는 행사 일시가 늦은 순 */
+  /** 정렬 열. 없으면 업무 완료가 필요한 예약을 맨 위에 두고, 그 아래는 다가오는 행사가 가까운 순, 지난 행사는 맨 아래(최근 순) */
   @IsOptional()
   @IsIn(RESERVATION_SORT_FIELDS)
   sort?: ReservationSortField;
