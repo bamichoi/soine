@@ -589,26 +589,52 @@ describe('ChoidolsangReservationsService list', () => {
   const NOW = new Date('2026-11-29T03:00:00.000Z');
   const OVERDUE = { eventAt: { lt: NOW }, status: 'reserved' };
 
-  function createListMock(counts: { total: number; pinned: number; overdue: number }) {
+  function createListMock(counts: {
+    total: number;
+    overdue: number;
+    upcoming?: number;
+    past?: number;
+  }) {
     const mock = createPrismaMock();
     const prisma = {
       $transaction: jest.fn(
         (operations: unknown[]): Promise<unknown[]> =>
           Promise.resolve(
-            operations.length === 3 && mock.reservation.findMany.mock.calls.length === 0
-              ? [counts.total, counts.pinned, counts.overdue]
+            operations.length === 5
+              ? [
+                  counts.total,
+                  counts.overdue,
+                  counts.overdue,
+                  counts.upcoming ?? 0,
+                  counts.past ?? 0,
+                ]
               : [counts.total, [], counts.overdue],
           ),
       ),
       ...mock.tx,
     };
-    mock.reservation.findMany.mockImplementation((args: { where: unknown }) =>
-      Promise.resolve(
-        JSON.stringify(args.where).includes('"NOT"')
-          ? [{ ...RESERVATION, eventAt: new Date('2026-12-05T02:00:00.000Z'), id: 'later' }]
+    mock.reservation.findMany.mockImplementation((args: { where: unknown }) => {
+      const where = JSON.stringify(args.where);
+
+      if (where.includes('"gte"')) {
+        return Promise.resolve([
+          { ...RESERVATION, eventAt: new Date('2026-12-05T02:00:00.000Z'), id: 'upcoming' },
+        ]);
+      }
+
+      return Promise.resolve(
+        where.includes('"NOT"')
+          ? [
+              {
+                ...RESERVATION,
+                eventAt: new Date('2026-11-20T02:00:00.000Z'),
+                id: 'past',
+                status: 'completed',
+              },
+            ]
           : [{ ...RESERVATION, eventAt: new Date('2026-11-20T02:00:00.000Z'), id: 'overdue' }],
-      ),
-    );
+      );
+    });
 
     return {
       ...mock,
@@ -626,7 +652,7 @@ describe('ChoidolsangReservationsService list', () => {
   });
 
   it('combines the search, the assignee filter and the status filter', async () => {
-    const mock = createListMock({ overdue: 0, pinned: 0, total: 0 });
+    const mock = createListMock({ overdue: 0, total: 0 });
 
     await mock.service.list({ assignee: 'choi_gilwoo', status: 'reserved' });
 
@@ -638,8 +664,8 @@ describe('ChoidolsangReservationsService list', () => {
     });
   });
 
-  it('puts overdue reservations first, oldest first, then the rest by the default order', async () => {
-    const mock = createListMock({ overdue: 1, pinned: 1, total: 2 });
+  it('puts overdue reservations first, then upcoming events nearest first, then past ones', async () => {
+    const mock = createListMock({ overdue: 1, past: 1, total: 3, upcoming: 1 });
 
     const result = await mock.service.list({});
 
@@ -656,32 +682,48 @@ describe('ChoidolsangReservationsService list', () => {
     expect(mock.reservation.findMany).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
-        orderBy: [{ eventAt: 'desc' }, { eventAt: 'desc' }, { createdAt: 'desc' }],
+        orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
         skip: 0,
-        take: 19,
+        take: 1,
         // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
-        where: { AND: [expect.anything(), { NOT: OVERDUE }] },
+        where: { AND: [expect.anything(), { NOT: OVERDUE }, { eventAt: { gte: NOW } }] },
+      }),
+    );
+    expect(mock.reservation.findMany).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        orderBy: [{ eventAt: 'desc' }, { createdAt: 'desc' }],
+        skip: 0,
+        take: 1,
+        // biome-ignore lint/style/useNamingConvention: Prisma filter operator.
+        where: { AND: [expect.anything(), { NOT: OVERDUE }, { eventAt: { lt: NOW } }] },
       }),
     );
     expect(result.items.map((item) => [item.id, item.needsCompletion])).toEqual([
       ['overdue', true],
-      ['later', false],
+      ['upcoming', false],
+      ['past', false],
     ]);
     expect(result.needsCompletionCount).toBe(1);
   });
 
-  it('pages across the overdue block and the rest', async () => {
-    const mock = createListMock({ overdue: 25, pinned: 25, total: 60 });
+  it('pages across the overdue, upcoming and past blocks', async () => {
+    const mock = createListMock({ overdue: 25, past: 30, total: 65, upcoming: 10 });
 
     await mock.service.list({ page: 2, size: 20 });
 
+    expect(mock.reservation.findMany).toHaveBeenCalledTimes(3);
     expect(mock.reservation.findMany).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({ skip: 20, take: 5 }),
     );
     expect(mock.reservation.findMany).toHaveBeenNthCalledWith(
       2,
-      expect.objectContaining({ skip: 0, take: 15 }),
+      expect.objectContaining({ skip: 0, take: 10 }),
+    );
+    expect(mock.reservation.findMany).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({ skip: 0, take: 5 }),
     );
 
     mock.reservation.findMany.mockClear();
@@ -689,12 +731,12 @@ describe('ChoidolsangReservationsService list', () => {
 
     expect(mock.reservation.findMany).toHaveBeenCalledTimes(1);
     expect(mock.reservation.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ skip: 15, take: 20 }),
+      expect.objectContaining({ skip: 5, take: 20 }),
     );
   });
 
   it('follows a chosen sort without pinning but still marks overdue reservations', async () => {
-    const mock = createListMock({ overdue: 1, pinned: 0, total: 1 });
+    const mock = createListMock({ overdue: 1, total: 1 });
     mock.prisma.$transaction.mockResolvedValue([
       1,
       [{ ...RESERVATION, eventAt: new Date('2026-11-20T02:00:00.000Z') }],
@@ -712,7 +754,7 @@ describe('ChoidolsangReservationsService list', () => {
   });
 
   it('filters only reservations that need completion', async () => {
-    const mock = createListMock({ overdue: 0, pinned: 0, total: 0 });
+    const mock = createListMock({ overdue: 0, total: 0 });
 
     await mock.service.list({ needs: 'completion' });
 
@@ -723,7 +765,7 @@ describe('ChoidolsangReservationsService list', () => {
   });
 
   it('does not mark completed reservations or upcoming ones', async () => {
-    const mock = createListMock({ overdue: 0, pinned: 0, total: 1 });
+    const mock = createListMock({ overdue: 0, total: 1 });
     mock.prisma.$transaction.mockResolvedValue([
       2,
       [
