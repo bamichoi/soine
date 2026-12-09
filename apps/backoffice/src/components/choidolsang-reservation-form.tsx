@@ -14,8 +14,8 @@ import { AdminApiError } from '@/lib/admin-auth-api';
 import type { ConceptOption } from '@/lib/choidolsang-concepts-api';
 import {
   formatSeoulDateTime,
+  getEditableInquiry,
   getFirstLine,
-  getInquiry,
   getSeoulToday,
   INQUIRY_CONTENT_MAX_LENGTH,
   type InquiryDetail,
@@ -1190,7 +1190,7 @@ export function ChoidolsangReservationCreate({
   eventDate?: string;
 }) {
   return (
-    <DataLoader load={getInquiry} loadKey={inquiryCode} noun="문의">
+    <DataLoader load={getEditableInquiry} loadKey={inquiryCode} noun="문의">
       {(inquiry) =>
         inquiry.reservationCode ? (
           <ReservationNotice

@@ -454,4 +454,20 @@ describeWithDatabase('dandelion choidolsang expenses with a real database (ADR-0
       updatedAt: created.updatedAt,
     });
   });
+
+  // ADR-0030: 문의를 숨김 삭제해도 이어진 예약의 지출 웹훅은 된다(예전에는 404 reservation).
+  it('changes expenses of a reservation whose inquiry was hidden', async () => {
+    const created = await createReservation();
+    await prisma.choidolsangInquiry.update({
+      data: { deletedAt: new Date() },
+      where: { code: created.inquiryCode },
+    });
+
+    const added = await send('post', expensesOf(created.id), {
+      ...riceCake(30000),
+      expectedStatus: 'reserved',
+    }).expect(201);
+
+    expect(added.body.data).toMatchObject({ expenseAmount: 30000, totalAmount: 330000 });
+  });
 });

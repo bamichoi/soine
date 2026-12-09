@@ -80,6 +80,11 @@ export type InquiryDetail = InquiryListItem & {
   rejectionReason: string | null;
   /** 이 문의로 만든 예약의 예약 번호. 없으면 null */
   reservationCode: string | null;
+  /**
+   * 숨김 삭제 시각(ISO 8601). 숨기지 않았으면 null(ADR-0030).
+   * 화면에 글자로 보이지 않고, 백오피스가 버튼을 고르는 데만 쓴다. 목록 항목에는 넣지 않는다.
+   */
+  deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -208,6 +213,7 @@ function toDetail(inquiry: InquiryWithRecords): InquiryDetail {
   return {
     ...toListItem(inquiry),
     createdAt: inquiry.createdAt.toISOString(),
+    deletedAt: inquiry.deletedAt?.toISOString() ?? null,
     records: inquiry.records.map(toRecord),
     rejectionReason: inquiry.rejectionReason,
     reservationCode: inquiry.reservation?.code ?? null,
@@ -222,7 +228,9 @@ const INQUIRY_INCLUDE = {
   reservation: { select: { code: true } },
 } satisfies Prisma.ChoidolsangInquiryInclude;
 
-// 숨김 삭제한 문의는 어디서도 보이지 않는다.
+// 사람이 확정해야 함: deletedAt 뜻 변경(ADR-0030).
+// 숨김 삭제한 문의는 문의 목록·검색에서 빠지고, 고치기·기록·거절·재개를 할 수 없다(읽기 전용, 404).
+// 상세 읽기(findByCode)와 대시보드에는 그대로 있다.
 const NOT_DELETED = { deletedAt: null } satisfies InquiryWhere;
 
 function toEditableFieldData(input: InquiryEditableFieldsDto) {
@@ -286,10 +294,18 @@ export class ChoidolsangInquiriesService {
     };
   }
 
-  /** tx를 넘기면 그 트랜잭션 안에서 읽는다(연동 API, ADR-0020 4-4). */
+  /**
+   * 문의 상세. 숨김 삭제한 문의도 돌려준다(deletedAt에 값, ADR-0030).
+   * tx를 넘기면 그 트랜잭션 안에서 읽는다(연동 API, ADR-0020 4-4).
+   */
   async findByCode(rawCode: string, tx?: Transaction): Promise<InquiryDetail> {
     const code = normalizeInquiryCode(rawCode);
-    const inquiry = code ? await this.findActive(code, tx) : null;
+    const inquiry = code
+      ? await (tx ?? this.prisma).choidolsangInquiry.findFirst({
+          include: INQUIRY_INCLUDE,
+          where: { code },
+        })
+      : null;
 
     if (!inquiry) {
       throw inquiryNotFound();
@@ -412,6 +428,40 @@ export class ChoidolsangInquiriesService {
     );
   }
 
+  /**
+   * 문의를 숨김 삭제한다(ADR-0030). 사람이 확정해야 함: 데이터 삭제 규칙.
+   * - 행·기록·이어진 예약은 지우지 않고 deletedAt만 채운다. 상태도 그대로다. 되살리기는 없다.
+   * - 상태·예약 유무와 상관없이 지울 수 있다.
+   * - 멱등: 이미 숨긴 문의는 아무것도 바꾸지 않고 성공한다(처음 숨긴 시각 유지). 없는 번호만 404.
+   */
+  async remove(rawCode: string, tx?: Transaction): Promise<void> {
+    const db = tx ?? this.prisma;
+    const code = normalizeInquiryCode(rawCode);
+
+    if (!code) {
+      throw inquiryNotFound();
+    }
+
+    // 조건부 갱신이라 동시에 눌러도 시각은 한 번만 찍힌다.
+    const { count } = await db.choidolsangInquiry.updateMany({
+      data: { deletedAt: new Date() },
+      where: { code, ...NOT_DELETED },
+    });
+
+    if (count > 0) {
+      return;
+    }
+
+    const existing = await db.choidolsangInquiry.findFirst({
+      select: { id: true },
+      where: { code },
+    });
+
+    if (!existing) {
+      throw inquiryNotFound();
+    }
+  }
+
   /** 대기 중인 문의를 거절한다. 거절 사유 종류는 필수, 글은 선택(ADR-0028). */
   reject(
     rawCode: string,
@@ -531,6 +581,7 @@ export class ChoidolsangInquiriesService {
     return { code, inquiry };
   }
 
+  /** 숨김 삭제하지 않은 문의만 찾는다(쓰기 경로용). */
   private findActive(code: string, db: DbClient = this.prisma) {
     return db.choidolsangInquiry.findFirst({
       include: INQUIRY_INCLUDE,

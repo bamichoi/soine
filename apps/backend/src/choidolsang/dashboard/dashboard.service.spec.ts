@@ -103,8 +103,9 @@ describe('conversionQuery', () => {
     expect(sql).toContain('GROUP BY 1');
   });
 
-  it('leaves out hidden (deleted) inquiries', () => {
-    expect(sql).toContain('i."deletedAt" IS NULL');
+  // ADR-0030: 숨김 삭제한 문의도 센다(목록·검색에서만 빠진다).
+  it('counts hidden (deleted) inquiries too', () => {
+    expect(sql).not.toContain('deletedAt');
   });
 
   it('counts any reservation, including cancelled ones, as converted', () => {
@@ -122,9 +123,9 @@ describe('conversionQuery', () => {
     expect(sql).not.toContain('rejectionReason');
   });
 
-  it('counts rejections in the same query that leaves out deleted inquiries', () => {
-    // 거절 집계도 같은 WHERE(숨김 삭제 제외, 문의 날짜 범위)를 탄다.
-    const where = sql.slice(sql.indexOf('WHERE i."deletedAt" IS NULL'));
+  it('counts rejections in the same query and date range', () => {
+    // 거절 집계도 같은 WHERE(문의 날짜 범위)를 탄다.
+    const where = sql.slice(sql.indexOf('WHERE i."inquiredOn"'));
     expect(sql.indexOf('AS "duplicateRejected"')).toBeLessThan(
       sql.indexOf('FROM "choidolsang"."inquiries" i'),
     );
