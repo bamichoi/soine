@@ -77,6 +77,8 @@ ADR-0003·ADR-0014(서비스 분리, 관리자 세션)와 ADR-0017(운영 배포
 13. **CDC publication은 저장소에 없다.** 운영 RDS에서 직접 만들었다(팀장 확인).
     - `dandelion_choidolsang` = `FOR TABLE choidolsang.concepts, inquiries, inquiry_records, reservations`.
       `notifications`는 빠져 있다.
+    - (2026-12-09 추가, ADR-0029 결정 7-1) 예약 지출 표 `choidolsang.reservation_expenses`를 1단계 배포 때 더한다(다섯 표).
+      실행할 SQL은 ADR-0029 결정 7-1. 실행 전까지는 이 표가 넘어가지 않는다.
     - 굿플레이스 publication은 없다. 이번 작업에서도 만들지 않는다.
 14. 테스트는 Prisma를 흉내 낸(mock) 단위 테스트뿐이다. 실제 DB로 도는 테스트는 없다(CI의 DB는 마이그레이션 확인용).
 
@@ -187,7 +189,7 @@ JSON은 빌드 전에 `apps/backend/scripts/dandelion-openapi.mjs`가 만들어 
 요청마다 새 `Idempotency-Key`를 붙인다. 가드는 바꾸지 않았다(GET·빈 본문이 기존 검사 순서대로 통과한다). 읽기라 멱등 결과는 저장하지 않고,
 감사 로그는 ping처럼 `openapi.get`으로 따로 남긴다(서비스는 감사 로그 `service` 열에 남는다). 문서는 서비스마다 따로다.
 경로의 서비스와 서명 키의 서비스가 다르면 403 `service_not_allowed`다. 거르기는 경로 접두사로 한다: `/<그 서비스>/`로 시작하는 작업과
-공용 경로(`/ping`)만 남기고, 다른 서비스 경로와 접두사도 공용도 아닌 경로는 뺀다(모르면 숨긴다). 그래서 초이돌상 문서는 P1·C1~C12,
+공용 경로(`/ping`)만 남기고, 다른 서비스 경로와 접두사도 공용도 아닌 경로는 뺀다(모르면 숨긴다). 그래서 초이돌상 문서는 P1·C1~C15(C13~C15는 ADR-0029),
 굿플레이스 문서는 P1만 담는다. 명세 문서 자신(YAML의 `/{service}/openapi.json`)은 액션이 아니므로 목록에서 뺀다.
 단델리온은 `servers`를 보지 않고 기본 URL(`https://<API_HOST>/integrations/dandelion/v1`) + `paths` 키로 요청을 만든다.
 그래서 `paths` 키는 기본 URL 뒤 전체 경로다(`/choidolsang/inquiries`, 공용은 `/ping`). `servers.url`은 `.../integrations/dandelion/v1`로 둔다.
@@ -211,12 +213,15 @@ components는 거르지 않는다(남은 작업의 `$ref`가 깨지지 않게). 
 | C10 | `POST /concepts` | `ConceptDto`: `name`, `components?`, `price` | `conceptId, updatedAt` | - | `ChoidolsangConceptsService.create` | 숨김 삭제 | 연다 (D-4) |
 | C11 | `PUT /concepts/{conceptId}` | `ConceptDto` 전체, `expectedUpdatedAt` | `conceptId, updatedAt` | `expectedUpdatedAt` | `ChoidolsangConceptsService.update` | 다시 수정 | 연다 (D-4) |
 | C12 | `DELETE /concepts/{conceptId}` | `expectedUpdatedAt` | `conceptId, deletedAt` | `expectedUpdatedAt` | `ChoidolsangConceptsService.remove` (숨김 삭제) | **안 됨**(되살리기 API 없음) | 연다 (D-4) |
+| C13 | `POST /reservations/{reservationId}/expenses` | `category`, `amount`, `expectedStatus` | `expenseId, reservationId, category, amount, expenseUpdatedAt, reservationStatus, totalAmount, expenseAmount, incomeAmount, reservationUpdatedAt` | `expectedStatus` | `ChoidolsangReservationsService.addExpense` | C15로 지움 | 2026-12-09 추가 (ADR-0029 결정 7-2·7-4) |
+| C14 | `PUT /reservations/{reservationId}/expenses/{expenseId}` | `category`, `amount`, `expectedUpdatedAt`(그 지출 줄) | C13과 같음 | `expectedUpdatedAt`(지출 줄) | `ChoidolsangReservationsService.updateExpense` | 다시 수정 | 2026-12-09 추가 |
+| C15 | `DELETE /reservations/{reservationId}/expenses/{expenseId}` | `expectedUpdatedAt`(그 지출 줄) | `expenseId, reservationId, deleted, reservationStatus, totalAmount, expenseAmount, incomeAmount, reservationUpdatedAt` | `expectedUpdatedAt`(지출 줄) | `ChoidolsangReservationsService.removeExpense` (**물리 삭제**) | **안 됨**(C13으로 새로 더하면 id가 새로 생김) | 2026-12-09 추가 |
 | - | 문의 삭제 | - | - | - | **기존 서비스에 없음** | - | 만들지 않음 (D-5, 엔드포인트 아님) |
 
 - C3의 `reason`은 사용자 예시의 `note` 자리다. 거절 사유(`rejectionReason`)로 저장한다. 재개(`pending`)는 지금 서비스가
   사유를 받지 않으므로 `reason`을 보내면 400으로 거절한다(D-8).
 - C8·C9는 사용자 예시(`/reservations/{id}/status`)대로 한 경로에서 `status` 값으로 나눈다. `status`는 `completed` \| `cancelled`만 받는다.
-- C8·C9·C12는 되돌릴 수 없다. 단델리온 액션은 사람이 확인한 뒤에만 부르도록 설계할 것을 권한다(단델리온 쪽 책임).
+- C8·C9·C12·C15는 되돌릴 수 없다(C15는 2026-12-09 추가, 지출 줄 물리 삭제). 단델리온 액션은 사람이 확인한 뒤에만 부르도록 설계할 것을 권한다(단델리온 쪽 책임).
 - C12는 `DELETE`에 JSON 본문(`expectedUpdatedAt`)을 싣는다. 단델리온 HTTP 클라이언트가 DELETE 본문을 버리지 않는지 확인한다.
   본문이 없으면 400이다.
 - 서비스에 없는 동작(문의 삭제 등)은 만들지 않는다(D-5).
@@ -576,7 +581,11 @@ model DandelionAuditLog {
 | C11 컨셉 수정 | - | - | - | UPDATE |
 | C12 컨셉 숨김 삭제 | - | - | - | UPDATE (`deletedAt`) — DELETE 이벤트가 아니다 |
 
-- 1차 API에는 물리 DELETE가 없다. 숨김 삭제(C12)는 UPDATE(`deletedAt`)로 온다. 단델리온은 `deletedAt`이 채워진 컨셉을
+- (2026-12-09 추가, ADR-0029 결정 7-3) 예약 지출 `reservation_expenses`: 백오피스 예약 만들기(지출 포함)는 INSERT × 줄 수,
+  백오피스 예약 수정은 바뀐 줄 UPDATE·새 줄 INSERT·뺀 줄 **DELETE**(물리 삭제, REPLICA IDENTITY 기본값이라 `id`만 온다), 예약 행은 UPDATE.
+  C6·C7은 지출을 건드리지 않는다. 처음으로 초이돌상 CDC에 물리 DELETE가 흐른다.
+  C13은 지출 INSERT, C14는 UPDATE, C15는 **DELETE**(`id`만)이고, 세 작업 모두 예약 행 UPDATE(예약중은 `totalAmount`·`updatedAt`, 업무 완료는 `updatedAt`)가 함께 온다.
+- 1차 API에는 물리 DELETE가 없다(2026-12-09 C15가 처음 더해졌다, 위 줄). 숨김 삭제(C12)는 UPDATE(`deletedAt`)로 온다. 단델리온은 `deletedAt`이 채워진 컨셉을
   삭제된 것으로 다뤄야 한다. 숨김 삭제된 컨셉을 참조하던 문의·예약은 그대로 남는다.
 - `notifications`(지난 예약 알림)는 API가 건드리지 않는다. 관리자가 알림 목록을 열 때 맞춰진다(ADR-0013).
   그래서 C8로 완료해도 알림의 `resolvedAt`은 다음 목록 조회 때 채워진다.
@@ -642,6 +651,7 @@ model DandelionAuditLog {
    - C8 업무 완료: 완료 시각 기준으로 매출에 들어간다.
    - C9 취소환불: 환불액·취소 수익이 매출에 들어간다.
    - C12 컨셉 숨김 삭제: 되살리기 API가 없다.
+   - C15 예약 지출 지우기(2026-12-09 추가, ADR-0029): 지출 줄을 물리 삭제한다. 다시 더할 수만 있고 id는 새로 생긴다.
 5. 한도·정리 시각을 메모리에 두므로 재시작하면 초기화된다.
 6. 공개 HTTPS에 새 쓰기 경로가 열린다. 비밀 유출 시 예약 데이터를 바꿀 수 있다.
 7. 동시성·트랜잭션 묶음은 mock 단위 테스트로는 확인되지 않는다.
@@ -669,7 +679,7 @@ model DandelionAuditLog {
 1. 리팩터링은 화면용 경로 동작이 그대로인지 기존 서비스 테스트를 모두 통과시키고, `tx`를 넘긴 경우의 테스트를 더한다.
 2. `expectedUpdatedAt`은 시각(Date)으로 바꿔 밀리초 단위로 비교하고, 단델리온과 형식 예시를 주고받아 맞춘다(D-16).
 3. 서비스 예외 → 오류 코드 대응표에 테스트를 둔다. 나중에 서비스가 업무 오류를 종류별 예외로 던지게 바꾼다(재검토).
-4. 되돌릴 수 없는 동작(C6·C8·C9·C12)은 감사 로그의 `action`으로 따로 찾을 수 있게 한다. C9는 `refundAmount`를 필수로 받아
+4. 되돌릴 수 없는 동작(C6·C8·C9·C12·C15)은 감사 로그의 `action`으로 따로 찾을 수 있게 한다(C15는 `reservation.expense.delete`). C9는 `refundAmount`를 필수로 받아
    서버가 환불액을 임의로 정하지 않는다. 사고가 나면 키를 끄고(5번) DB에서 사람이 바로잡는다.
    단델리온 쪽에서 이 동작들을 사람 확인 뒤에만 부르도록 권한다.
 5. 키 끄기(`DANDELION_DISABLED_KEY_IDS`)와 재배포로 몇 분 안에 연동을 막을 수 있다. 절차를 운영 문서에 적는다.
@@ -695,7 +705,7 @@ model DandelionAuditLog {
   `integration` 스키마는 남겨도 다른 기능에 영향이 없다.
 - 재검토
   1. 굿플레이스를 열 때(G1~G16, publication). 이 ADR을 고치거나 새 ADR을 쓴다.
-  2. 되돌릴 수 없는 동작(C6·C8·C9·C12)에서 잘못된 호출이 생길 때(연동 범위 축소 검토).
+  2. 되돌릴 수 없는 동작(C6·C8·C9·C12·C15)에서 잘못된 호출이 생길 때(연동 범위 축소 검토).
   3. 백엔드 컨테이너를 둘 이상 띄울 때(한도·정리 시각 저장소).
   4. 단델리온이 읽기 API나 대량 처리를 요구할 때.
   5. 비밀 유출 등 보안 사고가 있을 때.

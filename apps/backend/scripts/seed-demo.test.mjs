@@ -254,6 +254,25 @@ describe('buildDemoData', () => {
     }
   });
 
+  it('일부 예약에 떡값 지출이 있고, 최종 결제 금액에 들어 있다(ADR-0029)', () => {
+    const reservations = new Map(rows('choidolsang.reservations').map((row) => [row.id, row]));
+    const expenses = rows('choidolsang.reservation_expenses');
+    const sums = new Map();
+    assert.ok(expenses.length > 0);
+    for (const expense of expenses) {
+      assert.ok(reservations.has(expense.reservationId));
+      assert.equal(expense.category, 'rice_cake');
+      assert.ok(expense.amount > 0);
+      sums.set(expense.reservationId, (sums.get(expense.reservationId) ?? 0) + expense.amount);
+    }
+    assert.ok(sums.size < reservations.size);
+    for (const [reservationId, sum] of sums) {
+      const reservation = reservations.get(reservationId);
+      // 수입(최종 결제 금액 − 지출)이 예약금보다 작지 않게 남는다.
+      assert.ok(reservation.totalAmount - sum >= reservation.depositAmount);
+    }
+  });
+
   it('취소환불은 환불 규칙값, 완료는 행사 뒤 시각이다', () => {
     for (const reservation of rows('choidolsang.reservations')) {
       const cancelled = reservation.status === 'cancelled';

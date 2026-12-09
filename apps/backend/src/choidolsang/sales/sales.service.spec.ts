@@ -8,18 +8,31 @@ const CONCEPT_B = {
   name: '모던 화이트',
 };
 
+/** 지출 합계 집계 셋(업무 완료·앞 기간 업무 완료·예정). 지출이 없을 때 */
+const NO_EXPENSES = [
+  { _sum: { amount: null } },
+  { _sum: { amount: null } },
+  { _sum: { amount: null } },
+];
+
 function createService(results: unknown[]) {
   const reservation = {
     aggregate: jest.fn((args: unknown) => args),
     count: jest.fn((args: unknown) => args),
     findMany: jest.fn((args: unknown) => args),
   };
+  const expense = { aggregate: jest.fn((args: unknown) => args) };
   const prisma = {
     $transaction: jest.fn(() => Promise.resolve(results)),
     choidolsangReservation: reservation,
+    choidolsangReservationExpense: expense,
   };
 
-  return { reservation, service: new ChoidolsangSalesService(prisma as unknown as PrismaService) };
+  return {
+    expense,
+    reservation,
+    service: new ChoidolsangSalesService(prisma as unknown as PrismaService),
+  };
 }
 
 describe('ChoidolsangSalesService summary', () => {
@@ -31,16 +44,17 @@ describe('ChoidolsangSalesService summary', () => {
       { _sum: { cancelRevenue: null } },
       { _count: 2, _sum: { totalAmount: 600000 } },
       [
-        { completedAt: new Date('2026-11-15T03:00:00.000Z'), totalAmount: 250000 },
-        { completedAt: new Date('2026-11-22T03:00:00.000Z'), totalAmount: 550000 },
-        { completedAt: new Date('2026-10-05T03:00:00.000Z'), totalAmount: 400000 },
+        { completedAt: new Date('2026-11-15T03:00:00.000Z'), expenses: [], totalAmount: 250000 },
+        { completedAt: new Date('2026-11-22T03:00:00.000Z'), expenses: [], totalAmount: 550000 },
+        { completedAt: new Date('2026-10-05T03:00:00.000Z'), expenses: [], totalAmount: 400000 },
       ],
       [],
       [
-        { concept: CONCEPT_A, totalAmount: 250000 },
-        { concept: CONCEPT_B, totalAmount: 280000 },
-        { concept: CONCEPT_B, totalAmount: 270000 },
+        { concept: CONCEPT_A, expenses: [], totalAmount: 250000 },
+        { concept: CONCEPT_B, expenses: [], totalAmount: 280000 },
+        { concept: CONCEPT_B, expenses: [], totalAmount: 270000 },
       ],
+      ...NO_EXPENSES,
     ]);
 
     const summary = await service.summary({ month: '2026-11' });
@@ -98,6 +112,7 @@ describe('ChoidolsangSalesService summary', () => {
       [],
       [],
       [],
+      ...NO_EXPENSES,
     ]);
 
     await expect(service.summary({ year: 2026 })).resolves.toMatchObject({
@@ -120,8 +135,8 @@ describe('ChoidolsangSalesService cancel revenue', () => {
       { _sum: { cancelRevenue: 50000 } },
       { _count: 0, _sum: { totalAmount: null } },
       [
-        { completedAt: new Date('2026-11-15T03:00:00.000Z'), totalAmount: 250000 },
-        { completedAt: new Date('2026-11-22T03:00:00.000Z'), totalAmount: 250000 },
+        { completedAt: new Date('2026-11-15T03:00:00.000Z'), expenses: [], totalAmount: 250000 },
+        { completedAt: new Date('2026-11-22T03:00:00.000Z'), expenses: [], totalAmount: 250000 },
       ],
       [
         // 11/30 23:30 한국 시간 = 11월
@@ -130,9 +145,10 @@ describe('ChoidolsangSalesService cancel revenue', () => {
         { cancelRevenue: 30000, cancelledAt: new Date('2026-10-31T15:10:00.000Z') },
       ],
       [
-        { concept: CONCEPT_A, totalAmount: 250000 },
-        { concept: CONCEPT_A, totalAmount: 250000 },
+        { concept: CONCEPT_A, expenses: [], totalAmount: 250000 },
+        { concept: CONCEPT_A, expenses: [], totalAmount: 250000 },
       ],
+      ...NO_EXPENSES,
     ]);
 
     const summary = await service.summary({ month: '2026-11' });
@@ -168,6 +184,83 @@ describe('ChoidolsangSalesService cancel revenue', () => {
   });
 });
 
+describe('ChoidolsangSalesService income (ADR-0029)', () => {
+  // T7: 완료 A(330,000, 떡값 30,000) + B(200,000) + 취소 C(취소 수익 50,000)
+  const COMPLETED_AT = new Date('2026-11-15T03:00:00.000Z');
+  const RESULTS = [
+    { _count: 2, _sum: { totalAmount: 530000 } },
+    { _count: 1, _sum: { cancelRevenue: 50000 } },
+    { _sum: { totalAmount: 330000 } },
+    { _sum: { cancelRevenue: null } },
+    { _count: 1, _sum: { totalAmount: 330000 } },
+    [
+      { completedAt: COMPLETED_AT, expenses: [{ amount: 30000 }], totalAmount: 330000 },
+      { completedAt: COMPLETED_AT, expenses: [], totalAmount: 200000 },
+    ],
+    [{ cancelRevenue: 50000, cancelledAt: COMPLETED_AT }],
+    [
+      { concept: CONCEPT_A, expenses: [{ amount: 10000 }, { amount: 20000 }], totalAmount: 330000 },
+      { concept: CONCEPT_B, expenses: [], totalAmount: 200000 },
+    ],
+    // 업무 완료 지출, 앞 기간 업무 완료 지출, 예정 지출
+    { _sum: { amount: 30000 } },
+    { _sum: { amount: 30000 } },
+    { _sum: { amount: 30000 } },
+  ];
+
+  it('counts completed sales as income (total minus expenses), cancel revenue as it is', async () => {
+    const { expense, service } = createService(RESULTS);
+
+    const summary = await service.summary({ month: '2026-11' });
+
+    expect(expense.aggregate).toHaveBeenCalledWith({
+      _sum: { amount: true },
+      where: {
+        reservation: {
+          completedAt: {
+            gte: new Date('2026-10-31T15:00:00.000Z'),
+            lt: new Date('2026-11-30T15:00:00.000Z'),
+          },
+          status: 'completed',
+        },
+      },
+    });
+    expect(summary).toMatchObject({
+      averageAmount: 250000,
+      cancelRevenue: { count: 1, totalAmount: 50000 },
+      completed: { count: 2, totalAmount: 500000 },
+      expected: { count: 1, totalAmount: 300000 },
+      previousTotalAmount: 300000,
+      totalAmount: 550000,
+    });
+    expect(summary.trend.at(-1)).toEqual({ count: 3, month: '2026-11', totalAmount: 550000 });
+    // 비중 분모는 업무 완료 수입 합계(500,000)
+    expect(summary.byConcept).toEqual([
+      expect.objectContaining({ conceptId: 'concept-a', share: 60, totalAmount: 300000 }),
+      expect.objectContaining({ conceptId: 'concept-b', share: 40, totalAmount: 200000 }),
+    ]);
+  });
+
+  it('lists a completed sale with its income', async () => {
+    const { service } = createService([
+      [
+        {
+          ...ROW,
+          code: 'RICECAKE',
+          completedAt: COMPLETED_AT,
+          expenses: [{ amount: 30000 }],
+          totalAmount: 330000,
+        },
+      ],
+      [],
+    ]);
+
+    const result = await service.items({ month: '2026-11', page: 1 });
+
+    expect(result.items[0]).toMatchObject({ amount: 300000, status: 'completed' });
+  });
+});
+
 const ROW = {
   cancelRevenue: null,
   cancelledAt: null,
@@ -176,6 +269,7 @@ const ROW = {
   createdAt: new Date('2026-11-01T00:00:00.000Z'),
   customerName: '박민지',
   eventAt: new Date('2026-11-15T02:00:00.000Z'),
+  expenses: [],
   totalAmount: 250000,
 };
 

@@ -1,10 +1,12 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
+import * as editPolicy from './edit-policy';
 import {
   buildAssigneeWhere,
   buildReservationWhere,
   ChoidolsangReservationsService,
+  planExpenseChanges,
 } from './reservations.service';
 
 const CONCEPT = {
@@ -34,6 +36,7 @@ const RESERVATION = {
   depositAmount: 50000,
   eventAt: new Date('2026-12-05T02:00:00.000Z'),
   eventLocation: '서울 강남구',
+  expenses: [],
   extraComponents: ['풍선'],
   guestCount: 10,
   hasSnap: true,
@@ -90,12 +93,19 @@ function createPrismaMock() {
     findFirst: jest.fn((): Promise<unknown> => Promise.resolve(null)),
     update: jest.fn(() => Promise.resolve({})),
   };
+  const expense = {
+    createMany: jest.fn(() => Promise.resolve({ count: 1 })),
+    deleteMany: jest.fn(() => Promise.resolve({ count: 1 })),
+    findMany: jest.fn((): Promise<unknown> => Promise.resolve([])),
+    update: jest.fn(() => Promise.resolve({})),
+  };
   const tx = {
     $executeRaw: jest.fn(() => Promise.resolve(1)),
     choidolsangConcept: concept,
     choidolsangInquiry: inquiry,
     choidolsangInquiryRecord: record,
     choidolsangReservation: reservation,
+    choidolsangReservationExpense: expense,
   };
   const prisma = {
     ...tx,
@@ -104,6 +114,7 @@ function createPrismaMock() {
 
   return {
     concept,
+    expense,
     inquiry,
     prisma,
     record,
@@ -513,11 +524,38 @@ describe('ChoidolsangReservationsService update', () => {
     expect(mock.reservation.updateMany).not.toHaveBeenCalled();
   });
 
-  it('refuses to edit a completed or cancelled reservation', async () => {
-    mock.reservation.findUnique.mockResolvedValue({ ...RESERVATION, status: 'completed' });
+  it('refuses to edit a cancelled reservation', async () => {
+    mock.reservation.findUnique.mockResolvedValue({ ...RESERVATION, status: 'cancelled' });
 
     await expect(mock.service.update('R7K3FQ9A', FIELDS)).rejects.toBeInstanceOf(ConflictException);
     expect(mock.reservation.updateMany).not.toHaveBeenCalled();
+  });
+
+  // 임시(ADR-0029 결정 5): 업무 완료 예약도 고친다. 상태·완료 일시는 보내지 않아 그대로다.
+  it('edits a completed reservation for now, guarded by the completed status', async () => {
+    mock.reservation.findUnique.mockResolvedValue({ ...RESERVATION, status: 'completed' });
+
+    await mock.service.update('R7K3FQ9A', {
+      ...FIELDS,
+      expenses: [{ amount: 30000, category: 'rice_cake' }],
+    });
+
+    const call = (
+      mock.reservation.updateMany.mock.calls as unknown as [
+        { data: Record<string, unknown>; where: unknown },
+      ][]
+    )[0]?.[0];
+    expect(call?.where).toEqual({ code: 'R7K3FQ9A', status: 'completed' });
+    expect(call?.data).not.toHaveProperty('status');
+    expect(call?.data).not.toHaveProperty('completedAt');
+    // 백오피스가 보낸 최종 결제 금액을 그대로 저장한다(완료 예약은 자동 조정 없음).
+    expect(call?.data).toMatchObject({ totalAmount: 300000 });
+  });
+
+  it('returns 409 when the status changed while editing', async () => {
+    mock.reservation.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(mock.service.update('R7K3FQ9A', FIELDS)).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('refuses a deposit larger than the total', async () => {
@@ -581,6 +619,234 @@ describe('ChoidolsangReservationsService update', () => {
       await mock.service.update('R7K3FQ9A', { ...FIELDS, inquiryContent: null });
 
       expect(mock.record.delete).toHaveBeenCalledWith({ where: { id: 'record-1' } });
+    });
+  });
+});
+
+describe('ChoidolsangReservationsService expenses (ADR-0029)', () => {
+  const { inquiryCode: _inquiryCode, ...FIELDS } = INPUT;
+  const EXPENSE_A = '33333333-3333-4333-8333-333333333333';
+  const EXPENSE_B = '44444444-4444-4444-8444-444444444444';
+  const STORED = [
+    { amount: 10000, category: 'rice_cake' as const, id: EXPENSE_A, position: 0 },
+    { amount: 20000, category: 'rice_cake' as const, id: EXPENSE_B, position: 1 },
+  ];
+  const riceCake = (amount: number, id?: string) => ({
+    amount,
+    category: 'rice_cake' as const,
+    ...(id ? { id } : {}),
+  });
+  let mock: ReturnType<typeof createPrismaMock>;
+
+  beforeEach(() => {
+    mock = createPrismaMock();
+    mock.reservation.findUnique.mockResolvedValue({ ...RESERVATION, status: 'reserved' });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('creates the expense lines in order with the reservation', async () => {
+    await mock.service.create({ ...INPUT, expenses: [riceCake(30000), riceCake(0)] });
+
+    expect(mock.reservation.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        expenses: {
+          create: [
+            { amount: 30000, category: 'rice_cake', position: 0 },
+            // 0원도 저장한다(2026-12-09 사용자 결정).
+            { amount: 0, category: 'rice_cake', position: 1 },
+          ],
+        },
+      }),
+    });
+  });
+
+  it('creates no expense lines when expenses are not sent', async () => {
+    await mock.service.createDirect(FIELDS);
+
+    expect(mock.reservation.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ expenses: { create: [] } }),
+    });
+  });
+
+  it('refuses an expense id or expenses over the total when creating, before writing', async () => {
+    await expect(
+      mock.service.create({ ...INPUT, expenses: [riceCake(1000, EXPENSE_A)] }),
+    ).rejects.toThrow('Expense id is not allowed when creating');
+    await expect(
+      mock.service.createDirect({ ...FIELDS, expenses: [riceCake(300001)] }),
+    ).rejects.toThrow('expenses must not exceed totalAmount');
+    expect(mock.reservation.create).not.toHaveBeenCalled();
+    expect(mock.inquiry.create).not.toHaveBeenCalled();
+  });
+
+  // 백오피스 수정과 단델리온 C13~C15가 동시에 돌아도 지출 합계 검사가 낡은 지출로 되지 않게,
+  // 지출을 읽기 전에 문의 → 예약 행을 잠근다(C13~C15와 같은 순서).
+  it('locks the inquiry and the reservation before reading the expenses', async () => {
+    const order: string[] = [];
+    mock.tx.$executeRaw.mockImplementation(((parts: TemplateStringsArray) => {
+      const sql = parts.join('');
+      order.push(sql.includes('"inquiries"') ? 'lock inquiry' : 'lock reservation');
+      expect(sql).toContain('FOR UPDATE');
+      return Promise.resolve(1);
+    }) as never);
+    mock.expense.findMany.mockImplementation(() => {
+      order.push('read expenses');
+      return Promise.resolve(STORED);
+    });
+    mock.reservation.updateMany.mockImplementation(() => {
+      order.push('write reservation');
+      return Promise.resolve({ count: 1 });
+    });
+
+    await mock.service.update('R7K3FQ9A', FIELDS);
+
+    expect(order).toEqual([
+      'lock inquiry',
+      'lock reservation',
+      'read expenses',
+      'write reservation',
+    ]);
+    expect(mock.tx.$executeRaw.mock.calls[0]).toContain(RESERVATION.inquiryId);
+    expect(mock.tx.$executeRaw.mock.calls[1]).toContain(RESERVATION.id);
+  });
+
+  it('keeps ids, edits changed lines, appends new lines and removes missing ones', async () => {
+    mock.expense.findMany.mockResolvedValue(STORED);
+
+    await mock.service.update('R7K3FQ9A', {
+      ...FIELDS,
+      expenses: [riceCake(15000, EXPENSE_A), riceCake(5000)],
+    });
+
+    expect(mock.expense.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: [EXPENSE_B] }, reservationId: 'reservation-1' },
+    });
+    expect(mock.expense.update).toHaveBeenCalledWith({
+      data: { amount: 15000, category: 'rice_cake' },
+      where: { id: EXPENSE_A },
+    });
+    expect(mock.expense.createMany).toHaveBeenCalledWith({
+      data: [{ amount: 5000, category: 'rice_cake', position: 2, reservationId: 'reservation-1' }],
+    });
+    // 지출만 바뀌어도 예약 행을 함께 갱신해 updatedAt이 바뀐다.
+    expect(mock.reservation.updateMany).toHaveBeenCalled();
+  });
+
+  it('removes every line for an empty list and keeps them for a missing or null list', async () => {
+    mock.expense.findMany.mockResolvedValue(STORED);
+
+    await mock.service.update('R7K3FQ9A', { ...FIELDS, expenses: null });
+    await mock.service.update('R7K3FQ9A', FIELDS);
+    expect(mock.expense.deleteMany).not.toHaveBeenCalled();
+    expect(mock.expense.createMany).not.toHaveBeenCalled();
+
+    await mock.service.update('R7K3FQ9A', { ...FIELDS, expenses: [] });
+    expect(mock.expense.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: [EXPENSE_A, EXPENSE_B] }, reservationId: 'reservation-1' },
+    });
+  });
+
+  it('checks the stored expenses when the list is not sent', async () => {
+    mock.expense.findMany.mockResolvedValue(STORED);
+
+    await expect(
+      mock.service.update('R7K3FQ9A', { ...FIELDS, depositAmount: 0, totalAmount: 29999 }),
+    ).rejects.toThrow('expenses must not exceed totalAmount');
+    expect(mock.reservation.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses sent expenses over the total before reading', async () => {
+    await expect(
+      mock.service.update('R7K3FQ9A', {
+        ...FIELDS,
+        expenses: [riceCake(200000), riceCake(100001)],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(mock.reservation.findUnique).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another reservation', ['55555555-5555-4555-8555-555555555555']],
+    ['the same id twice', [EXPENSE_A, EXPENSE_A]],
+  ])('refuses an expense id of %s', async (_case, ids) => {
+    mock.expense.findMany.mockResolvedValue(STORED);
+
+    await expect(
+      mock.service.update('R7K3FQ9A', {
+        ...FIELDS,
+        expenses: ids.map((id) => riceCake(1000, id)),
+      }),
+    ).rejects.toThrow('Unknown expense');
+    expect(mock.reservation.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('shows the expenses, their sum, the income and whether it can be edited', async () => {
+    mock.reservation.findUnique.mockResolvedValue({
+      ...RESERVATION,
+      expenses: [riceCake(30000, EXPENSE_A), riceCake(20000, EXPENSE_B)],
+      status: 'completed',
+      totalAmount: 350000,
+    });
+
+    await expect(mock.service.findByCode('R7K3FQ9A')).resolves.toMatchObject({
+      balanceAmount: 300000,
+      expenseAmount: 50000,
+      expenses: [
+        { amount: 30000, category: 'rice_cake', id: EXPENSE_A },
+        { amount: 20000, category: 'rice_cake', id: EXPENSE_B },
+      ],
+      incomeAmount: 300000,
+      isEditable: true,
+      totalAmount: 350000,
+    });
+
+    mock.reservation.findUnique.mockResolvedValue({ ...RESERVATION, status: 'cancelled' });
+    await expect(mock.service.findByCode('R7K3FQ9A')).resolves.toMatchObject({
+      expenseAmount: 0,
+      expenses: [],
+      incomeAmount: 300000,
+      isEditable: false,
+    });
+  });
+
+  // 되돌린 뒤(EDITABLE_RESERVATION_STATUSES = ['reserved'])와 같은 동작
+  it('refuses completed reservations once the temporary edit is turned back', async () => {
+    jest
+      .spyOn(editPolicy, 'isEditableReservationStatus')
+      .mockImplementation((status) => status === 'reserved');
+    mock.reservation.findUnique.mockResolvedValue({ ...RESERVATION, status: 'completed' });
+
+    await expect(mock.service.update('R7K3FQ9A', FIELDS)).rejects.toBeInstanceOf(ConflictException);
+    await expect(mock.service.findByCode('R7K3FQ9A')).resolves.toMatchObject({
+      isEditable: false,
+    });
+  });
+});
+
+describe('planExpenseChanges', () => {
+  it('leaves unchanged lines alone and numbers new lines after the largest position', () => {
+    expect(
+      planExpenseChanges(
+        [
+          { amount: 1000, category: 'rice_cake', id: 'a', position: 3 },
+          { amount: 2000, category: 'rice_cake', id: 'b', position: 1 },
+        ],
+        [
+          { amount: 2000, category: 'rice_cake', id: 'b' },
+          { amount: 0, category: 'rice_cake' },
+          { amount: 500, category: 'rice_cake' },
+        ],
+      ),
+    ).toEqual({
+      create: [
+        { amount: 0, category: 'rice_cake', position: 4 },
+        { amount: 500, category: 'rice_cake', position: 5 },
+      ],
+      remove: ['a'],
+      update: [],
     });
   });
 });

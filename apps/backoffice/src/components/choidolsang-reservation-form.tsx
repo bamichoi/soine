@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ConceptSelect } from '@/components/concept-select';
 import { DataLoader } from '@/components/data-loader';
 import { FormField } from '@/components/form-field';
@@ -22,18 +23,33 @@ import {
   toSeoulDateAndTime,
 } from '@/lib/choidolsang-inquiries-api';
 import {
+  conceptTotalText,
+  createExpenseRow,
+  type ExpenseRow,
+  formatCompletedMonth,
+  getIncomeAmount,
+  shiftTotalText,
+  sumExpenseRows,
+  toExpenseInputs,
+  toExpenseRows,
+} from '@/lib/choidolsang-reservation-expenses';
+import {
   BABY_GENDER_LABELS,
   BABY_GENDERS,
   type BabyGender,
   createDirectReservation,
   createReservation,
   DEFAULT_DEPOSIT_AMOUNT,
+  EXPENSE_CATEGORIES,
+  EXPENSE_CATEGORY_LABELS,
   EXTRA_COMPONENT_MAX_LENGTH,
   EXTRA_COMPONENTS_MAX_COUNT,
+  type ExpenseCategory,
   getReservation,
   RESERVATION_AMOUNT_MAX,
   RESERVATION_ASSIGNEE_LABELS,
   RESERVATION_ASSIGNEES,
+  RESERVATION_EXPENSES_MAX_COUNT,
   RESERVATION_REQUESTS_MAX_LENGTH,
   type Reservation,
   type ReservationAssignee,
@@ -50,11 +66,13 @@ import {
   FOCUS_CLASS_NAME,
   FORM_SECTION_TITLE_CLASS_NAME,
   HERO_CLASS_NAME,
+  ICON_BUTTON_CLASS_NAME,
   INPUT_CLASS_NAME,
   INPUT_TEXTAREA_CLASS_NAME,
   INPUT_UNIT_CLASS_NAME,
   PRIMARY_BUTTON_CLASS_NAME,
   SECONDARY_BUTTON_CLASS_NAME,
+  SMALL_BUTTON_CLASS_NAME,
 } from '@/lib/ui';
 
 const INQUIRIES_PATH = '/choidolsang/inquiries';
@@ -74,6 +92,8 @@ type FormValues = {
   hasSnap: boolean;
   requests: string;
   extraComponents: StringListItem[];
+  /** 지출 줄(ADR-0029). 금액이 빈 줄은 저장하지 않는다 */
+  expenses: ExpenseRow[];
   totalText: string;
   depositText: string;
   confirmedOn: string;
@@ -100,6 +120,7 @@ function getValuesFromReservation(reservation: Reservation): FormValues {
     eventDate: event.date,
     eventLocation: reservation.eventLocation,
     eventTime: event.time,
+    expenses: toExpenseRows(reservation.expenses),
     extraComponents: toStringListItems(reservation.extraComponents),
     guestCountText: String(reservation.guestCount),
     hasSnap: reservation.hasSnap,
@@ -124,6 +145,7 @@ function getDirectInitialValues(eventDate: string): FormValues {
     eventDate,
     eventLocation: '',
     eventTime: '',
+    expenses: [createExpenseRow()],
     extraComponents: [],
     guestCountText: '',
     hasSnap: false,
@@ -156,6 +178,7 @@ function getInitialValues(inquiry: InquiryDetail, eventDate?: string): FormValue
     eventDate: event.date,
     eventLocation: inquiry.location ?? '',
     eventTime: event.time,
+    expenses: [createExpenseRow()],
     extraComponents: [],
     guestCountText: '',
     hasSnap: false,
@@ -202,27 +225,75 @@ function validateRequired(values: FormValues): string | null {
   return null;
 }
 
-/** 입력값을 검사해 보낼 값을 만든다. 문제가 있으면 안내 문구를 돌려준다. */
-function buildInput(values: FormValues): ReservationFieldsInput | string {
+/** 저장 전 검사 오류. field가 있으면 그 칸을 빨갛게 표시하고 포커스한다('total' 또는 지출 줄 key). */
+type FormError = { message: string; field: string | null };
+
+const TOTAL_FIELD = 'total';
+const AMOUNT_TOO_LARGE_MESSAGE = `금액은 ${formatWon(RESERVATION_AMOUNT_MAX)} 이하로 입력해 주세요.`;
+
+/** 표시할 칸이 있으면 그 칸으로 포커스(디자인 명세 2-6) */
+function focusFormField(idFor: (field: string) => string, field: string | null) {
+  if (field) {
+    document.getElementById(idFor(field))?.focus();
+  }
+}
+
+/**
+ * 지출 줄 금액 칸 표시 이름(DOM id에도 쓴다). 줄 순서로 만든다.
+ * 새 줄 key는 서버와 브라우저에서 달라질 수 있어 id에 쓰지 않는다(hydration 불일치).
+ */
+function expenseField(index: number): string {
+  return `expense-amount-${index}`;
+}
+
+/** 금액 검사: 상한 → 예약금 > 최종 결제 금액 → 지출 합계 > 최종 결제 금액 (ADR-0029, 0원 지출 허용) */
+function validateAmounts(
+  values: FormValues,
+  totalAmount: number,
+  depositAmount: number,
+): FormError | null {
+  if (totalAmount > RESERVATION_AMOUNT_MAX || depositAmount > RESERVATION_AMOUNT_MAX) {
+    return { field: null, message: AMOUNT_TOO_LARGE_MESSAGE };
+  }
+
+  const tooLarge = values.expenses.findIndex(
+    (row) => (parseAmountText(row.amountText) ?? 0) > RESERVATION_AMOUNT_MAX,
+  );
+
+  if (tooLarge >= 0) {
+    return { field: expenseField(tooLarge), message: AMOUNT_TOO_LARGE_MESSAGE };
+  }
+
+  if (depositAmount > totalAmount) {
+    return { field: null, message: '예약금은 최종 결제 금액보다 클 수 없습니다.' };
+  }
+
+  if (sumExpenseRows(values.expenses) > totalAmount) {
+    return { field: TOTAL_FIELD, message: '지출 합계는 최종 결제 금액보다 클 수 없습니다.' };
+  }
+
+  return null;
+}
+
+/** 입력값을 검사해 보낼 값을 만든다. 문제가 있으면 안내 문구(와 표시할 칸)를 돌려준다. */
+function buildInput(values: FormValues): ReservationFieldsInput | FormError {
   const requiredError = validateRequired(values);
 
   if (requiredError) {
-    return requiredError;
+    return { field: null, message: requiredError };
   }
 
   const totalAmount = parseAmountText(values.totalText);
   const depositAmount = parseAmountText(values.depositText) ?? 0;
 
   if (totalAmount === null) {
-    return '최종 결제 금액을 입력해 주세요.';
+    return { field: null, message: '최종 결제 금액을 입력해 주세요.' };
   }
 
-  if (totalAmount > RESERVATION_AMOUNT_MAX || depositAmount > RESERVATION_AMOUNT_MAX) {
-    return `금액은 ${formatWon(RESERVATION_AMOUNT_MAX)} 이하로 입력해 주세요.`;
-  }
+  const amountError = validateAmounts(values, totalAmount, depositAmount);
 
-  if (depositAmount > totalAmount) {
-    return '예약금은 최종 결제 금액보다 클 수 없습니다.';
+  if (amountError) {
+    return amountError;
   }
 
   return {
@@ -237,6 +308,8 @@ function buildInput(values: FormValues): ReservationFieldsInput | string {
     // 행사 시간은 한국 시간으로 보낸다.
     eventAt: `${values.eventDate}T${values.eventTime}:00+09:00`,
     eventLocation: values.eventLocation.trim(),
+    // 금액이 빈 줄은 빼고 보낸다. 지출이 없으면 []
+    expenses: toExpenseInputs(values.expenses),
     extraComponents: toStringListValues(values.extraComponents),
     guestCount: Number(values.guestCountText),
     hasSnap: values.hasSnap,
@@ -373,7 +446,59 @@ function SectionTitle({ children }: { children: string }) {
   return <h3 className={FORM_SECTION_TITLE_CLASS_NAME}>{children}</h3>;
 }
 
-/** 문의에서 새 예약을 만들거나, 일정에서 바로 예약하거나, 예약중인 예약을 고친다. */
+/** 업무 완료 예약을 고치는 중이면 그 예약(임시 수정, ADR-0029 결정 5). 아니면 null */
+function getCompletedReservation(target: FormTarget): Reservation | null {
+  return target.kind === 'edit' && target.reservation.status === 'completed'
+    ? target.reservation
+    : null;
+}
+
+/** 최종 결제 금액 안내. 업무 완료 예약은 자동으로 채우지 않아 안내가 없다(맨 위 경고 상자가 말한다). */
+function getTotalHint(autoFillsTotal: boolean): string | null {
+  return autoFillsTotal ? '돌상 컨셉 가격과 지출을 더해 채워집니다. 필요하면 고쳐 쓰세요.' : null;
+}
+
+/** 지출을 바꾼다. 예약중 예약은 지출 합계가 바뀐 만큼 최종 결제 금액을 더하고 뺀다(완료 예약은 그대로). */
+function withExpenses(
+  current: FormValues,
+  expenses: ExpenseRow[],
+  autoFillsTotal: boolean,
+): FormValues {
+  const totalText = autoFillsTotal
+    ? shiftTotalText(current.totalText, sumExpenseRows(current.expenses), sumExpenseRows(expenses))
+    : current.totalText;
+
+  return { ...current, expenses, totalText };
+}
+
+/** 컨셉을 바꾸면 그 가격 + 지출 합계로 최종 결제 금액을 다시 채운다(완료 예약은 그대로). 필요하면 고쳐 쓴다. */
+function withConcept(
+  current: FormValues,
+  conceptId: string,
+  option: ConceptOption | undefined,
+  autoFillsTotal: boolean,
+): FormValues {
+  if (!(option && autoFillsTotal)) {
+    return { ...current, conceptId };
+  }
+
+  return {
+    ...current,
+    conceptId,
+    totalText: conceptTotalText(option.price, sumExpenseRows(current.expenses)),
+  };
+}
+
+/** 최종 결제 금액이 비어 있으면 컨셉 가격 + 지출 합계로 처음 채운다(예약중 예약만). */
+function withInitialTotal(current: FormValues, price: number, autoFillsTotal: boolean): FormValues {
+  if (!autoFillsTotal || current.totalText) {
+    return current;
+  }
+
+  return { ...current, totalText: conceptTotalText(price, sumExpenseRows(current.expenses)) };
+}
+
+/** 문의에서 새 예약을 만들거나, 일정에서 바로 예약하거나, 예약(예약중·임시로 업무 완료)을 고친다. */
 type FormTarget =
   /** eventDate: 일정 화면에서 고른 날 (YYYY-MM-DD). 있으면 저장·취소 뒤 일정의 그날 모달로 돌아간다. */
   | { kind: 'create'; inquiry: InquiryDetail; eventDate?: string }
@@ -397,23 +522,31 @@ function ReservationForm({ target }: { target: FormTarget }) {
     target.kind === 'create' ? target.inquiry : null,
     fromScheduleDate,
   );
+  const completedReservation = getCompletedReservation(target);
+  const autoFillsTotal = completedReservation === null;
+  const [invalidField, setInvalidField] = useState<string | null>(null);
   const totalAmount = parseAmountText(values.totalText);
   const depositAmount = parseAmountText(values.depositText) ?? 0;
+  const expenseSum = sumExpenseRows(values.expenses);
 
   function update<K extends keyof FormValues>(field: K, value: FormValues[K]) {
     setValues((current) => ({ ...current, [field]: value }));
   }
 
-  // 문의에서 고른 컨셉이 있으면 처음에 그 가격을 최종 결제 금액으로 채운다.
+  function updateExpenses(expenses: ExpenseRow[]) {
+    setValues((current) => withExpenses(current, expenses, autoFillsTotal));
+  }
+
+  function clearInvalid(field: string) {
+    setInvalidField((current) => (current === field ? null : current));
+  }
+
+  // 문의에서 고른 컨셉이 있으면 처음에 그 가격(+ 지출)을 최종 결제 금액으로 채운다.
   function handleOptionsLoaded(options: ConceptOption[]) {
     const selected = options.find((option) => option.id === values.conceptId);
 
     if (selected) {
-      setValues((current) =>
-        current.totalText
-          ? current
-          : { ...current, totalText: toAmountText(String(selected.price)) },
-      );
+      setValues((current) => withInitialTotal(current, selected.price, autoFillsTotal));
     }
   }
 
@@ -421,12 +554,15 @@ function ReservationForm({ target }: { target: FormTarget }) {
     event.preventDefault();
     const result = buildInput(values);
 
-    if (typeof result === 'string') {
-      setErrorMessage(result);
+    if ('message' in result) {
+      setErrorMessage(result.message);
+      setInvalidField(result.field);
+      focusFormField(id, result.field);
       return;
     }
 
     setErrorMessage('');
+    setInvalidField(null);
     setIsSubmitting(true);
 
     try {
@@ -450,6 +586,7 @@ function ReservationForm({ target }: { target: FormTarget }) {
       onSubmit={handleSubmit}
     >
       {target.kind === 'create' ? <InquiryRow inquiry={target.inquiry} /> : null}
+      <CompletedEditNote reservation={completedReservation} />
 
       <fieldset className="flex flex-col gap-8" disabled={isSubmitting}>
         <legend className="sr-only">예약 정보</legend>
@@ -599,14 +736,9 @@ function ReservationForm({ target }: { target: FormTarget }) {
               current={isEdit ? target.reservation.concept : null}
               emptyLabel="돌상 컨셉을 골라 주세요"
               id={id('concept')}
-              onChange={(conceptId, option) => {
-                update('conceptId', conceptId);
-
-                // 컨셉을 바꾸면 그 가격으로 최종 결제 금액을 다시 채운다. 필요하면 고쳐 쓴다.
-                if (option) {
-                  update('totalText', toAmountText(String(option.price)));
-                }
-              }}
+              onChange={(conceptId, option) =>
+                setValues((current) => withConcept(current, conceptId, option, autoFillsTotal))
+              }
               onOptionsLoaded={handleOptionsLoaded}
               value={values.conceptId}
             />
@@ -646,19 +778,30 @@ function ReservationForm({ target }: { target: FormTarget }) {
               value={values.requests}
             />
           </FormField>
+          <ExpenseField
+            idFor={id}
+            invalidField={invalidField}
+            onChange={updateExpenses}
+            onEditAmount={(index) => clearInvalid(expenseField(index))}
+            rows={values.expenses}
+          />
         </section>
 
         <section className="flex flex-col gap-5">
           <SectionTitle>금액</SectionTitle>
           <FormField
-            hint="돌상 컨셉을 고르면 그 가격으로 채워집니다."
-            htmlFor={id('total')}
+            hint={getTotalHint(autoFillsTotal)}
+            htmlFor={id(TOTAL_FIELD)}
             label="최종 결제 금액"
             required
           >
             <AmountInput
-              id={id('total')}
-              onChange={(text) => update('totalText', text)}
+              id={id(TOTAL_FIELD)}
+              invalid={invalidField === TOTAL_FIELD}
+              onChange={(text) => {
+                clearInvalid(TOTAL_FIELD);
+                update('totalText', text);
+              }}
               value={values.totalText}
             />
           </FormField>
@@ -674,6 +817,7 @@ function ReservationForm({ target }: { target: FormTarget }) {
               {totalAmount === null ? '-' : formatWon(totalAmount - depositAmount)}
             </p>
           </FormField>
+          <IncomeField incomeAmount={getIncomeAmount(values.totalText, expenseSum)} />
           <FormField htmlFor={id('confirmed-on')} label="예약 확정 날짜" required>
             <input
               className={`${INPUT_CLASS_NAME} sm:w-48`}
@@ -784,28 +928,234 @@ function MultiChoiceButtons<T extends string>({
   );
 }
 
+/** 금액이 잘못된 칸의 빨간 테두리 */
+const INVALID_INPUT_CLASS_NAME = 'aria-[invalid=true]:border-[var(--error)]';
+
 function AmountInput({
   id,
   value,
   onChange,
+  required = true,
+  placeholder = '0',
+  ariaLabel,
+  invalid = false,
 }: {
   id: string;
   value: string;
   onChange: (text: string) => void;
+  required?: boolean;
+  placeholder?: string;
+  /** 화면에 보이는 라벨이 없을 때(지출 줄) */
+  ariaLabel?: string;
+  invalid?: boolean;
 }) {
   return (
     <div className="relative sm:w-56">
       <input
-        className={`${INPUT_CLASS_NAME} pr-10 text-right tabular-nums`}
+        aria-invalid={invalid ? true : undefined}
+        aria-label={ariaLabel}
+        className={`${INPUT_CLASS_NAME} ${INVALID_INPUT_CLASS_NAME} pr-10 text-right tabular-nums`}
         id={id}
         inputMode="numeric"
         onChange={(event) => onChange(toAmountText(event.target.value))}
-        placeholder="0"
-        required
+        placeholder={placeholder}
+        required={required}
         value={value}
       />
       <span className={INPUT_UNIT_CLASS_NAME}>원</span>
     </div>
+  );
+}
+
+const EXPENSE_HINT =
+  '고객 추가 요청으로 밖에 내는 돈입니다. 최종 결제 금액에 포함하고 매출에서는 뺍니다.';
+// 줄 한 칸: 항목 셀렉트 / 금액 / 삭제. 375px에서도 한 줄(디자인 명세 2-2)
+const EXPENSE_ROW_CLASS_NAME =
+  'grid grid-cols-[7rem_minmax(0,1fr)_2rem] items-center gap-2 sm:grid-cols-[9rem_14rem_2rem]';
+
+type ExpenseFieldProps = {
+  rows: ExpenseRow[];
+  idFor: (field: string) => string;
+  invalidField: string | null;
+  onChange: (rows: ExpenseRow[]) => void;
+  /** 금액을 고치기 시작하거나 줄을 지우면 그 줄(순서)의 빨간 테두리를 지운다 */
+  onEditAmount: (index: number) => void;
+};
+
+/**
+ * 지출 칸(ADR-0029, 디자인 명세 2절). 한 줄 = 항목 + 금액 + 삭제, [지출 추가]와 지출 합계.
+ * 줄을 더하면 새 줄 금액으로, 지우면 다음 줄 금액(없으면 [지출 추가])으로 포커스를 옮긴다.
+ */
+function ExpenseField({ rows, idFor, invalidField, onChange, onEditAmount }: ExpenseFieldProps) {
+  const addId = idFor('expense-add');
+  const amountId = (index: number) => idFor(expenseField(index));
+  const isFull = rows.length >= RESERVATION_EXPENSES_MAX_COUNT;
+
+  // 바뀐 줄이 화면에 그려진 뒤 포커스를 옮긴다.
+  function changeAndFocus(next: ExpenseRow[], focusId: string) {
+    flushSync(() => onChange(next));
+    document.getElementById(focusId)?.focus();
+  }
+
+  function updateRow(key: string, patch: Partial<ExpenseRow>) {
+    onChange(rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  }
+
+  function addRow() {
+    changeAndFocus([...rows, createExpenseRow()], amountId(rows.length));
+  }
+
+  // 지우면 다음 줄이 그 자리(같은 순서)로 올라온다.
+  function removeRow(index: number) {
+    onEditAmount(index);
+    changeAndFocus(
+      rows.filter((_, position) => position !== index),
+      index + 1 < rows.length ? amountId(index) : addId,
+    );
+  }
+
+  return (
+    <FormField
+      hint={
+        isFull
+          ? `지출은 ${RESERVATION_EXPENSES_MAX_COUNT}줄까지 넣을 수 있습니다. ${EXPENSE_HINT}`
+          : EXPENSE_HINT
+      }
+      htmlFor={rows.length > 0 ? amountId(0) : addId}
+      label="지출"
+    >
+      {rows.length > 0 ? (
+        <ul aria-label="지출 목록" className="flex flex-col gap-2">
+          {rows.map((row, index) => (
+            <li className={EXPENSE_ROW_CLASS_NAME} key={row.key}>
+              <ExpenseCategorySelect
+                label={`지출 항목 ${index + 1}`}
+                onChange={(category) => updateRow(row.key, { category })}
+                value={row.category}
+              />
+              <AmountInput
+                ariaLabel={`지출 금액 ${index + 1}`}
+                id={amountId(index)}
+                invalid={invalidField === expenseField(index)}
+                onChange={(amountText) => {
+                  onEditAmount(index);
+                  updateRow(row.key, { amountText });
+                }}
+                placeholder="금액"
+                required={false}
+                value={row.amountText}
+              />
+              <button
+                aria-label={`지출 ${index + 1} 삭제`}
+                className={ICON_BUTTON_CLASS_NAME}
+                onClick={() => removeRow(index)}
+                type="button"
+              >
+                <Icon className="size-4" name="x" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="flex items-center justify-between gap-3 pr-10 sm:w-[calc(25rem+16px)]">
+        <button
+          className={SMALL_BUTTON_CLASS_NAME}
+          disabled={isFull}
+          id={addId}
+          onClick={addRow}
+          type="button"
+        >
+          <Icon className="size-3.5" name="plus" />
+          지출 추가
+        </button>
+        <p className="flex items-baseline gap-2 whitespace-nowrap">
+          <span className="text-[13px] font-semibold text-[var(--muted)]">지출 합계</span>
+          <span className="text-[15px] font-bold tabular-nums">
+            {formatWon(sumExpenseRows(rows))}
+          </span>
+        </p>
+      </div>
+    </FormField>
+  );
+}
+
+/** 지출 항목 셀렉트. 돌상 컨셉 셀렉트와 같은 모양 */
+function ExpenseCategorySelect({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: ExpenseCategory;
+  onChange: (category: ExpenseCategory) => void;
+}) {
+  return (
+    <div className="relative">
+      <select
+        aria-label={label}
+        className={`${INPUT_CLASS_NAME} cursor-pointer appearance-none pr-9`}
+        onChange={(event) => onChange(event.target.value as ExpenseCategory)}
+        value={value}
+      >
+        {EXPENSE_CATEGORIES.map((category) => (
+          <option key={category} value={category}>
+            {EXPENSE_CATEGORY_LABELS[category]}
+          </option>
+        ))}
+      </select>
+      <Icon
+        className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-[var(--muted)]"
+        name="chevron-down"
+      />
+    </div>
+  );
+}
+
+/** −20,000원처럼 음수도 빼기 기호로 */
+function formatSignedWon(amount: number): string {
+  return amount < 0 ? `−${formatWon(-amount)}` : formatWon(amount);
+}
+
+/** 수입(읽기 전용) = 최종 결제 금액 − 지출 합계. 잔금과 같은 모양 */
+function IncomeField({ incomeAmount }: { incomeAmount: number | null }) {
+  const isNegative = incomeAmount !== null && incomeAmount < 0;
+
+  return (
+    <FormField
+      hint={
+        isNegative ? (
+          <span className="text-[var(--error)]">지출 합계가 최종 결제 금액보다 큽니다.</span>
+        ) : (
+          '최종 결제 금액에서 지출을 뺀 금액입니다. 매출은 이 금액으로 잡힙니다.'
+        )
+      }
+      label="수입"
+    >
+      <p
+        className={`flex h-11 items-center px-3.5 text-[15px] font-bold tabular-nums sm:w-56 sm:justify-end ${isNegative ? 'text-[var(--error)]' : ''}`}
+      >
+        {incomeAmount === null ? '-' : formatSignedWon(incomeAmount)}
+      </p>
+    </FormField>
+  );
+}
+
+/** 업무 완료 예약을 고칠 때 폼 맨 위 경고 상자(임시 수정, ADR-0029 결정 5). 아니면(null) 없음 */
+function CompletedEditNote({ reservation }: { reservation: Reservation | null }) {
+  if (!reservation) {
+    return null;
+  }
+
+  const month = formatCompletedMonth(reservation.completedAt) ?? '완료한 달';
+
+  return (
+    <p className="mb-8 rounded-[14px] bg-[var(--warning-soft)] px-4 py-3 text-sm" role="note">
+      <strong className="font-bold text-[var(--warning)]">업무 완료한 예약입니다</strong>
+      <span className="text-[var(--foreground)]/80">
+        {' · '}고치면 {month} 매출이 바뀝니다. 지출을 바꿔도 최종 결제 금액은 자동으로 바뀌지
+        않습니다.
+      </span>
+    </p>
   );
 }
 
@@ -860,12 +1210,15 @@ export function ChoidolsangDirectReservationCreate({ eventDate }: { eventDate: s
   return <ReservationForm target={{ eventDate, kind: 'direct' }} />;
 }
 
-/** 예약을 불러와 수정 폼을 연다. 예약중이 아니면 수정할 수 없다고 안내한다. */
+/**
+ * 예약을 불러와 수정 폼을 연다. 고칠 수 없는 예약이면 안내한다.
+ * 고칠 수 있는지는 백엔드가 정한 isEditable을 따른다(지금 예약중, 임시로 업무 완료 포함).
+ */
 export function ChoidolsangReservationEdit({ code }: { code: string }) {
   return (
     <DataLoader load={getReservation} loadKey={code} noun="예약">
       {(reservation) =>
-        reservation.status === 'reserved' ? (
+        reservation.isEditable ? (
           <ReservationForm target={{ kind: 'edit', reservation }} />
         ) : (
           <ReservationNotice

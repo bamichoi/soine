@@ -3,8 +3,10 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import {
   CancelReservationDto,
+  CreateDirectReservationDto,
   CreateReservationDto,
   ListReservationsQueryDto,
+  UpdateReservationDto,
 } from './create-reservation.dto';
 
 const VALID = {
@@ -86,6 +88,43 @@ describe('CreateReservationDto', () => {
     await expect(
       validateInput({ ...VALID, assignees: ['jo_yura', 'choi_gilwoo'] }),
     ).resolves.toEqual([]);
+  });
+});
+
+describe('expenses (ADR-0029)', () => {
+  const { inquiryCode: _inquiryCode, ...FIELDS } = VALID;
+  const line = (amount: unknown, category: unknown = 'rice_cake') => ({ amount, category });
+
+  it.each([
+    ['missing', {}],
+    ['empty', { expenses: [] }],
+    ['null', { expenses: null }],
+    ['one line', { expenses: [line(30000)] }],
+    // 0원 허용(2026-12-09 사용자 결정)
+    ['zero won', { expenses: [line(0)] }],
+    ['twenty lines', { expenses: Array.from({ length: 20 }, () => line(1000)) }],
+  ])('accepts %s', async (_case, extra) => {
+    await expect(validateInput({ ...VALID, ...extra })).resolves.toEqual([]);
+  });
+
+  it.each([
+    ['21 lines', Array.from({ length: 21 }, () => line(1000))],
+    ['a negative amount', [line(-1)]],
+    ['an amount over 100,000,000', [line(100_000_001)]],
+    ['a fractional amount', [line(100.5)]],
+    ['an unknown category', [line(1000, 'flower')]],
+    ['an id that is not a UUID', [{ ...line(1000), id: 'abc' }]],
+  ])('refuses %s', async (_case, expenses) => {
+    await expect(validateInput({ ...VALID, expenses })).resolves.toEqual(['expenses']);
+  });
+
+  it('is accepted by the direct reservation and the update', async () => {
+    const expenses = [{ ...line(1000), id: '11111111-1111-4111-8111-111111111111' }];
+
+    await expect(
+      validateInput({ ...FIELDS, expenses }, CreateDirectReservationDto),
+    ).resolves.toEqual([]);
+    await expect(validateInput({ ...FIELDS, expenses }, UpdateReservationDto)).resolves.toEqual([]);
   });
 });
 

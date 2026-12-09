@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>초이돌상 시안 - 예약 지출</title>
+<style>
+  /* apps/backoffice/src/app/globals.css 토큰과 같은 값. 명세: choidolsang-reservation-expenses.md
+     보기: 주소 끝 #dark / #light. 캡처용 #capture. 예: #dark,capture
+     폼 시안은 실제로 눌러 볼 수 있다(줄 추가·삭제, 금액 입력 → 최종 결제 금액·잔금·수입 자동 계산). */
+  :root {
+    color-scheme: light;
+    --background: #f4f6f9; --surface: #ffffff; --foreground: #1d2433; --muted: #667085; --line: #d9dee6;
+    --brand: #094ea3; --brand-hover: #0b5cc0; --brand-strong: #073b7b; --brand-soft: #e6eef8;
+    --error: #b42318; --error-soft: #fef3f2; --success: #067647; --success-soft: #ecfdf3;
+    --warning: #b54708; --warning-soft: #fffaeb; --on-accent: #ffffff;
+    --backdrop: rgb(0 0 0 / 0.4);
+    --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.06);
+    --shadow-sm: 0 2px 6px rgba(16, 24, 40, 0.1);
+    --shadow-pop: 0 12px 40px rgba(16, 24, 40, 0.16);
+    --shadow-fill: 0 1px 2px rgba(16, 24, 40, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+    --shadow-fill-hover: 0 4px 12px rgba(9, 78, 163, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+    --canvas: #dde1e7;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --background: #1d2025; --surface: #22252b; --foreground: #e4e6ea; --muted: #8d929b; --line: #30343b;
+    --brand: #8eb2ea; --brand-hover: #a8c4f0; --brand-strong: #c3d7f6; --brand-soft: #28303c;
+    --error: #e0857c; --error-soft: #3a2a29; --success: #7fc79a; --success-soft: #22332a;
+    --warning: #e3b06a; --warning-soft: #3a3124; --on-accent: #1a1d21;
+    --backdrop: rgb(0 0 0 / 0.5);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --shadow-sm: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 2px 6px rgba(0, 0, 0, 0.4);
+    --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 16px 48px rgba(0, 0, 0, 0.6);
+    --shadow-fill: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    --shadow-fill-hover: 0 4px 12px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    --canvas: #121418;
+  }
+  :root {
+    --faint: color-mix(in srgb, var(--muted) 70%, transparent);
+    --line-60: color-mix(in srgb, var(--line) 60%, transparent);
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 72px 0 96px; background: var(--canvas); color: var(--foreground);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+    font-size: 14px; line-height: 1.5; }
+  h1, h2, h3, p, dl, dd, ul { margin: 0; }
+  ul { list-style: none; padding: 0; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  a { color: inherit; text-decoration: none; }
+  a, button, select { cursor: pointer; }
+  button:disabled { cursor: default; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 0; }
+  .num { font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  svg.s14 { width: 14px; height: 14px; }
+  .faint { color: var(--faint); }
+
+  /* 시안 틀(시안 전용) */
+  .section-title { width: 1200px; margin: 56px auto 6px; font-size: 20px; font-weight: 800; }
+  .caption { width: 1200px; margin: 0 auto 14px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .caption b { color: var(--foreground); }
+  .viewer { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 100; display: flex; gap: 12px; align-items: center;
+    padding: 6px 6px 6px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-pop); font-size: 13px; font-weight: 600; color: var(--muted); }
+  .seg { display: inline-flex; padding: 4px; border-radius: 14px; background: var(--line); }
+  .seg button { border-radius: 10px; padding: 6px 14px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-xs); }
+  body.capture { padding-top: 32px; }
+  body.capture .viewer { display: none; }
+  .phones { width: 1200px; margin: 0 auto; display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; }
+  .phone-wrap { flex: none; }
+  .phone-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
+
+  /* 본문 자리: 1440 화면에서 메뉴 240을 뺀 1200, 안쪽 max-w-4xl(896) */
+  .page { width: 1200px; margin: 0 auto; background: var(--background); padding: 8px 32px 32px; border-radius: 16px; }
+  .page .w4 { max-width: 896px; }
+  .phone { width: 375px; background: var(--background); padding: 16px; border-radius: 16px; }
+
+  /* 제목 줄 */
+  .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 8px 0 20px; }
+  .head h2 { font-size: 26px; line-height: 1.25; font-weight: 800; letter-spacing: -0.02em; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; color: var(--muted); }
+  .meta .mono { color: var(--foreground); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  .phone .head { margin-top: 0; }
+  .phone .head h2 { font-size: 22px; }
+  .phone .controls { width: 100%; }
+
+  /* 버튼 (lib/ui.tsx) */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; border: 1px solid transparent; flex: none;
+    transition: color .15s, background-color .15s, border-color .15s, box-shadow .15s, transform .15s; }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .45; box-shadow: none; pointer-events: none; }
+  .btn.sm { height: 32px; padding: 0 12px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+  .btn.md { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14px; font-weight: 700; }
+  .btn.sub { border-color: var(--line); background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-xs); }
+  .btn.sub:hover { border-color: color-mix(in srgb, var(--muted) 45%, transparent); background: var(--background); box-shadow: var(--shadow-sm); }
+  .btn.primary { background: var(--brand); color: var(--on-accent); box-shadow: var(--shadow-fill); }
+  .btn.primary:hover { background: var(--brand-hover); box-shadow: var(--shadow-fill-hover); }
+  .btn.danger { border-color: color-mix(in srgb, var(--error) 30%, transparent); background: var(--surface); color: var(--error); box-shadow: var(--shadow-xs); }
+  .icon-btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--muted); flex: none; transition: background-color .15s, color .15s; }
+  .icon-btn:hover { background: var(--background); color: var(--foreground); }
+
+  .badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+  .t-active { background: var(--brand-soft); color: var(--brand); }
+  .t-done { background: var(--success-soft); color: var(--success); }
+  .t-muted { background: var(--background); color: var(--muted); }
+
+  /* 폼 카드 (HERO_CLASS_NAME) */
+  .hero { border-radius: 20px; background: var(--surface); padding: 28px 32px; }
+  .phone .hero { padding: 20px; }
+  .form-sec { display: flex; flex-direction: column; gap: 20px; }
+  .form-sec + .form-sec { margin-top: 32px; }
+  .form-sec h3 { font-size: 15px; font-weight: 700; }
+  .field { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 16px; }
+  .phone .field { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .field > label, .field > .label { padding-top: 12px; font-size: 14px; font-weight: 600; }
+  .req { margin-left: 2px; color: var(--error); }
+  .field .ctl { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .hint.err { color: var(--error); }
+  .input { height: 44px; width: 100%; border-radius: 12px; border: 1px solid transparent; background: var(--background); padding: 0 14px; font-size: 15px; outline: none; }
+  .input::placeholder { color: var(--faint); }
+  .input:focus { border-color: var(--brand); background: var(--surface); }
+  .input[aria-invalid="true"] { border-color: var(--error); }
+  textarea.input { height: 84px; padding: 12px 14px; resize: vertical; line-height: 1.6; }
+  .w-56 { width: 14rem; } .phone .w-56 { width: 100%; }
+  .amount { position: relative; }
+  .amount .input { padding-right: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+  .unit { pointer-events: none; position: absolute; top: 50%; right: 14px; transform: translateY(-50%); font-size: 14px; color: var(--muted); }
+  .select-box { position: relative; min-width: 0; }
+  .select-box select { appearance: none; padding-right: 36px; cursor: pointer; text-overflow: ellipsis; }
+  .select-box svg { pointer-events: none; position: absolute; top: 50%; right: 14px; transform: translateY(-50%); color: var(--muted); }
+  .readonly { display: flex; align-items: center; justify-content: flex-end; height: 44px; width: 14rem; padding: 0 14px; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .phone .readonly { width: auto; justify-content: flex-start; }
+  .readonly.neg { color: var(--error); }
+  .chip { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 999px; font-size: 14px; font-weight: 600; background: var(--background); color: var(--muted); }
+  .chip[aria-pressed="true"] { background: var(--foreground); color: var(--surface); }
+  .error-box { border-radius: 12px; background: var(--error-soft); padding: 12px 16px; font-size: 14px; color: var(--error); }
+  .foot { margin-top: 32px; display: flex; flex-direction: column; gap: 12px; }
+  .foot .btns { display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* ---- 새로: 지출 칸 ---- */
+  .exp { display: flex; flex-direction: column; gap: 8px; }
+  .page .exp { width: calc(25rem + 16px); }
+  .exp-list { display: flex; flex-direction: column; gap: 8px; }
+  .exp-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr) 2rem; gap: 8px; align-items: center; }
+  .page .exp-row { grid-template-columns: 9rem 14rem 2rem; }
+  .exp-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-right: 40px; min-height: 32px; }
+  .exp-sum { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+  .exp-sum span { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .exp-sum b { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  /* 완료 예약 수정 경고 상자 */
+  .warn-box { margin-bottom: 32px; border-radius: 14px; background: var(--warning-soft); padding: 12px 16px; font-size: 14px; }
+  .warn-box strong { color: var(--warning); font-weight: 700; }
+  .warn-box span { color: color-mix(in srgb, var(--foreground) 80%, transparent); }
+
+  /* 상세 정보 시트 (detail-parts.tsx) */
+  .sheet { border-radius: 18px; background: var(--surface); padding: 4px 28px; }
+  .phone .sheet { padding: 4px 20px; }
+  .group { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 24px; padding: 18px 0; border-top: 1px solid var(--line-60); }
+  .group:first-child { border-top: 0; }
+  .phone .group { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .group h3 { font-size: 14px; font-weight: 700; padding-top: 1px; }
+  .group dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 24px; row-gap: 14px; }
+  .phone .group dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .group dt { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .group dd { margin-top: 3px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+  .group dd.money { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .group dd small { display: block; font-size: 12px; font-weight: 500; color: var(--faint); }
+  .group .new { position: relative; }
+  .group .new::after { content: "새로"; position: absolute; top: -2px; right: 0; font-size: 10px; font-weight: 700; color: var(--brand); }
+  .exp-lines li { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+  .exp-lines li + li { margin-top: 2px; }
+  .exp-lines .k { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .exp-lines .v { font-weight: 700; }
+  .none { font-weight: 500; color: var(--faint); }
+
+  /* 확인 창 */
+  .stage { width: 1200px; margin: 0 auto; background: var(--backdrop); border-radius: 16px; padding: 48px; display: flex; justify-content: center; }
+  .modal { width: 28rem; background: var(--surface); border-radius: 20px; box-shadow: var(--shadow-pop); }
+  .m-head { padding: 24px 24px 8px; font-size: 18px; font-weight: 800; }
+  .m-body { padding: 8px 24px 16px; font-size: 14px; line-height: 1.7; }
+  .m-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 24px 24px; }
+
+  /* 문구 표 */
+  .copy-table { width: 1200px; margin: 0 auto; border-collapse: collapse; background: var(--surface); border-radius: 18px; overflow: hidden; font-size: 13px; }
+  .copy-table th, .copy-table td { text-align: left; vertical-align: top; padding: 12px 16px; border-top: 1px solid var(--line-60); }
+  .copy-table th { font-size: 12px; color: var(--muted); border-top: 0; }
+  .copy-table del { color: var(--faint); }
+  .copy-table ins { text-decoration: none; background: var(--brand-soft); color: var(--brand-strong); border-radius: 4px; padding: 0 2px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+</svg>
+
+<template id="row-tpl">
+  <li class="exp-row">
+    <div class="select-box"><select class="input" data-cat aria-label="지출 항목 1"><option value="rice_cake">떡값</option></select><svg class="i"><use href="#chevron-down"/></svg></div>
+    <div class="amount"><input class="input" data-amt inputmode="numeric" placeholder="금액" aria-label="지출 금액 1" /><span class="unit">원</span></div>
+    <button class="icon-btn" type="button" data-del aria-label="지출 1 삭제"><svg class="i"><use href="#x"/></svg></button>
+  </li>
+</template>
+
+<div class="viewer">화면 모드
+  <div class="seg"><button type="button" data-theme-btn="light" aria-pressed="true">라이트</button><button type="button" data-theme-btn="dark" aria-pressed="false">다크</button></div>
+</div>
+
+<!-- ===================================================================== ① 데스크톱 폼 -->
+<h2 class="section-title">① 예약 폼 (데스크톱) — 예약중: 지출 칸 + 금액 묶음</h2>
+<p class="caption">눌러 볼 수 있다. 컨셉 가격 300,000원으로 시작. 떡값을 넣으면 <b>최종 결제 금액이 차이만큼</b> 바뀌고 잔금·수입이 다시 계산된다. 금액 있는 줄이 <b>2개 이상</b>일 때만 지출 합계가 보인다.</p>
+<div class="page"><div class="w4">
+  <div class="head"><h2>예약 수정</h2></div>
+  <form class="hero form-demo" data-mode="reserved" onsubmit="return false" aria-label="예약 수정">
+    <section class="form-sec">
+      <h3>상품</h3>
+      <div class="field"><label>돌상 컨셉<span class="req" aria-hidden="true">*</span></label>
+        <div class="ctl"><div class="select-box"><select class="input" data-concept><option value="300000">달빛 한상 (300,000원)</option><option value="450000">봄날 정원 (450,000원)</option></select><svg class="i"><use href="#chevron-down"/></svg></div></div></div>
+      <div class="field"><span class="label">스냅 촬영<span class="req" aria-hidden="true">*</span></span>
+        <div class="ctl"><div style="display:flex;gap:8px"><button class="chip" type="button" aria-pressed="true">포함</button><button class="chip" type="button" aria-pressed="false">미포함</button></div></div></div>
+      <div class="field"><label>추가 요청 사항</label><div class="ctl"><textarea class="input">떡 케이크 2단으로 부탁드려요.</textarea></div></div>
+      <div class="field"><label for="d0-amt-0">지출</label>
+        <div class="ctl">
+          <div class="exp">
+            <ul class="exp-list" aria-label="지출 목록" data-init="30000"></ul>
+            <div class="exp-foot">
+              <button class="btn sm sub" type="button" data-add><svg class="i s14"><use href="#plus"/></svg>지출 추가</button>
+              <p class="exp-sum" data-sum hidden><span>지출 합계</span><b></b></p>
+            </div>
+          </div>
+          <p class="hint" data-exp-hint>고객 추가 요청으로 밖에 내는 돈입니다. 최종 결제 금액에 포함하고 매출에서는 뺍니다.</p>
+        </div></div>
+    </section>
+    <section class="form-sec">
+      <h3>금액</h3>
+      <div class="field"><label>최종 결제 금액<span class="req" aria-hidden="true">*</span></label>
+        <div class="ctl"><div class="amount w-56"><input class="input" data-total inputmode="numeric" value="330,000" /><span class="unit">원</span></div>
+          <p class="hint">돌상 컨셉 가격과 지출을 더해 채워집니다. 필요하면 고쳐 쓰세요.</p></div></div>
+      <div class="field"><label>예약금<span class="req" aria-hidden="true">*</span></label>
+        <div class="ctl"><div class="amount w-56"><input class="input" data-deposit inputmode="numeric" value="50,000" /><span class="unit">원</span></div></div></div>
+      <div class="field"><span class="label">잔금</span><div class="ctl"><p class="readonly" data-balance></p></div></div>
+      <div class="field"><span class="label">수입</span><div class="ctl"><p class="readonly" data-income></p>
+        <p class="hint" data-income-hint>최종 결제 금액에서 지출을 뺀 금액입니다. 매출은 이 금액으로 잡힙니다.</p></div></div>
+      <div class="field"><label>예약 확정 날짜<span class="req" aria-hidden="true">*</span></label><div class="ctl"><input class="input num" style="width:12rem" value="2026-11-20" /></div></div>
+    </section>
+    <footer class="foot"><div class="btns"><a class="btn md sub" href="#">취소</a><button class="btn md primary" type="submit">저장</button></div></footer>
+  </form>
+</div></div>
+
+<!-- ===================================================================== ② 모바일 폼 -->
+<h2 class="section-title">② 예약 폼 (모바일 375px) — 처음 상태 / 2줄 + 0원 오류 / 지출이 최종 결제 금액보다 큼</h2>
+<p class="caption">본문 폭 303px = 셀렉트 112 + 금액 143 + 삭제 32 + 간격 8×2. <b>한 줄을 두 줄로 접지 않는다.</b> 오른쪽 둘은 '상품' 끝 지출 칸과 '금액' 묶음만 잘라 보였다.</p>
+<div class="phones">
+  <div class="phone-wrap"><p class="phone-label">처음 상태(빈 줄 1개)</p>
+    <div class="phone"><form class="hero form-demo" data-mode="reserved" onsubmit="return false">
+      <section class="form-sec">
+        <h3>상품</h3>
+        <div class="field"><label>추가 요청 사항</label><div class="ctl"><textarea class="input"></textarea></div></div>
+        <div class="field"><label>지출</label>
+          <div class="ctl"><div class="exp">
+            <ul class="exp-list" aria-label="지출 목록" data-init=""></ul>
+            <div class="exp-foot"><button class="btn sm sub" type="button" data-add><svg class="i s14"><use href="#plus"/></svg>지출 추가</button><p class="exp-sum" data-sum hidden><span>지출 합계</span><b></b></p></div>
+          </div><p class="hint" data-exp-hint>고객 추가 요청으로 밖에 내는 돈입니다. 최종 결제 금액에 포함하고 매출에서는 뺍니다.</p></div></div>
+      </section>
+      <section class="form-sec">
+        <h3>금액</h3>
+        <div class="field"><label>최종 결제 금액<span class="req" aria-hidden="true">*</span></label>
+          <div class="ctl"><div class="amount w-56"><input class="input" data-total inputmode="numeric" value="300,000" /><span class="unit">원</span></div>
+          <p class="hint">돌상 컨셉 가격과 지출을 더해 채워집니다. 필요하면 고쳐 쓰세요.</p></div></div>
+        <div class="field"><label>예약금<span class="req" aria-hidden="true">*</span></label><div class="ctl"><div class="amount w-56"><input class="input" data-deposit inputmode="numeric" value="50,000" /><span class="unit">원</span></div></div></div>
+        <div class="field"><span class="label">잔금</span><div class="ctl"><p class="readonly" data-balance></p></div></div>
+        <div class="field"><span class="label">수입</span><div class="ctl"><p class="readonly" data-income></p><p class="hint" data-income-hint>최종 결제 금액에서 지출을 뺀 금액입니다. 매출은 이 금액으로 잡힙니다.</p></div></div>
+      </section>
+    </form></div>
+  </div>
+
+  <div class="phone-wrap"><p class="phone-label">2줄 + 0원 저장 시도</p>
+    <div class="phone"><form class="hero form-demo" data-mode="reserved" onsubmit="return false">
+      <section class="form-sec">
+        <div class="field"><label>지출</label>
+          <div class="ctl"><div class="exp">
+            <ul class="exp-list" aria-label="지출 목록" data-init="30000,0" data-invalid="1"></ul>
+            <div class="exp-foot"><button class="btn sm sub" type="button" data-add><svg class="i s14"><use href="#plus"/></svg>지출 추가</button><p class="exp-sum" data-sum hidden><span>지출 합계</span><b></b></p></div>
+          </div><p class="hint" data-exp-hint>고객 추가 요청으로 밖에 내는 돈입니다. 최종 결제 금액에 포함하고 매출에서는 뺍니다.</p></div></div>
+      </section>
+      <section class="form-sec">
+        <h3>금액</h3>
+        <div class="field"><label>최종 결제 금액<span class="req" aria-hidden="true">*</span></label>
+          <div class="ctl"><div class="amount w-56"><input class="input" data-total inputmode="numeric" value="330,000" /><span class="unit">원</span></div></div></div>
+        <div class="field"><label>예약금<span class="req" aria-hidden="true">*</span></label><div class="ctl"><div class="amount w-56"><input class="input" data-deposit inputmode="numeric" value="50,000" /><span class="unit">원</span></div></div></div>
+        <div class="field"><span class="label">잔금</span><div class="ctl"><p class="readonly" data-balance></p></div></div>
+        <div class="field"><span class="label">수입</span><div class="ctl"><p class="readonly" data-income></p><p class="hint" data-income-hint>최종 결제 금액에서 지출을 뺀 금액입니다. 매출은 이 금액으로 잡힙니다.</p></div></div>
+      </section>
+      <footer class="foot"><p class="error-box" role="alert">지출 금액은 1원 이상이어야 합니다.</p><div class="btns"><a class="btn md sub" href="#">취소</a><button class="btn md primary" type="submit">저장</button></div></footer>
+    </form></div>
+  </div>
+
+  <div class="phone-wrap"><p class="phone-label">지출 합계 &gt; 최종 결제 금액 (손으로 줄인 경우)</p>
+    <div class="phone"><form class="hero form-demo" data-mode="reserved" onsubmit="return false">
+      <section class="form-sec">
+        <div class="field"><label>지출</label>
+          <div class="ctl"><div class="exp">
+            <ul class="exp-list" aria-label="지출 목록" data-init="30000,20000"></ul>
+            <div class="exp-foot"><button class="btn sm sub" type="button" data-add><svg class="i s14"><use href="#plus"/></svg>지출 추가</button><p class="exp-sum" data-sum hidden><span>지출 합계</span><b></b></p></div>
+          </div><p class="hint" data-exp-hint>고객 추가 요청으로 밖에 내는 돈입니다. 최종 결제 금액에 포함하고 매출에서는 뺍니다.</p></div></div>
+      </section>
+      <section class="form-sec">
+        <h3>금액</h3>
+        <div class="field"><label>최종 결제 금액<span class="req" aria-hidden="true">*</span></label>
+          <div class="ctl"><div class="amount w-56"><input class="input" data-total inputmode="numeric" value="30,000" aria-invalid="true" /><span class="unit">원</span></div></div></div>
+        <div class="field"><label>예약금<span class="req" aria-hidden="true">*</span></label><div class="ctl"><div class="amount w-56"><input class="input" data-deposit inputmode="numeric" value="0" /><span class="unit">원</span></div></div></div>
+        <div class="field"><span class="label">잔금</span><div class="ctl"><p class="readonly" data-balance></p></div></div>
+        <div class="field"><span class="label">수입</span><div class="ctl"><p class="readonly" data-income></p><p class="hint" data-income-hint>최종 결제 금액에서 지출을 뺀 금액입니다. 매출은 이 금액으로 잡힙니다.</p></div></div>
+      </section>
+      <footer class="foot"><p class="error-box" role="alert">지출 합계는 최종 결제 금액보다 클 수 없습니다.</p><div class="btns"><a class="btn md sub" href="#">취소</a><button class="btn md primary" type="submit">저장</button></div></footer>
+    </form></div>
+  </div>
+</div>
+
+<!-- ===================================================================== ③ 완료 예약 수정 -->
+<h2 class="section-title">③ 업무 완료 예약 수정 (임시) — 폼 맨 위 경고 상자, 자동 채움 없음</h2>
+<p class="caption">떡값을 넣어 봐도 <b>최종 결제 금액은 그대로</b>, 수입만 줄어든다. 최종 결제 금액 도움말은 없다. 달은 completedAt의 연·월.</p>
+<div class="phones">
+  <div class="page" style="width:796px;margin:0"><div class="w4">
+    <div class="head"><h2>예약 수정</h2></div>
+    <form class="hero form-demo" data-mode="completed" onsubmit="return false">
+      <p class="warn-box" role="note"><strong>업무 완료한 예약입니다</strong><span> · 고치면 2026년 11월 매출이 바뀝니다. 지출을 바꿔도 최종 결제 금액은 자동으로 바뀌지 않습니다.</span></p>
+      <section class="form-sec">
+        <h3>상품</h3>
+        <div class="field"><label>지출</label>
+          <div class="ctl"><div class="exp">
+            <ul class="exp-list" aria-label="지출 목록" data-init=""></ul>
+            <div class="exp-foot"><button class="btn sm sub" type="button" data-add><svg class="i s14"><use href="#plus"/></svg>지출 추가</button><p class="exp-sum" data-sum hidden><span>지출 합계</span><b></b></p></div>
+          </div><p class="hint" data-exp-hint>고객 추가 요청으로 밖에 내는 돈입니다. 최종 결제 금액에 포함하고 매출에서는 뺍니다.</p></div></div>
+      </section>
+      <section class="form-sec">
+        <h3>금액</h3>
+        <div class="field"><label>최종 결제 금액<span class="req" aria-hidden="true">*</span></label>
+          <div class="ctl"><div class="amount w-56"><input class="input" data-total inputmode="numeric" value="330,000" /><span class="unit">원</span></div></div></div>
+        <div class="field"><label>예약금<span class="req" aria-hidden="true">*</span></label><div class="ctl"><div class="amount w-56"><input class="input" data-deposit inputmode="numeric" value="50,000" /><span class="unit">원</span></div></div></div>
+        <div class="field"><span class="label">잔금</span><div class="ctl"><p class="readonly" data-balance></p></div></div>
+        <div class="field"><span class="label">수입</span><div class="ctl"><p class="readonly" data-income></p><p class="hint" data-income-hint>최종 결제 금액에서 지출을 뺀 금액입니다. 매출은 이 금액으로 잡힙니다.</p></div></div>
+      </section>
+    </form>
+  </div></div>
+  <div class="phone-wrap"><p class="phone-label">모바일</p>
+    <div class="phone"><div class="head"><h2>예약 수정</h2></div>
+      <form class="hero form-demo" data-mode="completed" onsubmit="return false">
+        <p class="warn-box" role="note"><strong>업무 완료한 예약입니다</strong><span> · 고치면 2026년 11월 매출이 바뀝니다. 지출을 바꿔도 최종 결제 금액은 자동으로 바뀌지 않습니다.</span></p>
+        <section class="form-sec"><h3>담당</h3><div class="field"><span class="label">담당자<span class="req" aria-hidden="true">*</span></span><div class="ctl"><div style="display:flex;gap:8px"><button class="chip" type="button" aria-pressed="true">초이</button><button class="chip" type="button" aria-pressed="false">돌상</button></div></div></div></section>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ===================================================================== ④ 상세 데스크톱 -->
+<h2 class="section-title">④ 예약 상세 금액 묶음 (데스크톱) — 예약중 지출 2줄 / 완료 지출 없음 / 취소환불</h2>
+<p class="caption">지금 4칸(최종 결제 금액·예약금·잔금·예약 확정 날짜)은 그대로, <b>다음 줄에 지출·수입</b>. 파란 '새로'는 시안 표시일 뿐 화면에 없다.</p>
+<div class="page"><div class="w4" style="display:flex;flex-direction:column;gap:24px">
+  <div>
+    <div class="head"><div><p class="meta">예약 <span class="mono">R-2611-0042</span><button class="icon-btn" style="width:24px;height:24px" type="button" aria-label="예약 번호 복사"><svg class="i s14"><use href="#copy"/></svg></button><span class="badge t-active">예약중</span></p><h2>김하늘</h2></div>
+      <div class="controls"><a class="btn md sub" href="#">수정</a><button class="btn md danger" type="button">예약 취소</button><button class="btn md primary" type="button">업무 완료</button></div></div>
+    <section class="sheet" aria-label="예약 정보"><div class="group"><h3>금액</h3><dl>
+      <div><dt>최종 결제 금액</dt><dd class="money">350,000원</dd></div>
+      <div><dt>예약금</dt><dd class="money">50,000원</dd></div>
+      <div><dt>잔금</dt><dd class="money">300,000원</dd></div>
+      <div><dt>예약 확정 날짜</dt><dd class="num">2026. 11. 20.</dd></div>
+      <div class="new"><dt>지출</dt><dd><ul class="exp-lines"><li><span class="k">떡값</span><span class="v">30,000원</span></li><li><span class="k">떡값</span><span class="v">20,000원</span></li></ul><small class="num">합계 50,000원</small></dd></div>
+      <div class="new"><dt>수입</dt><dd class="money">300,000원<small>최종 결제 금액 − 지출</small></dd></div>
+    </dl></div></section>
+  </div>
+
+  <div>
+    <div class="head"><div><p class="meta">예약 <span class="mono">R-2610-0017</span><span class="badge t-done">완료</span></p><h2>박서준</h2></div>
+      <div class="controls"><a class="btn md sub" href="#">수정</a></div></div>
+    <section class="sheet" aria-label="예약 정보"><div class="group"><h3>금액</h3><dl>
+      <div><dt>최종 결제 금액</dt><dd class="money">330,000원</dd></div>
+      <div><dt>예약금</dt><dd class="money">50,000원</dd></div>
+      <div><dt>잔금</dt><dd class="money">280,000원</dd></div>
+      <div><dt>예약 확정 날짜</dt><dd class="num">2026. 10. 2.</dd></div>
+      <div class="new"><dt>지출</dt><dd><span class="none">없음</span></dd></div>
+      <div class="new"><dt>수입</dt><dd class="money">330,000원<small>최종 결제 금액 − 지출</small></dd></div>
+    </dl></div></section>
+  </div>
+
+  <div>
+    <div class="head"><div><p class="meta">예약 <span class="mono">R-2609-0008</span><span class="badge t-muted">취소환불</span></p><h2>이도윤</h2></div></div>
+    <section class="sheet" aria-label="예약 정보">
+      <div class="group"><h3>금액</h3><dl>
+        <div><dt>최종 결제 금액</dt><dd class="money">330,000원</dd></div>
+        <div><dt>예약금</dt><dd class="money">50,000원</dd></div>
+        <div><dt>잔금</dt><dd class="money">280,000원</dd></div>
+        <div><dt>예약 확정 날짜</dt><dd class="num">2026. 9. 1.</dd></div>
+        <div class="new"><dt>지출</dt><dd><ul class="exp-lines"><li><span class="k">떡값</span><span class="v">30,000원</span></li></ul></dd></div>
+      </dl></div>
+      <div class="group"><h3>취소</h3><dl>
+        <div><dt>취소 일시</dt><dd class="num">2026. 9. 10. 14:20</dd></div>
+        <div><dt>환불 마감일</dt><dd class="num">2026. 9. 26.<small>행사 7일 전까지 전액 환불</small></dd></div>
+        <div><dt>환불액</dt><dd class="money">50,000원</dd></div>
+        <div><dt>취소 수익</dt><dd class="money">0원<small>취소한 날 매출에 들어감</small></dd></div>
+      </dl></div>
+    </section>
+  </div>
+</div></div>
+
+<!-- ===================================================================== ⑤ 상세 모바일 -->
+<h2 class="section-title">⑤ 예약 상세 금액 묶음 (모바일 375px)</h2>
+<p class="caption">2열이라 최종·예약금 / 잔금·확정 날짜 / <b>지출·수입</b> 세 줄로 저절로 나뉜다. 완료 예약은 제목 아래 [수정]만.</p>
+<div class="phones">
+  <div class="phone-wrap"><p class="phone-label">예약중, 지출 2줄</p>
+    <div class="phone">
+      <div class="head"><div><p class="meta">예약 <span class="mono">R-2611-0042</span><span class="badge t-active">예약중</span></p><h2>김하늘</h2></div>
+        <div class="controls"><a class="btn md sub" href="#">수정</a><button class="btn md danger" type="button">예약 취소</button><button class="btn md primary" type="button">업무 완료</button></div></div>
+      <section class="sheet"><div class="group"><h3>금액</h3><dl>
+        <div><dt>최종 결제 금액</dt><dd class="money">350,000원</dd></div>
+        <div><dt>예약금</dt><dd class="money">50,000원</dd></div>
+        <div><dt>잔금</dt><dd class="money">300,000원</dd></div>
+        <div><dt>예약 확정 날짜</dt><dd class="num">2026. 11. 20.</dd></div>
+        <div><dt>지출</dt><dd><ul class="exp-lines"><li><span class="k">떡값</span><span class="v">30,000원</span></li><li><span class="k">떡값</span><span class="v">20,000원</span></li></ul><small class="num">합계 50,000원</small></dd></div>
+        <div><dt>수입</dt><dd class="money">300,000원<small>최종 결제 금액 − 지출</small></dd></div>
+      </dl></div></section>
+    </div>
+  </div>
+  <div class="phone-wrap"><p class="phone-label">업무 완료, 지출 없음</p>
+    <div class="phone">
+      <div class="head"><div><p class="meta">예약 <span class="mono">R-2610-0017</span><span class="badge t-done">완료</span></p><h2>박서준</h2></div>
+        <div class="controls"><a class="btn md sub" href="#">수정</a></div></div>
+      <section class="sheet"><div class="group"><h3>금액</h3><dl>
+        <div><dt>최종 결제 금액</dt><dd class="money">330,000원</dd></div>
+        <div><dt>예약금</dt><dd class="money">50,000원</dd></div>
+        <div><dt>잔금</dt><dd class="money">280,000원</dd></div>
+        <div><dt>예약 확정 날짜</dt><dd class="num">2026. 10. 2.</dd></div>
+        <div><dt>지출</dt><dd><span class="none">없음</span></dd></div>
+        <div><dt>수입</dt><dd class="money">330,000원<small>최종 결제 금액 − 지출</small></dd></div>
+      </dl></div></section>
+    </div>
+  </div>
+</div>
+
+<!-- ===================================================================== ⑥ 업무 완료 확인 창 -->
+<h2 class="section-title">⑥ 업무 완료 확인 창</h2>
+<p class="caption">수입 금액을 문장에 넣는다(incomeAmount).</p>
+<div class="stage">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cd-title">
+    <h2 class="m-head" id="cd-title">업무 완료</h2>
+    <p class="m-body">예약을 <strong>완료</strong>로 바꿉니다. 수입 <strong class="num">300,000원</strong>(최종 결제 금액에서 지출을 뺀 금액)이 오늘 매출에 반영됩니다. 되돌릴 수 없습니다.</p>
+    <div class="m-foot"><button class="btn md sub" type="button">취소</button><button class="btn md primary" type="button">업무 완료</button></div>
+  </div>
+</div>
+
+<!-- ===================================================================== ⑦ 매출 문구 -->
+<h2 class="section-title">⑦ 매출 화면 문구</h2>
+<p class="caption">새 칸·열은 없다. 숫자는 서버가 수입 기준으로 준다. 바뀌는 화면 글은 요약 카드 아래 설명 한 곳.</p>
+<table class="copy-table">
+  <thead><tr><th style="width:200px">곳</th><th>문구</th></tr></thead>
+  <tbody>
+    <tr><td>요약 카드 아래 설명</td><td><del>매출은 업무 완료 금액(완료를 누른 날)과 취소 수익(취소를 누른 날)을 더한 값입니다.</del><br />
+      매출은 업무 완료한 예약의 <ins>수입(최종 결제 금액 − 지출, 완료를 누른 날)</ins>과 취소 수익(취소를 누른 날)을 더한 값입니다. <ins>예정 매출도 지출을 뺀 금액입니다.</ins></td></tr>
+    <tr><td>알약·표 이름</td><td>완료 건수, 건당 평균(업무 완료 건만), 취소 수익, 예정 매출, 매출 내역 '매출 금액', 컨셉별 '매출'·'비중' — <b>그대로</b></td></tr>
+  </tbody>
+</table>
+
+<script>
+  // 시안 보기 전용: 화면 모드 전환
+  const root = document.documentElement;
+  const tokens = location.hash.slice(1).split(',');
+  function setTheme(theme) {
+    root.dataset.theme = theme;
+    document.querySelectorAll('[data-theme-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeBtn === theme)));
+  }
+  document.querySelectorAll('[data-theme-btn]').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.themeBtn)));
+  setTheme(tokens.includes('dark') ? 'dark' : 'light');
+  if (tokens.includes('capture')) document.body.classList.add('capture');
+
+  // 시안 보기 전용: 지출 줄 동작 (명세 2-4, 2-5)
+  const MAX = 20;
+  const parse = (t) => { const d = String(t).replace(/\D/g, '').replace(/^0+(?=\d)/, ''); return d ? Number(d) : null; };
+  const fmt = (n) => n.toLocaleString('ko-KR');
+  const tpl = document.getElementById('row-tpl');
+
+  document.querySelectorAll('.form-demo').forEach((demo, demoIndex) => {
+    const list = demo.querySelector('.exp-list');
+    const addBtn = demo.querySelector('[data-add]');
+    const sumEl = demo.querySelector('[data-sum]');
+    const hint = demo.querySelector('[data-exp-hint]');
+    const total = demo.querySelector('[data-total]');
+    const deposit = demo.querySelector('[data-deposit]');
+    const concept = demo.querySelector('[data-concept]');
+    const isReserved = demo.dataset.mode === 'reserved';
+    const baseHint = hint.textContent;
+
+    const sum = () => [...list.querySelectorAll('[data-amt]')].reduce((s, i) => s + (parse(i.value) ?? 0), 0);
+    let lastSum = 0;
+
+    function addRow(value, focus) {
+      const row = tpl.content.firstElementChild.cloneNode(true);
+      const amt = row.querySelector('[data-amt]');
+      if (value !== '' && value !== undefined) amt.value = fmt(Number(value));
+      list.append(row);
+      render();
+      if (focus) amt.focus();
+    }
+
+    function adjustTotal() {
+      const next = sum();
+      if (isReserved && parse(total.value) !== null) total.value = fmt(Math.max(0, parse(total.value) + next - lastSum));
+      lastSum = next;
+    }
+
+    function render() {
+      const rows = [...list.children];
+      rows.forEach((row, i) => {
+        const n = i + 1;
+        row.querySelector('[data-cat]').setAttribute('aria-label', `지출 항목 ${n}`);
+        const amt = row.querySelector('[data-amt]');
+        amt.setAttribute('aria-label', `지출 금액 ${n}`);
+        amt.id = `d${demoIndex}-amt-${i}`;
+        row.querySelector('[data-del]').setAttribute('aria-label', `지출 ${n} 삭제`);
+      });
+      const filled = rows.filter((r) => parse(r.querySelector('[data-amt]').value) !== null).length;
+      sumEl.hidden = filled < 2;
+      sumEl.querySelector('b').textContent = `${fmt(sum())}원`;
+      addBtn.disabled = rows.length >= MAX;
+      hint.textContent = rows.length >= MAX ? `지출은 ${MAX}줄까지 넣을 수 있습니다. ${baseHint}` : baseHint;
+
+      const t = parse(total.value);
+      const d = parse(deposit.value) ?? 0;
+      const s = sum();
+      demo.querySelector('[data-balance]').textContent = t === null ? '-' : `${fmt(t - d)}원`;
+      const income = demo.querySelector('[data-income]');
+      const incomeHint = demo.querySelector('[data-income-hint]');
+      const over = t !== null && s > t;
+      income.textContent = t === null ? '-' : `${over ? '−' : ''}${fmt(Math.abs(t - s))}원`;
+      income.classList.toggle('neg', over);
+      incomeHint.classList.toggle('err', over);
+      incomeHint.textContent = over ? '지출 합계가 최종 결제 금액보다 큽니다.' : '최종 결제 금액에서 지출을 뺀 금액입니다. 매출은 이 금액으로 잡힙니다.';
+    }
+
+    // 처음 줄: data-init (쉼표로 나눈 금액, 빈 값이면 빈 줄 1개)
+    list.dataset.init.split(',').forEach((v) => addRow(v === '' ? '' : v, false));
+    if (list.dataset.invalid !== undefined) {
+      const bad = list.children[Number(list.dataset.invalid)]?.querySelector('[data-amt]');
+      if (bad) { bad.value = '0'; bad.setAttribute('aria-invalid', 'true'); }
+    }
+    lastSum = sum();
+    render();
+
+    addBtn.addEventListener('click', () => addRow('', true));
+    list.addEventListener('input', (e) => {
+      if (!e.target.matches('[data-amt]')) return;
+      e.target.value = e.target.value.replace(/\D/g, '') === '' ? '' : fmt(parse(e.target.value) ?? 0);
+      e.target.removeAttribute('aria-invalid');
+      adjustTotal();
+      render();
+    });
+    list.addEventListener('click', (e) => {
+      const del = e.target.closest('[data-del]');
+      if (!del) return;
+      const row = del.closest('.exp-row');
+      const next = row.nextElementSibling;
+      row.remove();
+      adjustTotal();
+      render();
+      (next ? next.querySelector('[data-amt]') : addBtn).focus();
+    });
+    [total, deposit].forEach((el) => el.addEventListener('input', () => {
+      el.value = el.value.replace(/\D/g, '') === '' ? '' : fmt(parse(el.value) ?? 0);
+      el.removeAttribute('aria-invalid');
+      render();
+    }));
+    concept?.addEventListener('change', () => {
+      if (isReserved) total.value = fmt(Number(concept.value) + sum());
+      render();
+    });
+  });
+</script>
+</body>
+</html>

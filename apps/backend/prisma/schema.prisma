@@ -268,7 +268,7 @@ model ChoidolsangReservation {
   requests        String?                          @db.Text
   /// 추가 요청 구성품 목록
   extraComponents String[]                         @default([])
-  /// 최종 결제 금액 (원). 잔금 = 최종 결제 금액 - 예약금
+  /// 최종 결제 금액 (원). 지출 포함. 잔금 = 최종 결제 금액 - 예약금, 수입 = 최종 결제 금액 - 지출 합계(ADR-0029)
   totalAmount     Int
   /// 예약금 (원)
   depositAmount   Int                              @default(50000)
@@ -287,10 +287,39 @@ model ChoidolsangReservation {
   completedAt     DateTime?                        @db.Timestamptz(3)
   createdAt       DateTime                         @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime                         @updatedAt @db.Timestamptz(3)
+  /// 지출 줄 (ADR-0029). 수입·지출 합계는 저장하지 않고 계산한다.
+  expenses        ChoidolsangReservationExpense[]
 
   @@index([eventAt(sort: Desc)], map: "reservations_event_at_idx")
   @@index([conceptId], map: "reservations_concept_id_idx")
   @@map("reservations")
+  @@schema("choidolsang")
+}
+
+/// 예약 지출 항목 (ADR-0029). 지금은 떡값 하나. 항목이 늘면 값을 추가하는 마이그레이션을 만든다(배포).
+enum ChoidolsangExpenseCategory {
+  rice_cake // 떡값
+
+  @@map("expense_category")
+  @@schema("choidolsang")
+}
+
+/// 예약 지출. 고객 추가 요청 때문에 밖에 내는 비용. 최종 결제 금액에 들어 있고 매출에서는 뺀다(ADR-0029).
+/// 이력 없이 고치고 지운다(물리 삭제). 예약 행이 지워지면 함께 지운다.
+model ChoidolsangReservationExpense {
+  id            String                     @id @default(uuid()) @db.Uuid
+  reservationId String                     @db.Uuid
+  reservation   ChoidolsangReservation     @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  /// 보이는 순서. 새 줄은 그 예약의 가장 큰 값 + 1. 지워도 다시 매기지 않는다(빈 번호 허용)
+  position      Int                        @db.SmallInt
+  category      ChoidolsangExpenseCategory
+  /// 금액 (원, 0 이상)
+  amount        Int
+  createdAt     DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime                   @updatedAt @db.Timestamptz(3)
+
+  @@index([reservationId, position], map: "reservation_expenses_reservation_id_position_idx")
+  @@map("reservation_expenses")
   @@schema("choidolsang")
 }
 

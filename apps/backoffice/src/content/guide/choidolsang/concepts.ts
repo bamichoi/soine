@@ -2,7 +2,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 
 // 화면 코드(choidolsang-concept-table.tsx, -detail.tsx, -form.tsx)를 읽고 쓴 글. 근거: ADR-0005. 기획담당 검토 전.
 export const choidolsangConceptsGuide: GuideArticlePart = {
-  checkedOn: '2026-12-02',
+  checkedOn: '2026-12-09',
   intro:
     '판매하는 돌상 상품을 구성품, 가격과 함께 등록해요. 일정에서 예약과 고객을 남길 때 이 목록을 골라 써요.',
   scope: 'choidolsang',
@@ -62,7 +62,7 @@ export const choidolsangConceptsGuide: GuideArticlePart = {
       terms: [
         {
           meaning:
-            '예약 확정 화면에서 이 컨셉을 고르면 최종 결제 금액에 미리 채워지는 값이에요(원).',
+            '예약 확정 화면에서 이 컨셉을 고르면 지출과 더해 최종 결제 금액에 미리 채워지는 값이에요(원).',
           term: '가격',
         },
         { meaning: '이 상품에 들어가는 물건 목록이에요.', term: '구성품' },

@@ -60,6 +60,7 @@ const RESERVATION = {
   depositAmount: 50000,
   eventAt: new Date('2026-12-20T02:00:00.000Z'),
   eventLocation: '서울',
+  expenses: [],
   extraComponents: [],
   guestCount: 10,
   hasSnap: false,
@@ -111,6 +112,9 @@ function createTx() {
       create: jest.fn(() => Promise.resolve({ code: '7K3FQ9AM' })),
       findUnique: jest.fn((): Promise<unknown> => Promise.resolve(RESERVATION)),
       updateMany: jest.fn(() => Promise.resolve({ count: 1 })),
+    },
+    choidolsangReservationExpense: {
+      findMany: jest.fn(() => Promise.resolve([])),
     },
   };
 }

@@ -37,7 +37,7 @@ import { DandelionPingController } from './ping.controller';
 
 /**
  * 단델리온 연동 API (ADR-0020, ADR-0022). 접두사 /integrations/dandelion/v1.
- * 초이돌상(C1~C12)과 굿플레이스(G1~G16), 공용 P1을 연다. 서명·멱등·키별 서비스 구분은 두 서비스 공통이다.
+ * 초이돌상(C1~C15)과 굿플레이스(G1~G18), 공용 P1을 연다. 서명·멱등·키별 서비스 구분은 두 서비스 공통이다.
  * 서비스 작업은 /v1/<서비스>/... 아래에 두고(Issue #57), 공용 ping만 /v1/ping이다.
  * GET /v1/<서비스>/openapi.json은 그 서비스 작업과 ping만 든 연동 명세를 돌려준다(Issue #54·#57).
  * 데이터를 바꾸는 요청은 본문 actor(실행한 직원)를 검증해 감사 로그에 남긴다(ADR-0021 결정 7).

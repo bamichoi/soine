@@ -31,7 +31,7 @@ type SalesItemsTableProps = {
 
 const TH_CLASS_NAME = 'h-12 px-5 text-[13px] font-semibold whitespace-nowrap';
 
-// 이 기간 매출로 잡힌 예약: 업무 완료와 취소 수익(매출로 잡힌 시각 최근 순). 행을 누르면 예약 상세로 간다.
+// 이 기간 매출로 잡힌 예약: 업무 완료 수입과 취소 수익(매출로 잡힌 시각 최근 순). 행을 누르면 예약 상세로 간다.
 export function SalesItemsTable({
   period,
   page,
