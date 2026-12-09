@@ -87,8 +87,16 @@ export const GUIDE_TOC: Record<AdminService, GuideTocGroup[]> = {
   choidolsang: [
     { slugs: ['start', 'flow'], title: null },
     {
-      // 문의(inquiries)는 메뉴에서 숨겨 목차에서도 뺀다(ADR-0028). 글은 GUIDE_UNLISTED_SLUGS로 남는다.
-      slugs: ['dashboard', 'schedule', 'reservations', 'agent', 'concepts', 'sales', 'follow-up'],
+      slugs: [
+        'dashboard',
+        'schedule',
+        'inquiries',
+        'reservations',
+        'agent',
+        'concepts',
+        'sales',
+        'follow-up',
+      ],
       title: '화면별 설명',
     },
     { slugs: ['notifications', 'accounts', 'glossary', 'faq'], title: '도움' },
@@ -118,7 +126,7 @@ export const GUIDE_TOC: Record<AdminService, GuideTocGroup[]> = {
  * 앞뒤 글 이동에는 나오지 않는다.
  */
 const GUIDE_UNLISTED_SLUGS: Record<AdminService, GuideSlug[]> = {
-  choidolsang: ['inquiries'],
+  choidolsang: [],
   goodplace: [],
 };
 
