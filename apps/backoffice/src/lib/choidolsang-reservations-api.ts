@@ -46,6 +46,33 @@ export const EXTRA_COMPONENTS_MAX_COUNT = 50;
 export const EXTRA_COMPONENT_MAX_LENGTH = 200;
 export const RESERVATION_REQUESTS_MAX_LENGTH = 2000;
 
+/** 지출 항목 (ADR-0029). 지금은 떡값 하나. 늘면 백엔드 enum과 함께 늘린다. */
+export const EXPENSE_CATEGORIES = ['rice_cake'] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
+  // biome-ignore lint/style/useNamingConvention: 백엔드 enum 값(snake_case)을 키로 쓴다.
+  rice_cake: '떡값',
+};
+
+/** 예약 하나에 넣을 수 있는 지출 줄 수 */
+export const RESERVATION_EXPENSES_MAX_COUNT = 20;
+
+/** 예약 지출 한 줄 */
+export type ReservationExpense = {
+  id: string;
+  category: ExpenseCategory;
+  /** 금액 (원) */
+  amount: number;
+};
+
+/** 저장할 때 보내는 지출 한 줄. 이미 있는 줄이면 id를 함께 보낸다(새 줄은 뺀다). */
+export type ReservationExpenseInput = {
+  id?: string;
+  category: ExpenseCategory;
+  amount: number;
+};
+
 export type Reservation = {
   id: string;
   /** 예약 번호. 예약을 만든 문의의 문의 번호와 같다. */
@@ -67,10 +94,19 @@ export type Reservation = {
   hasSnap: boolean;
   requests: string | null;
   extraComponents: string[];
+  /** 최종 결제 금액 (원). 지출 포함 */
   totalAmount: number;
   depositAmount: number;
   /** 잔금 = 최종 결제 금액 - 예약금 */
   balanceAmount: number;
+  /** 지출 줄 (보이는 순서). 없으면 [] */
+  expenses: ReservationExpense[];
+  /** 지출 합계 (원) */
+  expenseAmount: number;
+  /** 수입 = 최종 결제 금액 - 지출 합계. 업무 완료하면 이 금액이 매출에 잡힌다 */
+  incomeAmount: number;
+  /** 지금 수정할 수 있는지(백엔드가 정한다. 예약중, 임시로 업무 완료 포함) */
+  isEditable: boolean;
   /** 예약 확정 날짜 (YYYY-MM-DD) */
   confirmedOn: string;
   status: ReservationStatus;
@@ -119,11 +155,14 @@ export type CreateReservationInput = {
   hasSnap: boolean;
   requests: string | null;
   extraComponents: string[];
+  /** 최종 결제 금액 (원). 지출 포함. 지출 합계보다 작으면 400 */
   totalAmount: number;
   depositAmount: number;
   confirmedOn: string;
   /** 한 명 이상 */
   assignees: ReservationAssignee[];
+  /** 지출 목록 전체. 수정 때 보내면 id 있는 줄은 고치고, 없는 줄은 더하고, 빠진 줄은 지운다. */
+  expenses: ReservationExpenseInput[];
 };
 
 const RESERVATIONS_PATH = 'choidolsang/reservations';
@@ -174,7 +213,7 @@ export async function createDirectReservation(
 }
 
 /**
- * 예약중인 예약을 고친다. 완료·취소환불된 예약은 409.
+ * 예약을 고친다(isEditable인 예약만). 취소환불된 예약은 409.
  * inquiryContent는 이어진 문의의 문의 내용을 고친다(null이면 비운다, 빠지면 그대로).
  */
 export async function updateReservation(
@@ -204,7 +243,7 @@ export async function cancelReservation(code: string, refundAmount: number): Pro
   return (await response.json()) as Reservation;
 }
 
-/** 업무 완료: 예약이 완료로 바뀐다. 완료한 날 매출에 반영된다. */
+/** 업무 완료: 예약이 완료로 바뀐다. 수입(최종 결제 금액 − 지출)이 완료한 날 매출에 반영된다. */
 export async function completeReservation(code: string): Promise<Reservation> {
   const response = await requestAdminApi(`${reservationPath(code)}/complete`, { method: 'POST' });
 

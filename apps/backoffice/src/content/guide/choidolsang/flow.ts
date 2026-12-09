@@ -1,11 +1,11 @@
 import type { GuideArticlePart } from '@/content/guide/types';
 
-// 초이돌상 업무 흐름 (기획 문서 3-2). 근거: ADR-0006·0007·0012·0013·0028,
+// 초이돌상 업무 흐름 (기획 문서 3-2). 근거: ADR-0006·0007·0012·0013·0028·0029,
 // choidolsang-day-dialog.tsx, month-calendar.tsx, choidolsang-reservation-form.tsx,
 // choidolsang-inquiry-form.tsx, choidolsang-reservation-detail.tsx, reservation-cancel-dialog.tsx,
 // apps/backend/src/choidolsang/reservations/refund-policy.ts.
 export const choidolsangFlowGuide: GuideArticlePart = {
-  checkedOn: '2026-12-02',
+  checkedOn: '2026-12-09',
   intro:
     '일정에서 돌잔치 예약을 남기고, 행사를 마치거나 취소하기까지 초이돌상 백오피스로 일하는 순서예요.',
   scope: 'choidolsang',
@@ -14,7 +14,7 @@ export const choidolsangFlowGuide: GuideArticlePart = {
       // 사람이 확정해야 함: 금액은 기록용이라는 안내 (ADR-0006)
       callouts: [
         {
-          text: '백오피스의 금액(최종 결제 금액, 예약금, 잔금, 환불액 등)은 기록용 숫자예요. 백오피스에서 실제로 돈을 받거나 돌려주지 않아요. 실제 입금·환불은 따로 처리해요.',
+          text: '백오피스의 금액(최종 결제 금액, 예약금, 잔금, 지출, 수입, 환불액 등)은 기록용 숫자예요. 백오피스에서 실제로 돈을 받거나 돌려주지 않아요. 실제 입금·환불은 따로 처리해요.',
           tone: 'note',
         },
       ],
@@ -36,6 +36,7 @@ export const choidolsangFlowGuide: GuideArticlePart = {
             '`일정`에서 행사 날짜를 눌러 그날 창을 열어요.',
             '`일정 등록`을 누르고 `돌잔치 예약 일정 등록`을 골라요.',
             '담당자, 예약자, 행사, 아기, 상품, 금액을 채워요. 행사 날짜는 고른 날로 채워져 있어요. 카카오톡 닉네임과 문의 내용은 적고 싶을 때만 적어요.',
+            '떡값처럼 밖에 내는 돈이 있으면 `지출`에 넣어요. 최종 결제 금액에 그만큼 더해져요.',
             '`예약 확정`을 눌러요. 그날 창으로 돌아와 새 예약이 보여요. 예약은 예약중으로 시작해요.',
           ],
           title: '돌잔치 예약 남기기',
@@ -53,16 +54,17 @@ export const choidolsangFlowGuide: GuideArticlePart = {
       title: '고객 남기기',
     },
     {
-      // 사람이 확정해야 함: 업무 완료와 매출 반영 문장 (ADR-0007)
+      // 사람이 확정해야 함: 업무 완료와 매출 반영 문장 (ADR-0007, ADR-0029)
+      // 임시(ADR-0029 결정 5): 완료 예약 수정을 되돌리면 '완료한 예약은 고치거나 취소할 수 없어요.'로 되돌린다.
       callouts: [
         {
-          text: '`업무 완료`는 되돌릴 수 없어요. 완료한 예약은 고치거나 취소할 수 없어요. 행사를 마친 뒤에 눌러요.',
+          text: '`업무 완료`는 되돌릴 수 없어요. 완료한 예약은 취소할 수 없어요(지출을 넣을 수 있게 지금 잠시 고칠 수는 있어요). 행사를 마친 뒤에 눌러요.',
           tone: 'warning',
         },
       ],
       does: [
         '행사 일시가 지났는데 아직 예약중이면 알림이 오고, 예약 목록 맨 위에 모여요.',
-        '`업무 완료`를 누르면 예약이 완료가 되고, 최종 결제 금액이 누른 날 매출에 잡혀요.',
+        '`업무 완료`를 누르면 예약이 완료가 되고, 수입(최종 결제 금액 − 지출)이 누른 날 매출에 잡혀요.',
       ],
       related: ['reservations', 'sales', 'notifications'],
       tasks: [

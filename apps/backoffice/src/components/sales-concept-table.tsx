@@ -6,7 +6,7 @@ import { FAINT_CLASS_NAME, TAG_CLASS_NAME } from '@/lib/ui';
 
 const TH_CLASS_NAME = 'h-12 px-5 text-[13px] font-semibold whitespace-nowrap';
 
-// 돌상 컨셉별 매출. 업무 완료 매출만 세며(취소 수익 제외), 비중은 얇은 막대로 함께 보여 준다.
+// 돌상 컨셉별 매출. 업무 완료 수입만 세며(취소 수익 제외), 비중은 얇은 막대로 함께 보여 준다.
 export function SalesConceptTable({ rows }: { rows: SalesSummary['byConcept'] }) {
   return (
     <section aria-label="돌상 컨셉별 매출">

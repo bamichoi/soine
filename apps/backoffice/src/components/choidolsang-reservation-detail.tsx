@@ -24,6 +24,7 @@ import {
   BABY_GENDER_LABELS,
   cancelReservation,
   completeReservation,
+  EXPENSE_CATEGORY_LABELS,
   formatAssignees,
   getReservation,
   type Reservation,
@@ -47,23 +48,27 @@ type ReservationActionsProps = {
   onChange: (reservation: Reservation) => void;
 };
 
-// 제목 줄 오른쪽 버튼. 예약중일 때만: [수정] [예약 취소] [업무 완료]
-// 완료·취소환불된 예약은 기록으로 남기므로 버튼이 없다.
+/** [수정] 버튼. 고칠 수 있는지는 백엔드가 정한 isEditable을 따른다 */
+function EditLink({ code }: { code: string }) {
+  return (
+    <Link className={SECONDARY_BUTTON_CLASS_NAME} href={`/choidolsang/reservations/${code}/edit`}>
+      수정
+    </Link>
+  );
+}
+
+// 제목 줄 오른쪽 버튼. 예약중: [수정] [예약 취소] [업무 완료]
+// 업무 완료 + isEditable(임시 수정, ADR-0029 결정 5): [수정]만. 그 밖의 완료·취소환불 예약은 버튼이 없다.
 function ReservationActions({ reservation, onChange }: ReservationActionsProps) {
   const [dialog, setDialog] = useState<'cancel' | 'complete' | null>(null);
 
   if (reservation.status !== 'reserved') {
-    return null;
+    return reservation.isEditable ? <EditLink code={reservation.code} /> : null;
   }
 
   return (
     <>
-      <Link
-        className={SECONDARY_BUTTON_CLASS_NAME}
-        href={`/choidolsang/reservations/${reservation.code}/edit`}
-      >
-        수정
-      </Link>
+      <EditLink code={reservation.code} />
       <button
         className={DANGER_BUTTON_CLASS_NAME}
         onClick={() => setDialog('cancel')}
@@ -100,8 +105,9 @@ function ReservationActions({ reservation, onChange }: ReservationActionsProps) 
         isOpen={dialog === 'complete'}
         message={
           <>
-            예약을 <strong>완료</strong>로 바꿉니다. 최종 결제 금액이 오늘 매출에 반영됩니다. 되돌릴
-            수 없습니다.
+            예약을 <strong>완료</strong>로 바꿉니다. 수입{' '}
+            <strong className="tabular-nums">{formatWon(reservation.incomeAmount)}</strong>(최종
+            결제 금액에서 지출을 뺀 금액)이 오늘 매출에 반영됩니다. 되돌릴 수 없습니다.
           </>
         }
         onClose={() => setDialog(null)}
@@ -141,6 +147,64 @@ function NeedsCompletionBanner({ reservation }: { reservation: Reservation }) {
 /** 추가 요청 구성품은 한 줄에 하나씩 */
 function toComponentLines(components: string[]): string | null {
   return components.length > 0 ? components.map((component) => `· ${component}`).join('\n') : null;
+}
+
+/** 지출 칸 값: 줄마다 '떡값 30,000원', 없으면 '없음'(디자인 명세 5절) */
+function ExpenseLines({ reservation }: { reservation: Reservation }) {
+  if (reservation.expenses.length === 0) {
+    return <span className={`font-normal ${FAINT_CLASS_NAME}`}>없음</span>;
+  }
+
+  return (
+    <ul className="flex flex-col gap-0.5">
+      {reservation.expenses.map((expense) => (
+        <li className="flex items-baseline gap-1.5" key={expense.id}>
+          <span className="text-[13px] font-semibold text-[var(--muted)]">
+            {EXPENSE_CATEGORY_LABELS[expense.category]}
+          </span>
+          <span className="font-bold tabular-nums">{formatWon(expense.amount)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * 금액 묶음. 지금 4칸(최종 결제 금액·예약금·잔금·예약 확정 날짜) 다음 줄에 지출·수입(ADR-0029 결정 8).
+ * 취소환불 예약은 수입을 숨긴다(취소 묶음의 취소 수익이 매출).
+ */
+function AmountGroup({ reservation }: { reservation: Reservation }) {
+  return (
+    <InfoGroup title="금액">
+      <InfoItem isMoney label="최종 결제 금액">
+        {formatWon(reservation.totalAmount)}
+      </InfoItem>
+      <InfoItem isMoney label="예약금">
+        {formatWon(reservation.depositAmount)}
+      </InfoItem>
+      <InfoItem isMoney label="잔금">
+        {formatWon(reservation.balanceAmount)}
+      </InfoItem>
+      <InfoItem label="예약 확정 날짜">
+        <span className="tabular-nums">{formatInquiryDate(reservation.confirmedOn)}</span>
+      </InfoItem>
+      <InfoItem
+        label="지출"
+        sub={
+          reservation.expenses.length > 1 ? (
+            <span className="tabular-nums">합계 {formatWon(reservation.expenseAmount)}</span>
+          ) : null
+        }
+      >
+        <ExpenseLines reservation={reservation} />
+      </InfoItem>
+      {reservation.status === 'cancelled' ? null : (
+        <InfoItem isMoney label="수입">
+          {formatWon(reservation.incomeAmount)}
+        </InfoItem>
+      )}
+    </InfoGroup>
+  );
 }
 
 /** 취소환불된 예약: 언제 취소했고 얼마를 돌려줬으며 얼마가 매출로 남았는지 */
@@ -232,20 +296,7 @@ function ReservationBody({ reservation, onChange }: ReservationActionsProps) {
         />
         <InfoTextGroup text={reservation.requests} title="추가 요청 사항" />
         <InfoTextGroup text={reservation.inquiryContent} title="문의 내용" />
-        <InfoGroup title="금액">
-          <InfoItem isMoney label="최종 결제 금액">
-            {formatWon(reservation.totalAmount)}
-          </InfoItem>
-          <InfoItem isMoney label="예약금">
-            {formatWon(reservation.depositAmount)}
-          </InfoItem>
-          <InfoItem isMoney label="잔금">
-            {formatWon(reservation.balanceAmount)}
-          </InfoItem>
-          <InfoItem label="예약 확정 날짜">
-            <span className="tabular-nums">{formatInquiryDate(reservation.confirmedOn)}</span>
-          </InfoItem>
-        </InfoGroup>
+        <AmountGroup reservation={reservation} />
         <CancelGroup reservation={reservation} />
       </InfoSheet>
     </article>

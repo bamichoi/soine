@@ -4,7 +4,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 // choidolsang-reservation-form.tsx, choidolsang-inquiry-form.tsx)를 읽고 쓴 글.
 // 근거: docs/design/choidolsang-schedule-modal.md, ADR-0028.
 export const choidolsangScheduleGuide: GuideArticlePart = {
-  checkedOn: '2026-12-02',
+  checkedOn: '2026-12-09',
   intro: '예약을 행사 날짜에 맞춰 한 달 달력으로 모아 보고, 날짜를 눌러 예약과 고객을 남겨요.',
   scope: 'choidolsang',
   sections: [
@@ -48,6 +48,7 @@ export const choidolsangScheduleGuide: GuideArticlePart = {
             '행사 날짜를 눌러 연 창에서 `일정 등록`을 누르고 `돌잔치 예약 일정 등록`을 골라요.',
             '담당자, 예약자, 행사, 아기, 상품, 금액을 채워요. 행사 날짜는 고른 날로, 예약 확정 날짜는 오늘로, 예약금은 50,000원으로 채워져 있어요.',
             '카카오톡 닉네임과 문의 내용은 남겨 두고 싶을 때만 적어요.',
+            '떡값처럼 밖에 내는 돈이 있으면 `지출` 칸에 넣어요. 예약 설명의 지출 넣기를 보세요.',
             '`예약 확정`을 누르면 그날 창으로 돌아와 새 예약이 보여요. `취소`를 눌러도 그날 창으로 돌아와요.',
           ],
           title: '돌잔치 예약 일정 등록하기',

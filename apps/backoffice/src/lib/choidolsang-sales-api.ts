@@ -10,13 +10,13 @@ export type SalesPeriod = { kind: 'month'; key: string } | { kind: 'year'; key: 
 
 export type SalesSummary = {
   period: SalesPeriod;
-  /** 매출 합계 = 업무 완료 금액 + 취소 수익 */
+  /** 매출 합계 = 업무 완료 수입 + 취소 수익 */
   totalAmount: number;
   /** 업무 완료 건수 */
   count: number;
-  /** 업무 완료 건당 평균 (취소 수익 빼고) */
+  /** 업무 완료 건당 평균 수입 (취소 수익 빼고) */
   averageAmount: number;
-  /** 업무 완료된 예약의 최종 결제 금액 (완료한 날 기준) */
+  /** 업무 완료된 예약의 수입 = 최종 결제 금액 − 지출 (완료한 날 기준, ADR-0029) */
   completed: { totalAmount: number; count: number };
   /** 취소 수익: 취소하며 돌려주지 않은 예약금 (취소한 날 기준) */
   cancelRevenue: { totalAmount: number; count: number };
@@ -24,11 +24,11 @@ export type SalesSummary = {
   previousTotalAmount: number;
   /** 앞 기간 대비 증감률(%). 앞 기간 매출이 0이면 null */
   changeRate: number | null;
-  /** 이 기간에 행사가 있는 예약중 예약 */
+  /** 이 기간에 행사가 있는 예약중 예약의 수입 */
   expected: { totalAmount: number; count: number };
   /** 달마다 매출 합계(취소 수익 포함)와 매출 건수 */
   trend: { month: string; totalAmount: number; count: number }[];
-  /** 돌상 컨셉별 업무 완료 매출 (취소 수익 빼고) */
+  /** 돌상 컨셉별 업무 완료 수입 (취소 수익 빼고) */
   byConcept: {
     conceptId: string;
     name: string;
@@ -48,7 +48,7 @@ export type SalesItem = {
   eventAt: string;
   customerName: string;
   conceptName: string;
-  /** 업무 완료는 최종 결제 금액, 취소는 취소 수익 */
+  /** 업무 완료는 수입(최종 결제 금액 − 지출), 취소는 취소 수익 */
   amount: number;
 };
 

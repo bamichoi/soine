@@ -1,11 +1,12 @@
 import type { GuideArticlePart } from '@/content/guide/types';
 
 // 화면 코드(choidolsang-sales-dashboard.tsx, sales-concept-table.tsx, sales-items-table.tsx)를 읽고 쓴 글.
-// 근거: ADR-0007, ADR-0012, apps/backend/src/choidolsang/sales/sales.service.ts.
-// 사람이 확정해야 함: 이 글의 매출 집계 문장 전체(매출 = 업무 완료 금액 + 취소 수익, 누른 날 기준, 예정 매출).
+// 근거: ADR-0007, ADR-0012, ADR-0029, apps/backend/src/choidolsang/sales/sales.service.ts.
+// 사람이 확정해야 함: 이 글의 매출 집계 문장 전체(매출 = 업무 완료 수입 + 취소 수익, 누른 날 기준, 예정 매출).
+// 매출 정의 변경(수입 = 최종 결제 금액 − 지출)은 2026-12-09 사용자 확정(ADR-0029 결정 4).
 export const choidolsangSalesGuide: GuideArticlePart = {
-  checkedOn: '2026-11-30',
-  intro: '업무 완료한 예약의 금액과 취소 수익을 한 달 또는 한 해 단위로 모아 봐요.',
+  checkedOn: '2026-12-09',
+  intro: '업무 완료한 예약의 수입과 취소 수익을 한 달 또는 한 해 단위로 모아 봐요.',
   scope: 'choidolsang',
   sections: [
     {
@@ -22,6 +23,8 @@ export const choidolsangSalesGuide: GuideArticlePart = {
         '행사가 끝나도 `업무 완료`를 누르지 않으면 매출에 잡히지 않아요. 예약 목록의 `완료 필요` 예약을 정리해 주세요.',
         '환불액이 예약금과 같아 취소 수익이 0원인 취소는 매출에 들어가지 않아요.',
         '예정 매출은 합계에 더하지 않아요. 따로 보여 줘요.',
+        '떡값 같은 지출은 매출에서 빠져요. 업무 완료한 예약은 최종 결제 금액이 아니라 수입(최종 결제 금액 − 지출)이 매출이에요.',
+        '지난 예약에 지출을 넣으면 그 예약을 업무 완료한 달의 매출이 그만큼 줄어요. 지난 예약의 지출을 다 넣기 전까지 지난 달 매출은 바뀔 수 있어요.',
       ],
       does: [
         '맨 위에 그 기간 매출 합계와 지난달(지난해)보다 얼마나 늘었는지 줄었는지 보여 줘요.',
@@ -41,7 +44,7 @@ export const choidolsangSalesGuide: GuideArticlePart = {
         {
           steps: [
             '아래 매출 내역에서 줄을 누르면 그 예약 상세로 가요.',
-            '완료는 업무 완료 금액, 취소는 취소 수익이 매출 금액으로 보여요.',
+            '완료는 수입(최종 결제 금액 − 지출), 취소는 취소 수익이 매출 금액으로 보여요.',
           ],
           title: '매출로 잡힌 예약 확인하기',
         },
@@ -49,21 +52,23 @@ export const choidolsangSalesGuide: GuideArticlePart = {
       // 사람이 확정해야 함: 매출 항목의 뜻 (ADR-0007, ADR-0012)
       terms: [
         {
-          meaning: '업무 완료 금액(최종 결제 금액)과 취소 수익을 더한 값이에요(원).',
+          meaning:
+            '업무 완료한 예약의 수입(최종 결제 금액 − 지출)과 취소 수익을 더한 값이에요(원).',
           term: '매출',
         },
         {
-          meaning: '그 기간에 업무 완료한 예약 수예요. 아래에 그 금액이 보여요.',
+          meaning: '그 기간에 업무 완료한 예약 수예요. 아래에 그 수입 합계가 보여요.',
           term: '완료 건수',
         },
-        { meaning: '업무 완료 건만 나눈 평균 금액이에요. 취소 수익은 빼요.', term: '건당 평균' },
+        { meaning: '업무 완료 건만 나눈 평균 수입이에요. 취소 수익은 빼요.', term: '건당 평균' },
         {
           meaning:
             '예약을 취소하며 돌려주지 않은 예약금이에요(예약금 − 환불액). 취소를 누른 날 매출에 들어가요.',
           term: '취소 수익',
         },
         {
-          meaning: '그 기간에 행사가 있는데 아직 예약중인 예약의 최종 결제 금액 합계예요.',
+          meaning:
+            '그 기간에 행사가 있는데 아직 예약중인 예약의 수입(최종 결제 금액 − 지출) 합계예요.',
           term: '예정 매출',
         },
         {
@@ -72,7 +77,7 @@ export const choidolsangSalesGuide: GuideArticlePart = {
           term: '흐름 막대',
         },
         {
-          meaning: '컨셉마다 업무 완료 건수, 매출, 비중이에요. 취소 수익은 빼고 세요.',
+          meaning: '컨셉마다 업무 완료 건수, 수입 합계, 비중이에요. 취소 수익은 빼고 세요.',
           term: '돌상 컨셉별 매출',
         },
       ],
