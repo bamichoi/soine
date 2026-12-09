@@ -16,7 +16,7 @@ type Operation = JsonObject & { operationId: string };
 
 const METHODS = ['get', 'put', 'post', 'delete', 'patch'];
 
-/** P1, C1~C12 (C8·C9는 한 작업). 단델리온이 소문자+밑줄로 바꿔 API 이름으로 쓴다. */
+/** P1, C1~C15 (C8·C9는 한 작업, C13~C15는 ADR-0029). 단델리온이 소문자+밑줄로 바꿔 API 이름으로 쓴다. */
 const CHOIDOLSANG_OPERATIONS = [
   'ping',
   'createInquiry',
@@ -27,6 +27,9 @@ const CHOIDOLSANG_OPERATIONS = [
   'createReservation',
   'updateReservation',
   'changeReservationStatus',
+  'addReservationExpense',
+  'updateReservationExpense',
+  'deleteReservationExpense',
   'createConcept',
   'updateConcept',
   'deleteConcept',
@@ -209,7 +212,7 @@ describe('dandelion OpenAPI document', () => {
     }
   });
 
-  it('serves P1 and C1~C12 to a choidolsang key without the document itself', () => {
+  it('serves P1 and C1~C15 to a choidolsang key without the document itself', () => {
     const ids = operationsOf(choidolsang).map(([, , operation]) => operation.operationId);
 
     expect(ids.sort()).toEqual([...CHOIDOLSANG_OPERATIONS].sort());
@@ -239,6 +242,17 @@ describe('dandelion OpenAPI document', () => {
         '/goodplace/contracts/{contractId}/status',
       ]),
     );
+  });
+
+  it('marks C15 as an irreversible physical delete and lists it with the irreversible actions', () => {
+    const remove = choidolsang.paths[
+      '/choidolsang/reservations/{reservationId}/expenses/{expenseId}'
+    ]!.delete as Operation & { description: string };
+    const info = choidolsang.info as { description: string };
+
+    expect(remove.description).toContain('되돌릴 수 없다');
+    expect(remove.description).toContain('물리 삭제');
+    expect(info.description).toContain('예약 지출 지우기(C15');
   });
 
   it('marks G13, G15 and G16 as irreversible and G10 as a physical delete', () => {

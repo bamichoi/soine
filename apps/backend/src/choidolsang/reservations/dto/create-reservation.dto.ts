@@ -16,6 +16,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
 import { PAGE_SIZES, type PageSize } from '../../../common/page-size';
 import { cleanStringList } from '../../concepts/dto/concept.dto';
@@ -36,6 +37,11 @@ export const DEFAULT_DEPOSIT_AMOUNT = 50_000;
 export const EXTRA_COMPONENTS_MAX_COUNT = 50;
 export const EXTRA_COMPONENT_MAX_LENGTH = 200;
 export const RESERVATION_REQUESTS_MAX_LENGTH = 2000;
+/** 지출 항목 (ADR-0029). 지금은 떡값 하나. DB enum(choidolsang.expense_category)과 함께 늘린다. */
+export const EXPENSE_CATEGORIES = ['rice_cake'] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+/** 예약 하나에 넣을 수 있는 지출 줄 수 */
+export const RESERVATION_EXPENSES_MAX_COUNT = 20;
 
 function trimString({ value }: { value: unknown }) {
   return typeof value === 'string' ? value.trim() : value;
@@ -122,7 +128,7 @@ export class ReservationFieldsDto {
   @MaxLength(EXTRA_COMPONENT_MAX_LENGTH, { each: true })
   extraComponents?: string[];
 
-  /** 최종 결제 금액 (원) */
+  /** 최종 결제 금액 (원). 지출 포함. 지출 합계보다 작으면 400(ADR-0029) */
   @IsInt()
   @Min(0)
   @Max(RESERVATION_AMOUNT_MAX)
@@ -148,8 +154,48 @@ export class ReservationFieldsDto {
   assignees!: ReservationAssignee[];
 }
 
+/**
+ * 지출 한 줄의 항목·금액. 금액은 0원 이상 정수(0원 허용, 2026-12-09 사용자 결정).
+ * 백오피스 지출 목록 줄과 단델리온 C13·C14가 함께 쓴다.
+ */
+export class ExpenseFieldsDto {
+  @IsIn(EXPENSE_CATEGORIES)
+  category!: ExpenseCategory;
+
+  /** 금액 (원) */
+  @IsInt()
+  @Min(0)
+  @Max(RESERVATION_AMOUNT_MAX)
+  amount!: number;
+}
+
+/** 백오피스 지출 목록의 한 줄 */
+export class ReservationExpenseInputDto extends ExpenseFieldsDto {
+  /** 이미 있는 줄이면 그 id. 새 줄이면 빼고 보낸다(만들기에서는 보낼 수 없다) */
+  @IsOptional()
+  @IsUUID()
+  id?: string;
+}
+
+/**
+ * 백오피스 예약 만들기·바로 예약·수정 공통 항목(ADR-0029 결정 3).
+ * 지출(expenses)은 여기에만 둔다. 단델리온 C6·C7 DTO는 ReservationFieldsDto를 상속하므로 expenses를 보내면 400이다.
+ */
+export class AdminReservationFieldsDto extends ReservationFieldsDto {
+  /**
+   * 지출 목록 전체. 만들 때 빠지면 지출 없음. 수정 때 빠지거나 null이면 그대로 두고,
+   * 보내면 id 있는 줄은 고치고, id 없는 줄은 더하고, 목록에 없는 줄은 지운다.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(RESERVATION_EXPENSES_MAX_COUNT)
+  @ValidateNested({ each: true })
+  @Type(() => ReservationExpenseInputDto)
+  expenses?: ReservationExpenseInputDto[] | null;
+}
+
 /** 문의에서 예약을 만든다. */
-export class CreateReservationDto extends ReservationFieldsDto {
+export class CreateReservationDto extends AdminReservationFieldsDto {
   /** 예약을 만들 문의의 문의 번호 */
   @Transform(trimString)
   @IsString()
@@ -161,7 +207,7 @@ export class CreateReservationDto extends ReservationFieldsDto {
  * 일정에서 바로 예약한다(ADR-0028). 문의는 같은 트랜잭션에서 함께 만든다.
  * 카카오톡 닉네임·문의 내용은 선택이며, 문의 내용이 있으면 문의의 첫 기록이 된다.
  */
-export class CreateDirectReservationDto extends ReservationFieldsDto {
+export class CreateDirectReservationDto extends AdminReservationFieldsDto {
   /** 고객 카카오톡 닉네임 (선택, 최대 50자) */
   @KakaoNicknameField()
   kakaoNickname?: string | null;
@@ -172,10 +218,10 @@ export class CreateDirectReservationDto extends ReservationFieldsDto {
 }
 
 /**
- * 예약중인 예약을 고친다. 이어진 문의는 바꿀 수 없다.
+ * 예약을 고친다(예약중, 임시로 업무 완료 포함 — edit-policy.ts). 이어진 문의는 바꿀 수 없다.
  * inquiryContent를 보내면 이어진 문의의 문의 내용(첫 기록)을 고친다. null이면 비우고, 빠지면 그대로 둔다.
  */
-export class UpdateReservationDto extends ReservationFieldsDto {
+export class UpdateReservationDto extends AdminReservationFieldsDto {
   /** 문의 내용 (선택, 최대 5000자) */
   @OptionalInquiryContentField()
   inquiryContent?: string | null;

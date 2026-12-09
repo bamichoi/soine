@@ -487,7 +487,10 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ChoidolsangReservation' }
-        '400': { description: 입력 형식 오류, 없거나 숨김 삭제된 컨셉, 예약금이 최종 결제 금액보다 큼 }
+        '400':
+          description: |
+            입력 형식 오류, 없거나 숨김 삭제된 컨셉, 예약금이 최종 결제 금액보다 큼,
+            지출 합계가 최종 결제 금액보다 큼(expenses must not exceed totalAmount), 지출 줄에 id를 보냄
         '401': { description: 로그인하지 않음 }
         '403': { description: 초이돌상 권한 없음 }
         '409': { description: 예약 번호를 만들지 못함(번호가 계속 겹침) }
@@ -896,7 +899,11 @@ components:
           type: array
           maxItems: 50
           items: { type: string, maxLength: 200 }
-        totalAmount: { type: integer, minimum: 0, maximum: 100000000 }
+        totalAmount:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+          description: 최종 결제 금액. 지출을 포함한다(ADR-0029). 지출 합계보다 작으면 400
         depositAmount:
           type: integer
           minimum: 0
@@ -909,10 +916,46 @@ components:
           maxItems: 2
           uniqueItems: true
           items: { type: string, enum: [choi_gilwoo, jo_yura] }
-    ChoidolsangDirectReservationInput:
-      description: 일정에서 바로 예약할 때 보내는 값. 예약 항목에 고객 카카오톡 닉네임·문의 내용(선택)을 더한다
+    ChoidolsangExpenseCategory:
+      type: string
+      enum: [rice_cake]
+      description: 지출 항목. rice_cake = 떡값. 값이 늘 수 있다(ADR-0029)
+    ChoidolsangReservationExpense:
+      type: object
+      required: [id, category, amount]
+      properties:
+        id: { type: string, format: uuid }
+        category: { $ref: '#/components/schemas/ChoidolsangExpenseCategory' }
+        amount: { type: integer, minimum: 0, maximum: 100000000, description: 금액(원) }
+    ChoidolsangReservationExpenseInput:
+      type: object
+      required: [category, amount]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 이미 있는 줄이면 그 id. 새 줄은 뺀다(만들기에서는 보낼 수 없다, 400)
+        category: { $ref: '#/components/schemas/ChoidolsangExpenseCategory' }
+        amount: { type: integer, minimum: 0, maximum: 100000000, description: 금액(원). 0원도 된다 }
+    ChoidolsangAdminReservationFields:
+      description: |
+        백오피스 예약 만들기·바로 예약·수정 입력(ADR-0029). 단델리온 C6·C7 입력에는 expenses가 없다(보내면 400)
       allOf:
         - { $ref: '#/components/schemas/ChoidolsangReservationFields' }
+        - type: object
+          properties:
+            expenses:
+              type: [array, 'null']
+              maxItems: 20
+              items: { $ref: '#/components/schemas/ChoidolsangReservationExpenseInput' }
+              description: |
+                지출 목록 전체. 만들 때 빠지면 지출 없음. 수정 때 빠지거나 null이면 그대로 두고,
+                보내면 id 있는 줄은 고치고(id 유지), id 없는 줄은 뒤에 더하고, 목록에 없는 줄은 지운다.
+                다른 예약의·없는·겹친 id는 400(Unknown expense). 지출 합계는 최종 결제 금액보다 클 수 없다(400)
+    ChoidolsangDirectReservationInput:
+      description: 일정에서 바로 예약할 때 보내는 값. 예약 항목(지출 포함)에 고객 카카오톡 닉네임·문의 내용(선택)을 더한다
+      allOf:
+        - { $ref: '#/components/schemas/ChoidolsangAdminReservationFields' }
         - type: object
           properties:
             kakaoNickname:
@@ -929,8 +972,9 @@ components:
       required:
         [id, code, inquiryCode, inquiryContent, customerName, customerPhone, eventAt, eventLocation, babyName,
          babyGender, concept, guestCount, hasSnap, requests, extraComponents, totalAmount,
-         depositAmount, balanceAmount, confirmedOn, status, assignees, cancelledAt, refundAmount,
-         cancelRevenue, refundPolicy, completedAt, needsCompletion, createdAt, updatedAt]
+         depositAmount, balanceAmount, expenses, expenseAmount, incomeAmount, isEditable, confirmedOn,
+         status, assignees, cancelledAt, refundAmount, cancelRevenue, refundPolicy, completedAt,
+         needsCompletion, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         code: { type: string }
@@ -955,9 +999,20 @@ components:
         hasSnap: { type: boolean }
         requests: { type: [string, 'null'] }
         extraComponents: { type: array, items: { type: string } }
-        totalAmount: { type: integer }
+        totalAmount: { type: integer, description: 최종 결제 금액(지출 포함) }
         depositAmount: { type: integer }
-        balanceAmount: { type: integer }
+        balanceAmount: { type: integer, description: 잔금 = 최종 결제 금액 − 예약금 }
+        expenses:
+          type: array
+          description: 지출 줄(보이는 순서). 없으면 []
+          items: { $ref: '#/components/schemas/ChoidolsangReservationExpense' }
+        expenseAmount: { type: integer, description: 지출 합계(원) }
+        incomeAmount:
+          type: integer
+          description: 수입 = 최종 결제 금액 − 지출 합계. 업무 완료하면 이 금액이 매출에 잡힌다
+        isEditable:
+          type: boolean
+          description: 지금 수정할 수 있는지(예약중, 임시로 업무 완료 포함. ADR-0029 결정 5)
         confirmedOn: { type: string, format: date }
         status: { type: string, enum: [reserved, completed, cancelled] }
         assignees: { type: array, items: { type: string, enum: [choi_gilwoo, jo_yura] } }

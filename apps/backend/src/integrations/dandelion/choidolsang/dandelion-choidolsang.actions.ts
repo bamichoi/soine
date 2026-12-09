@@ -1,7 +1,7 @@
-// 단델리온 연동 초이돌상 업무 동작 (ADR-0020 2-1, C1~C12). 사람이 확정해야 함: 데이터 변경 동작.
+// 단델리온 연동 초이돌상 업무 동작 (ADR-0020 2-1 C1~C12, ADR-0029 결정 7-2 C13~C15). 사람이 확정해야 함: 데이터 변경 동작.
 //
 // 모든 동작은 DandelionIdempotencyService가 연 트랜잭션(tx) 안에서 돈다.
-//  1. 대상 행을 SELECT ... FOR UPDATE로 잠그고 읽는다(초이돌상 잠금 순서: 문의 → 예약).
+//  1. 대상 행을 SELECT ... FOR UPDATE로 잠그고 읽는다(초이돌상 잠금 순서: 문의 → 예약 → 지출).
 //  2. expectedStatus·expectedUpdatedAt을 비교한다(1-4). 다르면 409 STATE_CHANGED,
 //     같지만 그 상태에서 할 수 없는 전환이면 422 INVALID_TRANSITION.
 //  3. 기존 서비스 메서드를 같은 tx로 부른다. DB를 직접 고치지 않는다.
@@ -14,15 +14,26 @@ import type { ConceptDto } from '../../../choidolsang/concepts/dto/concept.dto';
 import type { InquiryRecordDto } from '../../../choidolsang/inquiries/dto/inquiry-record.dto';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { ChoidolsangInquiriesService } from '../../../choidolsang/inquiries/inquiries.service';
-import type { ReservationFieldsDto } from '../../../choidolsang/reservations/dto/create-reservation.dto';
+import type {
+  ExpenseFieldsDto,
+  ReservationFieldsDto,
+} from '../../../choidolsang/reservations/dto/create-reservation.dto';
+import { isEditableReservationStatus } from '../../../choidolsang/reservations/edit-policy';
+import type { ExpenseLineResult } from '../../../choidolsang/reservations/reservations.service';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { ChoidolsangReservationsService } from '../../../choidolsang/reservations/reservations.service';
 import type { Transaction } from '../../../common/transaction';
+import type { ChoidolsangReservationStatus } from '../../../generated/prisma/client';
 import { DandelionError } from '../dandelion-errors';
 import type {
   DandelionDeleteConceptDto,
   DandelionUpdateConceptDto,
 } from '../dto/dandelion-concept.dto';
+import type {
+  DandelionAddExpenseDto,
+  DandelionDeleteExpenseDto,
+  DandelionUpdateExpenseDto,
+} from '../dto/dandelion-expense.dto';
 import type {
   DandelionCreateInquiryDto,
   DandelionInquiryStatusDto,
@@ -71,6 +82,42 @@ function reservationFields(input: ReservationFieldsDto): ReservationFieldsDto {
     hasSnap: input.hasSnap,
     requests: input.requests,
     totalAmount: input.totalAmount,
+  };
+}
+
+/** 지출을 더하고 고치고 지울 수 있는 상태인지(edit-policy.ts, 지금 예약중·업무 완료). 아니면 422. */
+function assertExpensesEditable(status: ChoidolsangReservationStatus): void {
+  if (!isEditableReservationStatus(status)) {
+    throw new DandelionError('INVALID_TRANSITION', { currentStatus: status });
+  }
+}
+
+function expenseFields(input: ExpenseFieldsDto): ExpenseFieldsDto {
+  return { amount: input.amount, category: input.category };
+}
+
+/** C13~C15 응답의 예약 금액 부분(바뀐 뒤 값) */
+function reservationAmounts({ reservation }: ExpenseLineResult) {
+  return {
+    expenseAmount: reservation.expenseAmount,
+    incomeAmount: reservation.incomeAmount,
+    reservationId: reservation.id,
+    reservationStatus: reservation.status,
+    reservationUpdatedAt: reservation.updatedAt,
+    totalAmount: reservation.totalAmount,
+  };
+}
+
+/** C13·C14 응답 data */
+function expenseLineData(result: ExpenseLineResult) {
+  const expense = result.expense!;
+
+  return {
+    ...reservationAmounts(result),
+    amount: expense.amount,
+    category: expense.category,
+    expenseId: expense.id,
+    expenseUpdatedAt: expense.updatedAt,
   };
 }
 
@@ -131,6 +178,21 @@ export class DandelionChoidolsangActions {
       select: { code: true, id: true, inquiryId: true, status: true, updatedAt: true },
       where: { id: reservationId },
     });
+  }
+
+  /** 지출 줄을 잠그고 읽는다(예약 다음). 없거나 다른 예약의 줄이면 404 expense. */
+  private async lockExpense(tx: Transaction, reservationId: string, expenseId: string) {
+    await tx.$executeRaw`SELECT 1 FROM "choidolsang"."reservation_expenses" WHERE "id" = ${expenseId}::uuid FOR UPDATE`;
+    const expense = await tx.choidolsangReservationExpense.findFirst({
+      select: { updatedAt: true },
+      where: { id: expenseId, reservationId },
+    });
+
+    if (!expense) {
+      throw notFound('expense');
+    }
+
+    return expense;
   }
 
   /** 컨셉 행을 잠그고 읽는다. 없거나 숨김 삭제됐으면 404. */
@@ -408,6 +470,70 @@ export class DandelionChoidolsangActions {
               cancelRevenue: reservation.cancelRevenue,
               refundAmount: reservation.refundAmount,
             },
+    } satisfies Result<unknown>;
+  }
+
+  // ─── 예약 지출 (ADR-0029 결정 7-2) ───
+  // 가능한 상태는 edit-policy.ts(지금 예약중·업무 완료, 업무 완료는 임시). 취소환불은 422 INVALID_TRANSITION.
+  // 예약중이면 최종 결제 금액을 지출 차이만큼 같이 바꾸고, 업무 완료면 바꾸지 않는다(서비스 totalAfterExpenseChange).
+  // 어느 경우든 예약 행 updatedAt이 바뀐다.
+
+  /** C13 지출 한 줄 더하기. 잠금은 예약의 expectedStatus. */
+  async addReservationExpense(
+    tx: Transaction,
+    reservationId: string,
+    input: DandelionAddExpenseDto,
+  ) {
+    const current = await this.lockReservation(tx, reservationId);
+    assertStatus(current.status, input.expectedStatus);
+    assertExpensesEditable(current.status);
+
+    const result = await this.reservations.addExpense(current.id, expenseFields(input), tx);
+
+    return { data: expenseLineData(result) } satisfies Result<unknown>;
+  }
+
+  /** C14 지출 한 줄 고치기(전체 교체). 잠금은 그 지출 줄의 expectedUpdatedAt. */
+  async updateReservationExpense(
+    tx: Transaction,
+    reservationId: string,
+    expenseId: string,
+    input: DandelionUpdateExpenseDto,
+  ) {
+    const current = await this.lockReservation(tx, reservationId);
+    const expense = await this.lockExpense(tx, current.id, expenseId);
+    assertUpdatedAt(expense.updatedAt, input.expectedUpdatedAt);
+    assertExpensesEditable(current.status);
+
+    const result = await this.reservations.updateExpense(
+      current.id,
+      expenseId,
+      expenseFields(input),
+      tx,
+    );
+
+    return { data: expenseLineData(result) } satisfies Result<unknown>;
+  }
+
+  /**
+   * C15 지출 한 줄 지우기. 물리 삭제라 되돌릴 수 없다(C13으로 새로 더하면 id가 새로 생긴다).
+   * 사람이 확정해야 함: 데이터 삭제(이력 없음, 2026-12-09 사용자 확정).
+   */
+  async deleteReservationExpense(
+    tx: Transaction,
+    reservationId: string,
+    expenseId: string,
+    input: DandelionDeleteExpenseDto,
+  ) {
+    const current = await this.lockReservation(tx, reservationId);
+    const expense = await this.lockExpense(tx, current.id, expenseId);
+    assertUpdatedAt(expense.updatedAt, input.expectedUpdatedAt);
+    assertExpensesEditable(current.status);
+
+    const result = await this.reservations.removeExpense(current.id, expenseId, tx);
+
+    return {
+      data: { ...reservationAmounts(result), deleted: true, expenseId },
     } satisfies Result<unknown>;
   }
 

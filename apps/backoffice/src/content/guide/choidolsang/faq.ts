@@ -2,7 +2,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 
 // 초이돌상 자주 묻는 질문. 공통 질문(common/faq.ts) 뒤에 이어 붙는다.
 export const choidolsangFaqGuide: GuideArticlePart = {
-  checkedOn: '2026-12-02',
+  checkedOn: '2026-12-09',
   intro: '초이돌상 업무에서 자주 묻는 질문이에요.',
   scope: 'choidolsang',
   sections: [
@@ -27,9 +27,9 @@ export const choidolsangFaqGuide: GuideArticlePart = {
           question: '거절한 고객을 남겼는데 달력에 보이지 않아요.',
         },
         {
-          // 사람이 확정해야 함: 매출 반영 시점 (ADR-0007)
+          // 사람이 확정해야 함: 매출 반영 시점 (ADR-0007, ADR-0029)
           answer: [
-            '아니에요. `업무 완료`를 눌러야 매출에 잡혀요. 누르기 전에는 예정 매출에만 보여요.',
+            '아니에요. `업무 완료`를 눌러야 수입(최종 결제 금액 − 지출)이 매출에 잡혀요. 누르기 전에는 예정 매출에만 보여요.',
             '행사 일시가 지났는데 예약중인 예약은 예약 목록의 `이것만 보기`로 모아 볼 수 있어요.',
           ],
           question: '행사가 끝나면 저절로 매출이 되나요?',
@@ -42,10 +42,16 @@ export const choidolsangFaqGuide: GuideArticlePart = {
           question: '이번 달 행사가 이번 달 매출에 없어요.',
         },
         {
-          answer: [
-            '완료로 바꾼 예약은 되돌리거나 고치거나 취소할 수 없어요. 다른 관리자와 상의해 주세요.',
-          ],
+          // 임시(ADR-0029 결정 5): 완료 예약 수정을 되돌리면 '되돌리거나 고치거나 취소할 수 없어요.'로 되돌린다.
+          answer: ['완료로 바꾼 예약은 되돌리거나 취소할 수 없어요. 다른 관리자와 상의해 주세요.'],
           question: '`업무 완료`를 잘못 눌렀어요.',
+        },
+        {
+          // 사람이 확정해야 함: 매출 정의 (ADR-0029 결정 4, 2026-12-09 사용자 확정)
+          answer: [
+            '떡값은 받아서 그대로 내보내는 돈이라 지출로 남겨요. 최종 결제 금액에는 넣고, 매출은 지출을 뺀 수입으로 잡혀요.',
+          ],
+          question: '떡값은 왜 매출에 안 잡히나요?',
         },
         {
           // 사람이 확정해야 함: 환불 규칙 (ADR-0012, refund-policy.ts)
@@ -63,7 +69,10 @@ export const choidolsangFaqGuide: GuideArticlePart = {
           question: '취소한 예약을 다시 살릴 수 있나요?',
         },
         {
-          answer: ['완료나 취소환불된 예약은 기록으로 남겨서 고칠 수 없어요.'],
+          // 임시(ADR-0029 결정 5): 완료 예약 수정을 되돌리면 '완료나 취소환불된 예약은 ...'으로 되돌린다.
+          answer: [
+            '취소환불된 예약은 기록으로 남겨서 고칠 수 없어요. 완료한 예약은 지금 잠시 고칠 수 있어요(지난 예약의 지출을 넣는 동안).',
+          ],
           question: '예약 상세에 `수정` 버튼이 없어요.',
         },
         {

@@ -9,6 +9,7 @@ import { runInTransaction, type Transaction } from '../../common/transaction';
 import {
   type ChoidolsangBabyGender,
   type ChoidolsangConcept,
+  type ChoidolsangExpenseCategory,
   type ChoidolsangReservation,
   type ChoidolsangReservationAssignee,
   type ChoidolsangReservationStatus,
@@ -18,15 +19,19 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { generateInquiryCode, normalizeInquiryCode } from '../inquiries/inquiry-code';
 import {
+  type AdminReservationFieldsDto,
   type CancelReservationDto,
   type CreateDirectReservationDto,
   type CreateReservationDto,
   DEFAULT_DEPOSIT_AMOUNT,
+  type ExpenseFieldsDto,
   type ListReservationsQueryDto,
   RESERVATION_ASSIGNEE_NONE,
   RESERVATION_ASSIGNEES,
+  RESERVATION_EXPENSES_MAX_COUNT,
   type ReservationAssigneeFilter,
   type ReservationCalendarQueryDto,
+  type ReservationExpenseInputDto,
   type ReservationFieldsDto,
   type ReservationNeeds,
   type ReservationSearchField,
@@ -34,6 +39,15 @@ import {
   type ReservationSortOrder,
   type UpdateReservationDto,
 } from './dto/create-reservation.dto';
+import { isEditableReservationStatus } from './edit-policy';
+import {
+  assertExpenseLineAmounts,
+  assertReservationAmounts,
+  sumExpenses,
+  TOO_MANY_EXPENSES_MESSAGE,
+  toIncomeAmount,
+  totalAfterExpenseChange,
+} from './income';
 import { buildOverdueWhere, isOverdueReservation } from './overdue';
 import { getDefaultRefundAmount, getRefundDeadline } from './refund-policy';
 
@@ -44,6 +58,14 @@ const DIRECT_CODE_ATTEMPTS = 5;
 const RESERVABLE_INQUIRY_STATUSES = new Set(['pending', 'rejected']);
 
 export type ReservationConceptRef = { id: string; name: string; isDeleted: boolean };
+
+/** 예약 지출 한 줄(ADR-0029) */
+export type ReservationExpense = {
+  id: string;
+  category: ChoidolsangExpenseCategory;
+  /** 금액 (원) */
+  amount: number;
+};
 
 export type Reservation = {
   id: string;
@@ -65,10 +87,19 @@ export type Reservation = {
   hasSnap: boolean;
   requests: string | null;
   extraComponents: string[];
+  /** 최종 결제 금액 (원). 지출 포함 */
   totalAmount: number;
   depositAmount: number;
   /** 잔금 = 최종 결제 금액 - 예약금 */
   balanceAmount: number;
+  /** 지출 줄 (보이는 순서). 없으면 [] */
+  expenses: ReservationExpense[];
+  /** 지출 합계 (원) */
+  expenseAmount: number;
+  /** 수입 = 최종 결제 금액 - 지출 합계. 업무 완료하면 이 금액이 매출에 잡힌다(ADR-0029) */
+  incomeAmount: number;
+  /** 지금 수정할 수 있는지(edit-policy.ts). 화면은 이 값으로 [수정]을 보인다 */
+  isEditable: boolean;
   /** 예약 확정 날짜 (YYYY-MM-DD) */
   confirmedOn: string;
   status: ChoidolsangReservationStatus;
@@ -117,6 +148,7 @@ export type ReservationListResponse = {
 
 type ReservationWithRelations = ChoidolsangReservation & {
   concept: ChoidolsangConcept;
+  expenses: ReservationExpense[];
   inquiry: { code: string; records: { content: string }[] };
 };
 
@@ -126,14 +158,27 @@ const FIRST_INQUIRY_RECORD = {
   take: 1,
 } satisfies Prisma.ChoidolsangInquiryRecordFindManyArgs;
 
+/** 지출 줄 순서: 보이는 순서, 만든 순서, id */
+export const EXPENSE_ORDER_BY = [
+  { position: 'asc' },
+  { createdAt: 'asc' },
+  { id: 'asc' },
+] satisfies Prisma.ChoidolsangReservationExpenseOrderByWithRelationInput[];
+
 const RESERVATION_INCLUDE = {
   concept: true,
+  expenses: {
+    orderBy: EXPENSE_ORDER_BY,
+    select: { amount: true, category: true, id: true },
+  },
   inquiry: {
     select: { code: true, records: { ...FIRST_INQUIRY_RECORD, select: { content: true } } },
   },
 } satisfies Prisma.ChoidolsangReservationInclude;
 
 function toReservation(reservation: ReservationWithRelations, now = new Date()): Reservation {
+  const expenseAmount = sumExpenses(reservation.expenses);
+
   return {
     assignees: sortAssignees(reservation.assignees),
     babyGender: reservation.babyGender,
@@ -155,12 +200,16 @@ function toReservation(reservation: ReservationWithRelations, now = new Date()):
     depositAmount: reservation.depositAmount,
     eventAt: reservation.eventAt.toISOString(),
     eventLocation: reservation.eventLocation,
+    expenseAmount,
+    expenses: reservation.expenses.map(({ amount, category, id }) => ({ amount, category, id })),
     extraComponents: reservation.extraComponents,
     guestCount: reservation.guestCount,
     hasSnap: reservation.hasSnap,
     id: reservation.id,
+    incomeAmount: toIncomeAmount(reservation.totalAmount, expenseAmount),
     inquiryCode: reservation.inquiry.code,
     inquiryContent: reservation.inquiry.records[0]?.content ?? null,
+    isEditable: isEditableReservationStatus(reservation.status),
     needsCompletion: isOverdueReservation(reservation, now),
     refundAmount: reservation.refundAmount,
     refundPolicy: {
@@ -223,15 +272,122 @@ function toReservationData(input: ReservationFieldsDto, depositAmount: number) {
   };
 }
 
-/** 예약금(보내지 않으면 50,000원)이 최종 결제 금액보다 크면 400. 문의에서 예약·바로 예약이 함께 쓴다. */
-function assertDepositWithinTotal(input: ReservationFieldsDto): number {
+/**
+ * 만들기 금액 검사. 예약금(보내지 않으면 50,000원)·지출 합계가 최종 결제 금액보다 크면 400.
+ * 만들 때는 지출 줄에 id를 보낼 수 없다(400). 문의에서 예약·바로 예약이 함께 쓴다.
+ */
+function assertNewReservationAmounts(input: AdminReservationFieldsDto): number {
   const depositAmount = input.depositAmount ?? DEFAULT_DEPOSIT_AMOUNT;
+  const expenses = input.expenses ?? [];
 
-  if (depositAmount > input.totalAmount) {
-    throw new BadRequestException('depositAmount must not exceed totalAmount');
+  if (expenses.some((expense) => expense.id != null)) {
+    throw new BadRequestException('Expense id is not allowed when creating');
   }
 
+  assertReservationAmounts({
+    depositAmount,
+    expenseAmount: sumExpenses(expenses),
+    totalAmount: input.totalAmount,
+  });
+
   return depositAmount;
+}
+
+/** 새 예약과 함께 넣을 지출 줄. 보이는 순서는 0부터 */
+function toNewExpenses(expenses: ReservationExpenseInputDto[] | null | undefined) {
+  return {
+    create: (expenses ?? []).map((expense, position) => ({
+      amount: expense.amount,
+      category: expense.category,
+      position,
+    })),
+  };
+}
+
+type StoredExpense = {
+  id: string;
+  category: ChoidolsangExpenseCategory;
+  amount: number;
+  position: number;
+};
+
+export type ExpenseChanges = {
+  create: { category: ChoidolsangExpenseCategory; amount: number; position: number }[];
+  update: { id: string; category: ChoidolsangExpenseCategory; amount: number }[];
+  remove: string[];
+};
+
+/**
+ * 수정 때 보낸 지출 목록 전체를 지금 줄과 견준다(ADR-0029 결정 3). 줄 id는 유지한다.
+ * id 있는 줄은 값이 바뀐 것만 고치고, id 없는 줄은 뒤에 더하고(보이는 순서 = 지금 가장 큰 값 + 1부터),
+ * 목록에 없는 줄은 지운다. 다른 예약의·없는·겹친 id는 400.
+ * 사람이 확정해야 함: 지출 줄 물리 삭제(이력 없음, 2026-12-09 사용자 확정).
+ */
+export function planExpenseChanges(
+  stored: StoredExpense[],
+  next: ReservationExpenseInputDto[],
+): ExpenseChanges {
+  const byId = new Map(stored.map((expense) => [expense.id, expense]));
+  const kept = new Set<string>();
+  const changes: ExpenseChanges = { create: [], remove: [], update: [] };
+  let position = stored.reduce((max, expense) => Math.max(max, expense.position), -1);
+
+  for (const line of next) {
+    if (line.id == null) {
+      position += 1;
+      changes.create.push({ amount: line.amount, category: line.category, position });
+      continue;
+    }
+
+    const current = byId.get(line.id);
+
+    if (!current || kept.has(line.id)) {
+      throw new BadRequestException('Unknown expense');
+    }
+
+    kept.add(line.id);
+
+    if (current.amount !== line.amount || current.category !== line.category) {
+      changes.update.push({ amount: line.amount, category: line.category, id: line.id });
+    }
+  }
+
+  changes.remove = stored.filter((expense) => !kept.has(expense.id)).map((expense) => expense.id);
+  return changes;
+}
+
+/** 지출 한 줄 변경(단델리온 C13~C15)의 결과. 지운 경우 expense는 null */
+export type ExpenseLineResult = {
+  expense: {
+    id: string;
+    category: ChoidolsangExpenseCategory;
+    amount: number;
+    updatedAt: string;
+  } | null;
+  reservation: {
+    id: string;
+    status: ChoidolsangReservationStatus;
+    totalAmount: number;
+    expenseAmount: number;
+    incomeAmount: number;
+    updatedAt: string;
+  };
+};
+
+/** 지출 한 줄 변경 계획: 바꾼 뒤의 줄 금액들과, 줄을 실제로 쓰는 함수(바뀐 줄 id, 지웠으면 null) */
+type ExpenseLinePlan = {
+  after: readonly { amount: number }[];
+  write: (tx: Transaction) => Promise<string | null>;
+};
+
+function findStoredExpense(stored: StoredExpense[], expenseId: string): StoredExpense {
+  const expense = stored.find((line) => line.id === expenseId);
+
+  if (!expense) {
+    throw new NotFoundException('Expense not found');
+  }
+
+  return expense;
 }
 
 function reservationNotFound() {
@@ -247,6 +403,11 @@ function isUniqueViolation(error: unknown, field: string): boolean {
 }
 
 type ReservationWhere = Prisma.ChoidolsangReservationWhereInput;
+
+/** 새 예약 행 값 + 함께 넣을 지출 줄 */
+type NewReservationData = ReturnType<typeof toReservationData> & {
+  expenses: ReturnType<typeof toNewExpenses>;
+};
 
 /**
  * 예약 번호·예약자·연락처·아기 이름·돌상 컨셉·행사 장소로 찾는다. field로 한 항목만 고를 수 있다.
@@ -497,9 +658,11 @@ export class ChoidolsangReservationsService {
       throw new NotFoundException('Inquiry not found');
     }
 
-    const depositAmount = assertDepositWithinTotal(input);
-
-    const data = toReservationData(input, depositAmount);
+    const depositAmount = assertNewReservationAmounts(input);
+    const data = {
+      ...toReservationData(input, depositAmount),
+      expenses: toNewExpenses(input.expenses),
+    };
 
     try {
       return await this.findByCode(
@@ -524,8 +687,11 @@ export class ChoidolsangReservationsService {
    * 사람이 확정해야 함: 문의·예약을 함께 만드는 데이터 변경(값 복사 규칙과 재시도).
    */
   async createDirect(input: CreateDirectReservationDto, tx?: Transaction): Promise<Reservation> {
-    const depositAmount = assertDepositWithinTotal(input);
-    const data = toReservationData(input, depositAmount);
+    const depositAmount = assertNewReservationAmounts(input);
+    const data = {
+      ...toReservationData(input, depositAmount),
+      expenses: toNewExpenses(input.expenses),
+    };
 
     for (let attempt = 1; ; attempt += 1) {
       try {
@@ -553,7 +719,7 @@ export class ChoidolsangReservationsService {
   private async createInquiryWithReservation(
     tx: Transaction,
     input: CreateDirectReservationDto,
-    data: ReturnType<typeof toReservationData>,
+    data: NewReservationData,
   ): Promise<string> {
     await this.assertSelectableConcept(tx, input.conceptId);
 
@@ -589,7 +755,7 @@ export class ChoidolsangReservationsService {
   private createFromInquiry(
     inquiryCode: string,
     conceptId: string,
-    data: ReturnType<typeof toReservationData>,
+    data: NewReservationData,
     outerTx?: Transaction,
   ): Promise<string> {
     return runInTransaction(this.prisma, outerTx, async (tx) => {
@@ -610,8 +776,11 @@ export class ChoidolsangReservationsService {
   }
 
   /**
-   * 예약중인 예약을 고친다. 완료·취소환불된 예약은 고칠 수 없다(409).
+   * 예약을 고친다. 고칠 수 있는 상태는 edit-policy.ts(지금 예약중, 임시로 업무 완료 포함). 취소환불은 409.
+   * 업무 완료 예약을 고쳐도 상태·완료 일시는 그대로다(그 완료 달 매출이 바뀐다).
    * 돌상 컨셉은 새로 고를 때만 숨김 삭제되지 않은 것인지 확인한다(이미 고른 컨셉은 그대로 둘 수 있다).
+   * expenses가 빠지거나 null이면 지출을 그대로 두고, 보내면 목록 전체로 보고 차이를 반영한다(planExpenseChanges).
+   * 어느 경우든 지출 합계가 최종 결제 금액보다 크면 400. 백오피스는 받은 최종 결제 금액을 그대로 저장한다.
    */
   async update(
     rawCode: string,
@@ -625,36 +794,49 @@ export class ChoidolsangReservationsService {
       throw reservationNotFound();
     }
 
-    if (depositAmount > input.totalAmount) {
-      throw new BadRequestException('depositAmount must not exceed totalAmount');
-    }
+    // 보낸 값만으로 알 수 있는 것은 DB를 읽기 전에 막는다.
+    assertReservationAmounts({
+      depositAmount,
+      expenseAmount: sumExpenses(input.expenses ?? []),
+      totalAmount: input.totalAmount,
+    });
 
     await runInTransaction(this.prisma, outerTx, async (tx) => {
+      // 지출을 읽기 전에 문의 → 예약 행을 잠근다(단델리온 C13~C15와 같은 순서). 그사이 지출이 바뀌어
+      // 읽은 지출 합계로 검사한 최종 결제 금액이 덮어써지는 일을 막는다.
+      const locked = await this.lockReservationRow(tx, { code });
       const current = await tx.choidolsangReservation.findUnique({
-        select: { conceptId: true, confirmedOn: true, inquiryId: true, status: true },
-        where: { code },
+        select: { conceptId: true, confirmedOn: true, id: true, inquiryId: true, status: true },
+        where: { id: locked.id },
       });
 
       if (!current) {
         throw reservationNotFound();
       }
 
-      if (current.status !== 'reserved') {
-        throw new ConflictException(`Reservation status must be reserved but is ${current.status}`);
+      if (!isEditableReservationStatus(current.status)) {
+        throw new ConflictException(`Reservation status ${current.status} cannot be edited`);
       }
 
       if (input.conceptId !== current.conceptId) {
         await this.assertSelectableConcept(tx, input.conceptId);
       }
 
-      // 읽은 뒤 그사이 취소·완료됐다면 덮어쓰지 않도록 상태를 조건으로 건다.
+      const changes = await this.planExpenses(tx, current.id, input, depositAmount);
+
+      // 읽은 뒤 그사이 상태가 바뀌었다면(취소·완료) 덮어쓰지 않도록 읽은 상태를 조건으로 건다.
+      // 지출만 바뀌어도 이 갱신으로 예약 updatedAt이 바뀐다.
       const { count } = await tx.choidolsangReservation.updateMany({
         data: { ...toReservationData(input, depositAmount), conceptId: input.conceptId },
-        where: { code, status: 'reserved' },
+        where: { code, status: current.status },
       });
 
       if (count === 0) {
         throw new ConflictException('Reservation changed while editing');
+      }
+
+      if (changes) {
+        await this.applyExpenseChanges(tx, current.id, changes);
       }
 
       if (input.inquiryContent !== undefined) {
@@ -668,6 +850,232 @@ export class ChoidolsangReservationsService {
     });
 
     return this.findByCode(code, outerTx);
+  }
+
+  /**
+   * 지금 지출 줄을 읽어 보낸 목록과의 차이를 만든다.
+   * 목록을 보내지 않았으면(빠짐·null) 지출을 그대로 두고, 지금 지출 합계로 금액을 검사한다(단델리온 C7 포함).
+   */
+  private async planExpenses(
+    tx: Transaction,
+    reservationId: string,
+    input: UpdateReservationDto,
+    depositAmount: number,
+  ): Promise<ExpenseChanges | null> {
+    const stored = await tx.choidolsangReservationExpense.findMany({
+      select: { amount: true, category: true, id: true, position: true },
+      where: { reservationId },
+    });
+
+    if (input.expenses) {
+      return planExpenseChanges(stored, input.expenses);
+    }
+
+    assertReservationAmounts({
+      depositAmount,
+      expenseAmount: sumExpenses(stored),
+      totalAmount: input.totalAmount,
+    });
+    return null;
+  }
+
+  /** 지출 차이를 반영한다. 사람이 확정해야 함: 목록에서 빠진 줄은 물리 삭제한다(ADR-0029). */
+  private async applyExpenseChanges(
+    tx: Transaction,
+    reservationId: string,
+    changes: ExpenseChanges,
+  ) {
+    if (changes.remove.length > 0) {
+      await tx.choidolsangReservationExpense.deleteMany({
+        where: { id: { in: changes.remove }, reservationId },
+      });
+    }
+
+    for (const { id, amount, category } of changes.update) {
+      await tx.choidolsangReservationExpense.update({ data: { amount, category }, where: { id } });
+    }
+
+    if (changes.create.length > 0) {
+      await tx.choidolsangReservationExpense.createMany({
+        data: changes.create.map((expense) => ({ ...expense, reservationId })),
+      });
+    }
+  }
+
+  // ─── 지출 한 줄 (단델리온 C13~C15, ADR-0029 결정 7-2) ───
+
+  /**
+   * 지출 한 줄을 더한다. 보이는 순서는 그 예약의 가장 큰 값 + 1. 이미 20줄이면 400.
+   * 예약중이면 최종 결제 금액이 그 금액만큼 늘고, 업무 완료면 그대로다(totalAfterExpenseChange).
+   */
+  addExpense(
+    reservationId: string,
+    input: ExpenseFieldsDto,
+    tx?: Transaction,
+  ): Promise<ExpenseLineResult> {
+    return this.changeExpenseLine(reservationId, tx, (stored) => {
+      if (stored.length >= RESERVATION_EXPENSES_MAX_COUNT) {
+        throw new BadRequestException(TOO_MANY_EXPENSES_MESSAGE);
+      }
+
+      const position = stored.reduce((max, line) => Math.max(max, line.position), -1) + 1;
+
+      return {
+        after: [...stored, input],
+        write: async (db) => {
+          const created = await db.choidolsangReservationExpense.create({
+            data: { amount: input.amount, category: input.category, position, reservationId },
+            select: { id: true },
+          });
+          return created.id;
+        },
+      };
+    });
+  }
+
+  /** 지출 한 줄을 고친다(항목·금액 전체 교체). 다른 예약의 줄이면 404. 예약중이면 금액 차이만큼 최종 결제 금액을 조정한다. */
+  updateExpense(
+    reservationId: string,
+    expenseId: string,
+    input: ExpenseFieldsDto,
+    tx?: Transaction,
+  ): Promise<ExpenseLineResult> {
+    return this.changeExpenseLine(reservationId, tx, (stored) => {
+      findStoredExpense(stored, expenseId);
+
+      return {
+        after: stored.map((line) => (line.id === expenseId ? input : line)),
+        write: async (db) => {
+          await db.choidolsangReservationExpense.update({
+            data: { amount: input.amount, category: input.category },
+            where: { id: expenseId },
+          });
+          return expenseId;
+        },
+      };
+    });
+  }
+
+  /**
+   * 지출 한 줄을 지운다. 다른 예약의 줄이면 404. 예약중이면 그 금액만큼 최종 결제 금액이 준다
+   * (예약금보다 작아지면 400). 사람이 확정해야 함: 물리 삭제(이력 없음, 되돌릴 수 없음. 2026-12-09 사용자 확정).
+   */
+  removeExpense(
+    reservationId: string,
+    expenseId: string,
+    tx?: Transaction,
+  ): Promise<ExpenseLineResult> {
+    return this.changeExpenseLine(reservationId, tx, (stored) => {
+      findStoredExpense(stored, expenseId);
+
+      return {
+        after: stored.filter((line) => line.id !== expenseId),
+        write: async (db) => {
+          await db.choidolsangReservationExpense.delete({ where: { id: expenseId } });
+          return null;
+        },
+      };
+    });
+  }
+
+  /**
+   * 지출 한 줄 변경 공통. 고칠 수 있는 상태(edit-policy.ts)가 아니면 409.
+   * 바꾼 뒤의 금액을 검사하고, 예약 행(최종 결제 금액·updatedAt)을 먼저 고친 뒤 지출 줄을 쓴다(백오피스 수정과 같은 순서).
+   * 예약 행은 읽은 상태·최종 결제 금액 그대로일 때만 고친다. 금액이 그대로여도 updatedAt은 바뀐다(C7 잠금이 지출 변경도 잡는다).
+   */
+  private changeExpenseLine(
+    reservationId: string,
+    outerTx: Transaction | undefined,
+    plan: (stored: StoredExpense[]) => ExpenseLinePlan,
+  ): Promise<ExpenseLineResult> {
+    return runInTransaction(this.prisma, outerTx, async (tx) => {
+      // 단델리온 동작이 이미 잠갔어도 같은 트랜잭션이라 다시 잠가도 된다(순서: 문의 → 예약 → 지출).
+      await this.lockReservationRow(tx, { id: reservationId });
+      const reservation = await tx.choidolsangReservation.findUnique({
+        select: { depositAmount: true, status: true, totalAmount: true },
+        where: { id: reservationId },
+      });
+
+      if (!reservation) {
+        throw reservationNotFound();
+      }
+
+      if (!isEditableReservationStatus(reservation.status)) {
+        throw new ConflictException(`Reservation status ${reservation.status} cannot be edited`);
+      }
+
+      const stored = await tx.choidolsangReservationExpense.findMany({
+        select: { amount: true, category: true, id: true, position: true },
+        where: { reservationId },
+      });
+      const { after, write } = plan(stored);
+      const expenseAmount = sumExpenses(after);
+      const totalAmount = totalAfterExpenseChange(
+        reservation.status,
+        reservation.totalAmount,
+        expenseAmount - sumExpenses(stored),
+      );
+
+      assertExpenseLineAmounts({
+        depositAmount: reservation.depositAmount,
+        expenseAmount,
+        totalAmount,
+      });
+
+      const { count } = await tx.choidolsangReservation.updateMany({
+        data: { totalAmount, updatedAt: new Date() },
+        where: {
+          id: reservationId,
+          status: reservation.status,
+          totalAmount: reservation.totalAmount,
+        },
+      });
+
+      if (count === 0) {
+        throw new ConflictException('Reservation changed while editing');
+      }
+
+      return this.expenseLineResult(tx, reservationId, await write(tx));
+    });
+  }
+
+  /** 같은 트랜잭션 안에서 바뀐 뒤의 예약 금액·지출 줄을 읽어 결과를 만든다. */
+  private async expenseLineResult(
+    tx: Transaction,
+    reservationId: string,
+    expenseId: string | null,
+  ): Promise<ExpenseLineResult> {
+    const reservation = await tx.choidolsangReservation.findUniqueOrThrow({
+      select: {
+        expenses: { select: { amount: true, category: true, id: true, updatedAt: true } },
+        id: true,
+        status: true,
+        totalAmount: true,
+        updatedAt: true,
+      },
+      where: { id: reservationId },
+    });
+    const expenseAmount = sumExpenses(reservation.expenses);
+    const line = reservation.expenses.find((expense) => expense.id === expenseId);
+
+    return {
+      expense: line
+        ? {
+            amount: line.amount,
+            category: line.category,
+            id: line.id,
+            updatedAt: line.updatedAt.toISOString(),
+          }
+        : null,
+      reservation: {
+        expenseAmount,
+        id: reservation.id,
+        incomeAmount: toIncomeAmount(reservation.totalAmount, expenseAmount),
+        status: reservation.status,
+        totalAmount: reservation.totalAmount,
+        updatedAt: reservation.updatedAt.toISOString(),
+      },
+    };
   }
 
   /**
@@ -793,6 +1201,30 @@ export class ChoidolsangReservationsService {
     });
 
     return this.findByCode(code, outerTx);
+  }
+
+  /**
+   * 예약을 고치기 전에 이어진 문의 → 예약 행을 SELECT ... FOR UPDATE로 잠근다(ADR-0020 잠금 순서, 지출은 그다음).
+   * 백오피스 수정과 단델리온 C7·C13~C15가 같은 순서로 잠가, 지출 합계 검사와 쓰기 사이에 다른 쪽이 끼어들지 못한다.
+   * 없으면 404.
+   */
+  private async lockReservationRow(
+    tx: Transaction,
+    where: { code: string } | { id: string },
+  ): Promise<{ id: string; inquiryId: string }> {
+    const head = await tx.choidolsangReservation.findUnique({
+      select: { id: true, inquiryId: true },
+      where,
+    });
+
+    if (!head) {
+      throw reservationNotFound();
+    }
+
+    await tx.$executeRaw`SELECT 1 FROM "choidolsang"."inquiries" WHERE "id" = ${head.inquiryId}::uuid FOR UPDATE`;
+    await tx.$executeRaw`SELECT 1 FROM "choidolsang"."reservations" WHERE "id" = ${head.id}::uuid FOR UPDATE`;
+
+    return head;
   }
 
   private async lockReservableInquiry(tx: Transaction, code: string) {

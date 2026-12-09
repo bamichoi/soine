@@ -188,7 +188,9 @@ function SalesHero({ period, summary, monthHref }: HeroProps) {
           />
         </div>
         <p className={`mt-3 text-xs ${FAINT_CLASS_NAME}`}>
-          매출은 업무 완료 금액(완료를 누른 날)과 취소 수익(취소를 누른 날)을 더한 값입니다.
+          {/* 사람이 확정해야 함: 매출 정의(ADR-0029 결정 4, 2026-12-09 사용자 확정) */}
+          매출은 업무 완료한 예약의 수입(최종 결제 금액 − 지출, 완료를 누른 날)과 취소 수익(취소를
+          누른 날)을 더한 값입니다. 예정 매출도 지출을 뺀 금액입니다.
         </p>
       </div>
       <SalesTrendChart
@@ -203,7 +205,7 @@ function SalesHero({ period, summary, monthHref }: HeroProps) {
 
 // ---------------------------------------------------------------- 화면
 
-// 매출 화면. 업무 완료는 완료를 누른 날, 취소 수익은 취소를 누른 날(한국 날짜) 기준으로 모은다(ADR-0007).
+// 매출 화면. 업무 완료 수입(최종 결제 금액 − 지출)은 완료를 누른 날, 취소 수익은 취소를 누른 날(한국 날짜) 기준으로 모은다(ADR-0007, ADR-0029).
 // 기간(?month=, ?year=), 내역 페이지(&page=)·개수(&size=)는 주소에 남긴다. 기본인 이번 달은 생략한다.
 export function ChoidolsangSalesDashboard() {
   const router = useRouter();

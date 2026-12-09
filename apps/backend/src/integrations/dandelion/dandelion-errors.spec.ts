@@ -117,14 +117,112 @@ describe('toDandelionError: service exceptions (ADR-0020 1-6)', () => {
     const concept = await thrownBy(() =>
       service.update('7K3FQ9AM', RESERVATION_INPUT, {
         ...tx,
+        $executeRaw: jest.fn(() => Promise.resolve(1)),
         choidolsangReservation: {
-          findUnique: jest.fn(() => Promise.resolve({ conceptId: 'other', status: 'reserved' })),
+          findUnique: jest.fn(() =>
+            Promise.resolve({
+              conceptId: 'other',
+              id: 'r-1',
+              inquiryId: 'inquiry-1',
+              status: 'reserved',
+            }),
+          ),
         },
       } as never),
     );
 
     expect(toDandelionError(refund).details).toEqual({ rule: 'refund_out_of_range' });
     expect(toDandelionError(concept).details).toEqual({ rule: 'concept_not_selectable' });
+  });
+
+  // ADR-0029 결정 7-1: C7은 지출을 유지하고, 지출 합계보다 작은 최종 결제 금액은 422
+  it('maps a total below the stored expenses to expenses_exceed_total', async () => {
+    const tx = {
+      $executeRaw: jest.fn(() => Promise.resolve(1)),
+      choidolsangReservation: {
+        findUnique: jest.fn(() =>
+          Promise.resolve({
+            conceptId: RESERVATION_INPUT.conceptId,
+            id: 'r-1',
+            inquiryId: 'inquiry-1',
+            status: 'reserved',
+          }),
+        ),
+        updateMany: jest.fn(),
+      },
+      choidolsangReservationExpense: {
+        findMany: jest.fn(() =>
+          Promise.resolve([{ amount: 30000, category: 'rice_cake', id: 'e-1', position: 0 }]),
+        ),
+      },
+    };
+    const service = new ChoidolsangReservationsService({} as PrismaService);
+    const error = await thrownBy(() =>
+      service.update(
+        '7K3FQ9AM',
+        { ...RESERVATION_INPUT, depositAmount: 0, totalAmount: 20000 },
+        tx as never,
+      ),
+    );
+
+    expect(toDandelionError(error).toBody().error).toMatchObject({
+      code: 'BUSINESS_RULE_VIOLATION',
+      details: { rule: 'expenses_exceed_total' },
+    });
+    expect(tx.choidolsangReservation.updateMany).not.toHaveBeenCalled();
+  });
+
+  // ADR-0029 결정 7-2: C13~C15 지출 한 줄 변경이 서비스에서 던지는 오류
+  it('maps the expense line rules and a missing line to their codes', async () => {
+    const reservationId = '22222222-2222-4222-8222-222222222222';
+    const serviceWith = (reservation: Record<string, unknown>, lines: unknown[]) => {
+      const tx = {
+        $executeRaw: jest.fn(() => Promise.resolve(1)),
+        choidolsangReservation: {
+          findUnique: jest.fn(() => Promise.resolve(reservation)),
+          updateMany: jest.fn(),
+        },
+        choidolsangReservationExpense: { findMany: jest.fn(() => Promise.resolve(lines)) },
+      };
+      return { service: new ChoidolsangReservationsService({} as PrismaService), tx };
+    };
+    const reserved = {
+      depositAmount: 0,
+      id: reservationId,
+      inquiryId: 'inquiry-1',
+      status: 'reserved',
+      totalAmount: 99_990_000,
+    };
+    const twenty = Array.from({ length: 20 }, (_, index) => ({
+      amount: 0,
+      category: 'rice_cake',
+      id: `e-${index}`,
+      position: index,
+    }));
+    const tooLarge = serviceWith(reserved, []);
+    const tooMany = serviceWith(reserved, twenty);
+    const missing = serviceWith(reserved, []);
+    const line = { amount: 20000, category: 'rice_cake' as const };
+
+    const errors = await Promise.all([
+      thrownBy(() => tooLarge.service.addExpense(reservationId, line, tooLarge.tx as never)),
+      thrownBy(() => tooMany.service.addExpense(reservationId, line, tooMany.tx as never)),
+      thrownBy(() =>
+        missing.service.updateExpense(reservationId, 'e-x', line, missing.tx as never),
+      ),
+    ]);
+
+    expect(errors.map((error) => toDandelionError(error).toBody().error)).toEqual([
+      expect.objectContaining({
+        code: 'BUSINESS_RULE_VIOLATION',
+        details: { rule: 'total_amount_too_large' },
+      }),
+      expect.objectContaining({
+        code: 'BUSINESS_RULE_VIOLATION',
+        details: { rule: 'expense_limit_reached' },
+      }),
+      expect.objectContaining({ code: 'NOT_FOUND', details: { resource: 'expense' } }),
+    ]);
   });
 
   it('maps the reservation uniqueness conflict to ALREADY_EXISTS, other conflicts to STATE_CHANGED', () => {

@@ -7,12 +7,18 @@ import {
   type HttpException,
   NotFoundException,
 } from '@nestjs/common';
+import {
+  DEPOSIT_EXCEEDS_TOTAL_MESSAGE,
+  EXPENSES_EXCEED_TOTAL_MESSAGE,
+  TOO_MANY_EXPENSES_MESSAGE,
+  TOTAL_AMOUNT_TOO_LARGE_MESSAGE,
+} from '../../choidolsang/reservations/income';
 import { Prisma } from '../../generated/prisma/client';
-import { BALANCE_DUE_BEFORE_CONTRACT_MESSAGE } from '../../goodplace/contracts/dto/contract.dto';
 import {
   SCHEDULE_NOT_FOUND_MESSAGE,
   SCHEDULE_TAKEN_MESSAGE,
 } from '../../goodplace/common/meeting-schedules';
+import { BALANCE_DUE_BEFORE_CONTRACT_MESSAGE } from '../../goodplace/contracts/dto/contract.dto';
 
 export const DANDELION_ERRORS = {
   ALREADY_EXISTS: { message: '이미 등록되어 있습니다.', status: 409 },
@@ -99,6 +105,8 @@ export function invalidRequest(fields: string[] = []): DandelionError {
 // ('Listing is not in this meeting': 미팅 매물 빼기는 404, 기록의 관련 매물은 400 → 422).
 const NOT_FOUND_RESOURCES: Record<string, string> = {
   'Concept not found': 'concept',
+  // C14·C15: 연동 계층이 먼저 찾아 404를 내므로 보통은 오지 않는다(그사이 바뀐 경우 대비).
+  'Expense not found': 'expense',
   'Inquiry not found': 'inquiry',
   'Inquiry record not found': 'inquiryRecord',
   'Reservation not found': 'reservation',
@@ -123,7 +131,12 @@ const ALREADY_EXISTS_MESSAGES = new Set([
 
 const BUSINESS_RULES: Record<string, string> = {
   'Unknown concept': 'concept_not_selectable',
-  'depositAmount must not exceed totalAmount': 'deposit_exceeds_total',
+  [DEPOSIT_EXCEEDS_TOTAL_MESSAGE]: 'deposit_exceeds_total',
+  // C7: 지출이 있는 예약에 지출 합계보다 작은 최종 결제 금액(ADR-0029 결정 7-1)
+  [EXPENSES_EXCEED_TOTAL_MESSAGE]: 'expenses_exceed_total',
+  // C13~C15 지출 한 줄 변경(ADR-0029 결정 7-2)
+  [TOTAL_AMOUNT_TOO_LARGE_MESSAGE]: 'total_amount_too_large',
+  [TOO_MANY_EXPENSES_MESSAGE]: 'expense_limit_reached',
   'refundAmount must be between 0 and depositAmount': 'refund_out_of_range',
   // 굿플레이스
   'desiredPyeongMin must not exceed desiredPyeongMax': 'pyeong_range_invalid',
