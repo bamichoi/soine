@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -26,7 +27,7 @@ import type { InquiryDetail, InquiryListResponse } from './inquiries.service';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { ChoidolsangInquiriesService } from './inquiries.service';
 
-// 문의와 문의 로그 기록은 삭제하지 않는다. 수정만 할 수 있다.
+// 문의는 숨김 삭제만 한다(ADR-0030). 행·기록은 지우지 않고 되살리기는 없다.
 @Controller('admin/choidolsang/inquiries')
 @RequireAdminService('choidolsang')
 @UseGuards(AdminSessionGuard)
@@ -80,5 +81,12 @@ export class ChoidolsangInquiriesController {
   @Patch(':code')
   update(@Param('code') code: string, @Body() body: UpdateInquiryDto): Promise<InquiryDetail> {
     return this.inquiriesService.update(code, body);
+  }
+
+  /** 숨김 삭제(ADR-0030). 이미 숨긴 문의도 204. 사람이 확정해야 함: 데이터 삭제 규칙. */
+  @Delete(':code')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  remove(@Param('code') code: string): Promise<void> {
+    return this.inquiriesService.remove(code);
   }
 }

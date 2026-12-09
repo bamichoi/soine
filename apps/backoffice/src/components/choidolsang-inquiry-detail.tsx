@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Fragment, type ReactNode, useState } from 'react';
 import { DataLoader } from '@/components/data-loader';
+import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog';
 import {
   DetailHead,
   InfoGroup,
@@ -17,6 +18,7 @@ import { InquiryRejectDialog } from '@/components/inquiry-reject-dialog';
 import { InquiryStatusBadge } from '@/components/inquiry-status-badge';
 import { AdminApiError } from '@/lib/admin-auth-api';
 import {
+  deleteInquiry,
   formatInquiryDate,
   formatSeoulDateTime,
   getFirstLine,
@@ -24,6 +26,13 @@ import {
   type InquiryDetail,
   reopenInquiry,
 } from '@/lib/choidolsang-inquiries-api';
+import {
+  getInquiryActions,
+  getInquiryDeleteMessage,
+  INQUIRY_DELETE_NOT_FOUND_MESSAGE,
+  type InquiryAction,
+  isHiddenInquiry,
+} from '@/lib/choidolsang-inquiry-actions';
 import { formatRejection } from '@/lib/rejection-category';
 import {
   DANGER_BUTTON_CLASS_NAME,
@@ -60,16 +69,42 @@ type InquiryActionsProps = {
   onError: (message: string) => void;
 };
 
-// 제목 줄 오른쪽 버튼 (보조 → 위험 → 주).
-// 대기: [수정] [거절] [예약 진행] / 거절: [수정] [대기] [예약 진행] / 예약확정·취소: [수정] [예약 정보]
-// 문의는 삭제하지 않는다.
+/** [예약 정보]. 예약확정·취소 문의는 이어진 예약으로 간다. */
+function ReservationInfoButton({ reservationCode }: { reservationCode: string | null }) {
+  if (!reservationCode) {
+    return (
+      <button
+        className={PRIMARY_BUTTON_CLASS_NAME}
+        disabled
+        title="이어진 예약이 없습니다."
+        type="button"
+      >
+        예약 정보
+      </button>
+    );
+  }
+
+  return (
+    <Link
+      className={PRIMARY_BUTTON_CLASS_NAME}
+      href={`/choidolsang/reservations/${reservationCode}`}
+    >
+      예약 정보
+    </Link>
+  );
+}
+
+// 제목 줄 오른쪽 버튼 (보조 → 위험 → 주). 고르는 규칙은 getInquiryActions(ADR-0030).
+// 대기: [수정] [거절] [삭제] [예약 진행] / 거절: [수정] [대기] [삭제] [예약 진행] / 예약확정·취소: [수정] [삭제] [예약 정보]
+// 숨김 삭제한 문의는 읽기 전용: 예약확정·취소면 [예약 정보]만, 대기·거절이면 버튼 없음. '삭제됨' 표시는 하지 않는다.
+// 문의는 숨김 삭제만 한다. 행·기록·이어진 예약은 남고 되살리기는 없다. 사람이 확정해야 함: 데이터 삭제 규칙.
 function InquiryActions({ inquiry, onChange, onError }: InquiryActionsProps) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const listQuery = searchParams.toString();
   const querySuffix = listQuery ? `?${listQuery}` : '';
-  const [isRejectOpen, setIsRejectOpen] = useState(false);
+  const [dialog, setDialog] = useState<'reject' | 'delete' | null>(null);
   const [isReopening, setIsReopening] = useState(false);
-  const isClosed = inquiry.status === 'confirmed' || inquiry.status === 'cancelled';
 
   async function handleReopen() {
     onError('');
@@ -88,69 +123,81 @@ function InquiryActions({ inquiry, onChange, onError }: InquiryActionsProps) {
     }
   }
 
-  return (
-    <>
+  const buttons: Record<InquiryAction, ReactNode> = {
+    delete: (
+      <button
+        className={DANGER_BUTTON_CLASS_NAME}
+        onClick={() => setDialog('delete')}
+        type="button"
+      >
+        삭제
+      </button>
+    ),
+    edit: (
       <Link
         className={SECONDARY_BUTTON_CLASS_NAME}
         href={`${LIST_PATH}/${inquiry.code}/edit${querySuffix}`}
       >
         수정
       </Link>
-      {inquiry.status === 'pending' ? (
-        <button
-          className={DANGER_BUTTON_CLASS_NAME}
-          onClick={() => setIsRejectOpen(true)}
-          type="button"
-        >
-          거절
-        </button>
-      ) : null}
-      {inquiry.status === 'rejected' ? (
-        <button
-          className={SECONDARY_BUTTON_CLASS_NAME}
-          disabled={isReopening}
-          onClick={handleReopen}
-          type="button"
-        >
-          {isReopening ? '변경 중...' : '대기'}
-        </button>
-      ) : null}
-      {isClosed ? (
-        // 예약확정·취소 문의는 이어진 예약으로 간다.
-        inquiry.reservationCode ? (
-          <Link
-            className={PRIMARY_BUTTON_CLASS_NAME}
-            href={`/choidolsang/reservations/${inquiry.reservationCode}`}
-          >
-            예약 정보
-          </Link>
-        ) : (
-          <button
-            className={PRIMARY_BUTTON_CLASS_NAME}
-            disabled
-            title="이어진 예약이 없습니다."
-            type="button"
-          >
-            예약 정보
-          </button>
-        )
-      ) : (
-        <Link
-          className={PRIMARY_BUTTON_CLASS_NAME}
-          href={`/choidolsang/reservations/new?inquiry=${inquiry.code}`}
-        >
-          예약 진행
-        </Link>
-      )}
+    ),
+    reject: (
+      <button
+        className={DANGER_BUTTON_CLASS_NAME}
+        onClick={() => setDialog('reject')}
+        type="button"
+      >
+        거절
+      </button>
+    ),
+    reopen: (
+      <button
+        className={SECONDARY_BUTTON_CLASS_NAME}
+        disabled={isReopening}
+        onClick={handleReopen}
+        type="button"
+      >
+        {isReopening ? '변경 중...' : '대기'}
+      </button>
+    ),
+    reservationInfo: <ReservationInfoButton reservationCode={inquiry.reservationCode} />,
+    reserve: (
+      <Link
+        className={PRIMARY_BUTTON_CLASS_NAME}
+        href={`/choidolsang/reservations/new?inquiry=${inquiry.code}`}
+      >
+        예약 진행
+      </Link>
+    ),
+  };
+
+  return (
+    <>
+      {getInquiryActions(inquiry).map((action) => (
+        <Fragment key={action}>{buttons[action]}</Fragment>
+      ))}
 
       <InquiryRejectDialog
         code={inquiry.code}
-        isOpen={isRejectOpen}
-        onClose={() => setIsRejectOpen(false)}
+        isOpen={dialog === 'reject'}
+        onClose={() => setDialog(null)}
         onRejected={(rejected) => {
-          setIsRejectOpen(false);
+          setDialog(null);
           onChange(rejected);
         }}
+      />
+      <DeleteConfirmDialog
+        isOpen={dialog === 'delete'}
+        message={getInquiryDeleteMessage(inquiry.code, inquiry.reservationCode).map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+        notFoundMessage={INQUIRY_DELETE_NOT_FOUND_MESSAGE}
+        onClose={() => setDialog(null)}
+        onConfirm={async () => {
+          await deleteInquiry(inquiry.code);
+          router.push(`${LIST_PATH}${querySuffix}`);
+        }}
+        title="문의 삭제"
       />
     </>
   );
@@ -217,7 +264,11 @@ function InquiryBody({
         ) : null}
       </InfoSheet>
 
-      <InquiryContentLog inquiry={inquiry} onChange={onChange} />
+      <InquiryContentLog
+        inquiry={inquiry}
+        onChange={onChange}
+        readOnly={isHiddenInquiry(inquiry)}
+      />
     </article>
   );
 }

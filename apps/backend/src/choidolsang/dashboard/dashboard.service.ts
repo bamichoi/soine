@@ -33,7 +33,7 @@ type MonthRow = { month: number; total: number; converted: number; duplicateReje
 
 /**
  * 올해 1월 1일부터 이번 달 말까지 문의를 문의 날짜(inquiredOn, 한국 날짜) 달별로 센다.
- * - 숨김 삭제된 문의(deletedAt)는 뺀다.
+ * - 숨김 삭제된 문의(deletedAt)도 센다(ADR-0030). 사람이 확정해야 함: deletedAt 뜻 변경.
  * - 예약 행이 있으면 전환이다. 예약 상태는 보지 않으므로 취소환불된 예약도 전환으로 센다.
  *   (문의 하나에 예약 하나: reservations.inquiryId가 unique라 JOIN이 문의를 늘리지 않는다.)
  * - 거절(rejected)된 문의 중 거절 사유 종류가 일정 중복(schedule_conflict)인 것만 중복 거절로 센다(ADR-0025).
@@ -49,8 +49,7 @@ export function conversionQuery(start: string, end: string): Prisma.Sql {
       )::int AS "duplicateRejected"
     FROM "choidolsang"."inquiries" i
     LEFT JOIN "choidolsang"."reservations" r ON r."inquiryId" = i."id"
-    WHERE i."deletedAt" IS NULL
-      AND i."inquiredOn" >= ${start}::date
+    WHERE i."inquiredOn" >= ${start}::date
       AND i."inquiredOn" < ${end}::date
     GROUP BY 1
     ORDER BY 1

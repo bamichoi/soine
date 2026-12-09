@@ -192,7 +192,7 @@ describe('ChoidolsangInquiriesService', () => {
     });
     expect(mock.inquiry.findFirst).toHaveBeenCalledWith({
       include: INCLUDE,
-      where: { code: '7K3FQ9AM', deletedAt: null },
+      where: { code: '7K3FQ9AM' },
     });
   });
 
@@ -624,5 +624,108 @@ describe('ChoidolsangInquiriesService desired concept', () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(mock.inquiry.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChoidolsangInquiriesService hide (ADR-0030)', () => {
+  const HIDDEN_AT = new Date('2026-12-01T03:00:00.000Z');
+  let mock: ReturnType<typeof createPrismaMock>;
+
+  /** DB처럼 deletedAt 조건을 보는 가짜 문의 하나를 둔다. */
+  function useInquiry(row: Record<string, unknown> | null) {
+    const matches = (where: { deletedAt?: null }) =>
+      row !== null && !(where.deletedAt === null && row.deletedAt !== null);
+
+    mock.inquiry.findFirst.mockImplementation(((args: { where: { deletedAt?: null } }) =>
+      Promise.resolve(matches(args.where) ? row : null)) as never);
+    mock.inquiry.updateMany.mockImplementation(((args: { where: { deletedAt?: null } }) =>
+      Promise.resolve({ count: matches(args.where) ? 1 : 0 })) as never);
+  }
+
+  beforeEach(() => {
+    mock = createPrismaMock();
+  });
+
+  it.each([
+    'pending',
+    'rejected',
+    'reserved',
+    'cancelled',
+  ])('hides a %s inquiry by setting deletedAt only', async (status) => {
+    useInquiry({ ...INQUIRY, status });
+
+    await expect(mock.service.remove('7k3fq9am')).resolves.toBeUndefined();
+
+    expect(mock.inquiry.updateMany).toHaveBeenCalledTimes(1);
+    expect(mock.inquiry.updateMany).toHaveBeenCalledWith({
+      data: { deletedAt: expect.any(Date) },
+      where: { code: '7K3FQ9AM', deletedAt: null },
+    });
+    expect(mock.record.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('succeeds again without changing anything when the inquiry is already hidden', async () => {
+    useInquiry({ ...INQUIRY, deletedAt: HIDDEN_AT });
+
+    await expect(mock.service.remove('7K3FQ9AM')).resolves.toBeUndefined();
+
+    // 조건부 갱신은 아무 행도 바꾸지 않았다(처음 시각 유지). 있는지만 다시 본다.
+    expect(mock.inquiry.updateMany).toHaveBeenCalledTimes(1);
+    expect(mock.inquiry.findFirst).toHaveBeenCalledWith({
+      select: { id: true },
+      where: { code: '7K3FQ9AM' },
+    });
+  });
+
+  it('returns 404 for an unknown or malformed code', async () => {
+    useInquiry(null);
+
+    await expect(mock.service.remove('ZZZZZZZZ')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(mock.service.remove('../etc')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('keeps hidden inquiries out of the list and its total', async () => {
+    await mock.service.list({ field: 'all', q: '하늘', status: 'pending' });
+
+    const [[findArgs]] = mock.inquiry.findMany.mock.calls as unknown as [[{ where: object }]];
+    const [[countArgs]] = mock.inquiry.count.mock.calls as unknown as [[{ where: object }]];
+    expect(findArgs.where).toMatchObject({ deletedAt: null, status: 'pending' });
+    expect(countArgs.where).toEqual(findArgs.where);
+  });
+
+  it('still returns the detail of a hidden inquiry with deletedAt', async () => {
+    useInquiry({ ...INQUIRY, deletedAt: HIDDEN_AT, status: 'reserved' });
+
+    await expect(mock.service.findByCode('7K3FQ9AM')).resolves.toMatchObject({
+      code: '7K3FQ9AM',
+      deletedAt: '2026-12-01T03:00:00.000Z',
+      status: 'reserved',
+    });
+  });
+
+  it('returns deletedAt null for an inquiry that is not hidden', async () => {
+    await expect(mock.service.findByCode('7K3FQ9AM')).resolves.toMatchObject({ deletedAt: null });
+  });
+
+  it('keeps a hidden inquiry read-only: edit, records, reject and reopen are 404', async () => {
+    useInquiry({ ...INQUIRY, deletedAt: HIDDEN_AT });
+    const record = { content: '추가', recordedOn: '2026-12-02' };
+
+    await expect(
+      mock.service.update('7K3FQ9AM', { kakaoNickname: '바다맘' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(mock.service.addRecord('7K3FQ9AM', record)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(mock.service.updateRecord('7K3FQ9AM', 'record-1', record)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(mock.service.reject('7K3FQ9AM', { category: 'price' })).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(mock.service.reopen('7K3FQ9AM')).rejects.toBeInstanceOf(NotFoundException);
+
+    expect(mock.record.create).not.toHaveBeenCalled();
+    expect(mock.record.updateMany).not.toHaveBeenCalled();
   });
 });

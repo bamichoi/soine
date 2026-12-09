@@ -1,4 +1,5 @@
-import { requestAdminApi } from '@/lib/admin-auth-api';
+import { AdminApiError, requestAdminApi } from '@/lib/admin-auth-api';
+import { isHiddenInquiry } from '@/lib/choidolsang-inquiry-actions';
 import { DEFAULT_PAGE_SIZE, parsePageSize } from '@/lib/list-query';
 import type { RejectionCategory } from '@/lib/rejection-category';
 
@@ -63,6 +64,11 @@ export type InquiryDetail = Inquiry & {
   rejectionReason: string | null;
   /** 이 문의로 만든 예약의 예약 번호. 없으면 null */
   reservationCode: string | null;
+  /**
+   * 숨김 삭제 시각(ISO 8601). 숨기지 않았으면 null(ADR-0030).
+   * 화면에 글자로 보이지 않는다. 버튼을 고르는 데만 쓴다(숨긴 문의는 읽기 전용).
+   */
+  deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -175,6 +181,30 @@ export async function getInquiry(code: string): Promise<InquiryDetail> {
   const response = await requestAdminApi(`choidolsang/inquiries/${encodeURIComponent(code)}`);
 
   return (await response.json()) as InquiryDetail;
+}
+
+/**
+ * 고칠 수 있는 문의 상세. 수정 화면·예약 폼(?inquiry=)에서 쓴다.
+ * 숨김 삭제한 문의는 없는 문의와 같게 404로 본다(ADR-0030).
+ */
+export async function getEditableInquiry(code: string): Promise<InquiryDetail> {
+  const inquiry = await getInquiry(code);
+
+  if (isHiddenInquiry(inquiry)) {
+    throw new AdminApiError(404, 'Not Found');
+  }
+
+  return inquiry;
+}
+
+/**
+ * 문의를 숨김 삭제한다(ADR-0030). 문의 목록·검색에서만 빠지고 되살릴 수 없다.
+ * 이미 숨긴 문의도 성공(204)이고, 없는 문의 번호만 404다.
+ */
+export async function deleteInquiry(code: string): Promise<void> {
+  await requestAdminApi(`choidolsang/inquiries/${encodeURIComponent(code)}`, {
+    method: 'DELETE',
+  });
 }
 
 export type CreateInquiryInput = {

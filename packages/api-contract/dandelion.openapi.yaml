@@ -86,6 +86,13 @@ info:
     계약취소(G16, 수입에서 빠짐, 되살리기 없음)가 되돌릴 수 없다. 승인 카드에 되돌릴 수 없음을 표시한다.
     미팅 매물 빼기(G10)는 연결 행을 물리 삭제하지만 미팅 매물 더하기(G9)로 다시 이을 수 있다.
 
+    ## 숨김 삭제한 문의 (ADR-0030)
+    - 관리자가 백오피스에서 문의를 숨김 삭제할 수 있다. CDC에는 `inquiries` UPDATE(`deletedAt`, `updatedAt`)로 온다. DELETE가 아니다.
+    - `inquiries.deletedAt`에 값이 있으면 문의 목록·검색 답변에서는 빼고, 통계(예약 전환율·중복 예약률 등)에는 센다.
+      '삭제됨'이라고 따로 말하지 않는다. 이어진 예약은 그대로 유효하다(예약 목록·일정·매출에서 빼지 않는다). 되살리기는 없다.
+    - 숨긴 문의에 C2~C6을 보내면 404 `inquiry`. 숨긴 문의에 이어진 예약의 C7~C9·C13~C15는 된다.
+    - 문의 숨김 삭제 웹훅은 없다(백오피스에서만).
+
     ## 굿플레이스 값
     - 금액(rent, deposit, premium, desiredRent, maxDeposit, maxPremium, downPayment, balance, commission)은
       **만원 단위 정수**다(초이돌상은 원 단위).
@@ -1545,7 +1552,7 @@ components:
         | 400 | IDEMPOTENCY_KEY_REQUIRED | Idempotency-Key 없음·형식 틀림 |
         | 401 | UNAUTHORIZED | `details.reason`: missing_headers · timestamp_out_of_range · invalid_signature |
         | 403 | FORBIDDEN | `details.reason`: key_disabled · service_not_allowed · actor_not_allowed(직원 없음·그 서비스 권한 없음) |
-        | 404 | NOT_FOUND | `details.resource`: inquiry · inquiryRecord · reservation · expense(없음·다른 예약의 지출) · concept · customer · listing · meeting · record · meetingListing · contract · route |
+        | 404 | NOT_FOUND | `details.resource`: inquiry(없음·숨김 삭제) · inquiryRecord · reservation(없음) · expense(없음·다른 예약의 지출) · concept · customer · listing · meeting · record · meetingListing · contract · route |
         | 409 | STATE_CHANGED | 기대 상태·수정 시각이 다름(`details.currentStatus` 또는 `details.currentUpdatedAt`), 굿플레이스 서비스 규칙상 지금 상태와 맞지 않음(계약중·계약완료 매물 더하기, 계약 걸린 미팅 매물 빼기, 계약중·계약완료 매물로 계약 진행, 계약중 아닌 계약 수정) |
         | 409 | ALREADY_EXISTS | 문의에 이미 예약이 있음(`details.reservationId`), 같은 연락처의 굿플레이스 고객(`details.customerId`), 미팅에 계약중·계약완료 계약이 있음(`details.contractId`) |
         | 409 | IDEMPOTENCY_IN_PROGRESS | 같은 키 처리 중 (`Retry-After: 1`) |

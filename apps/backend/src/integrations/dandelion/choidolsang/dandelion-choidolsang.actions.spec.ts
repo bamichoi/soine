@@ -918,3 +918,130 @@ describe('DandelionChoidolsangActions concepts', () => {
     expect(concepts.remove).not.toHaveBeenCalled();
   });
 });
+
+// ADR-0030: 숨김 삭제한 문의. 문의 쪽(C2~C6)은 404 inquiry 그대로, 이어진 예약(C7~C9·C13~C15)은 그대로 다룬다.
+describe('DandelionChoidolsangActions hidden inquiry (ADR-0030)', () => {
+  const HIDDEN_ROW = { ...INQUIRY_ROW, deletedAt: new Date('2026-12-01T03:00:00.000Z') };
+  const RECORD_INPUT = { content: '추가', recordedOn: '2026-12-02' };
+
+  /** 숨긴 문의에 이어진 예약(예약중)을 잠글 수 있게 한다. */
+  function withHiddenInquiry() {
+    const context = setup();
+    context.tx.choidolsangInquiry.findUnique.mockResolvedValue(HIDDEN_ROW);
+    context.tx.choidolsangReservation.findUnique.mockResolvedValue({ inquiryId: INQUIRY_ID });
+
+    return context;
+  }
+
+  it.each([
+    [
+      'C2',
+      (c: ReturnType<typeof setup>) =>
+        c.actions.updateInquiry(c.txClient, INQUIRY_ID, {
+          desiredConceptId: null,
+          desiredReservationAt: null,
+          expectedUpdatedAt: UPDATED_AT.toISOString(),
+          kakaoNickname: null,
+          location: null,
+        }),
+    ],
+    [
+      'C3',
+      (c: ReturnType<typeof setup>) =>
+        c.actions.changeInquiryStatus(c.txClient, INQUIRY_ID, {
+          expectedStatus: 'pending',
+          rejectionCategory: 'other',
+          status: 'rejected',
+        }),
+    ],
+    [
+      'C4',
+      (c: ReturnType<typeof setup>) =>
+        c.actions.addInquiryRecord(c.txClient, INQUIRY_ID, RECORD_INPUT),
+    ],
+    [
+      'C5',
+      (c: ReturnType<typeof setup>) =>
+        c.actions.updateInquiryRecord(c.txClient, INQUIRY_ID, 'record-1', RECORD_INPUT),
+    ],
+    [
+      'C6',
+      (c: ReturnType<typeof setup>) =>
+        c.actions.createReservation(c.txClient, {
+          ...FIELDS,
+          expectedInquiryStatus: 'pending',
+          inquiryId: INQUIRY_ID,
+        }),
+    ],
+  ])('%s still answers 404 inquiry', async (_label, run) => {
+    const context = setup();
+    context.tx.choidolsangInquiry.findUnique.mockResolvedValue(HIDDEN_ROW);
+
+    const error = await errorOf(() => run(context));
+
+    expect([error.code, error.details]).toEqual(['NOT_FOUND', { resource: 'inquiry' }]);
+    expect(context.inquiries.update).not.toHaveBeenCalled();
+    expect(context.inquiries.reject).not.toHaveBeenCalled();
+    expect(context.inquiries.addRecord).not.toHaveBeenCalled();
+    expect(context.inquiries.updateRecord).not.toHaveBeenCalled();
+    expect(context.reservations.create).not.toHaveBeenCalled();
+  });
+
+  it('C7 updates the reservation of a hidden inquiry', async () => {
+    const { actions, reservations, txClient } = withHiddenInquiry();
+
+    await actions.updateReservation(txClient, RESERVATION_ID, {
+      ...FIELDS,
+      expectedUpdatedAt: UPDATED_AT.toISOString(),
+    });
+
+    expect(reservations.update).toHaveBeenCalled();
+  });
+
+  it('C8 completes the reservation of a hidden inquiry', async () => {
+    const { actions, reservations, txClient } = withHiddenInquiry();
+
+    await actions.changeReservationStatus(txClient, RESERVATION_ID, {
+      expectedStatus: 'reserved',
+      status: 'completed',
+    });
+
+    expect(reservations.complete).toHaveBeenCalledWith('7K3FQ9AM', txClient);
+  });
+
+  it('C9 cancels the reservation of a hidden inquiry, still locking the inquiry first', async () => {
+    const { actions, reservations, tx, txClient } = withHiddenInquiry();
+
+    await actions.changeReservationStatus(txClient, RESERVATION_ID, {
+      expectedStatus: 'reserved',
+      refundAmount: 0,
+      status: 'cancelled',
+    });
+
+    expect(reservations.cancel).toHaveBeenCalledWith('7K3FQ9AM', { refundAmount: 0 }, txClient);
+    const sql = tx.$executeRaw.mock.calls.map((call) => (call as unknown[])[0] as string[]);
+    expect(sql[0]!.join('')).toContain('"choidolsang"."inquiries"');
+    expect(sql[1]!.join('')).toContain('"choidolsang"."reservations"');
+  });
+
+  it('C13~C15 change expenses of the reservation of a hidden inquiry', async () => {
+    const { actions, reservations, txClient } = withHiddenInquiry();
+    const line = { amount: 30000, category: 'rice_cake' as const };
+
+    await actions.addReservationExpense(txClient, RESERVATION_ID, {
+      ...line,
+      expectedStatus: 'reserved',
+    });
+    await actions.updateReservationExpense(txClient, RESERVATION_ID, EXPENSE_ID, {
+      ...line,
+      expectedUpdatedAt: EXPENSE_UPDATED_AT.toISOString(),
+    });
+    await actions.deleteReservationExpense(txClient, RESERVATION_ID, EXPENSE_ID, {
+      expectedUpdatedAt: EXPENSE_UPDATED_AT.toISOString(),
+    });
+
+    expect(reservations.addExpense).toHaveBeenCalled();
+    expect(reservations.updateExpense).toHaveBeenCalled();
+    expect(reservations.removeExpense).toHaveBeenCalled();
+  });
+});
