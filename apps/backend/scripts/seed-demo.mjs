@@ -114,6 +114,12 @@ export const BUSINESS_TABLES = [
     table: 'reservations',
   },
   {
+    casts: { category: `${CS}."expense_category"` },
+    columns: ['id', 'reservationId', 'position', 'category', 'amount', 'createdAt', 'updatedAt'],
+    schema: 'choidolsang',
+    table: 'reservation_expenses',
+  },
+  {
     casts: { kind: `${CS}."notification_kind"` },
     columns: [
       'id',
@@ -2361,9 +2367,45 @@ function buildCompletedCancelCases(ctx, books) {
  * 넣을 데이터를 만든다. DB를 건드리지 않는다. 키는 "스키마.테이블", 값은 컬럼 이름을 키로 한 행 목록.
  * @param {{ now?: Date, seed?: number }} [options]
  */
+// 예약 지출(ADR-0029): 떡값 금액 후보
+const RICE_CAKE_AMOUNTS = [20_000, 30_000, 50_000];
+
+/**
+ * 예약 지출(떡값) 줄. 예약 넷 중 하나쯤에 1~2줄을 넣고, 그만큼 최종 결제 금액을 늘린다(최종 결제 금액은 지출 포함).
+ * 따로 시드한 난수로 맨 끝에 만들어, 지출 도입 전 데이터가 같은 시드에서 그대로 나오게 한다.
+ */
+function buildReservationExpenses(ctx, reservations) {
+  const expenses = [];
+  for (const reservation of reservations) {
+    if (!ctx.rng.chance(0.25)) {
+      continue;
+    }
+    const count = ctx.rng.chance(0.2) ? 2 : 1;
+    for (let position = 0; position < count; position += 1) {
+      const amount = ctx.rng.pick(RICE_CAKE_AMOUNTS);
+      reservation.totalAmount += amount;
+      expenses.push({
+        amount,
+        category: 'rice_cake',
+        createdAt: reservation.createdAt,
+        id: ctx.uuid(),
+        position,
+        reservationId: reservation.id,
+        updatedAt: reservation.createdAt,
+      });
+    }
+  }
+  return expenses;
+}
+
 export function buildDemoData({ now = new Date(), seed = DEFAULT_SEED } = {}) {
   const ctx = createContext(now, seed);
-  return { ...buildChoidolsang(ctx), ...buildGoodplace(ctx) };
+  const data = { ...buildChoidolsang(ctx), ...buildGoodplace(ctx) };
+  data['choidolsang.reservation_expenses'] = buildReservationExpenses(
+    createContext(now, seed + 1),
+    data['choidolsang.reservations'],
+  );
+  return data;
 }
 
 // ─────────────────────────────── DB 쓰기 ───────────────────────────────

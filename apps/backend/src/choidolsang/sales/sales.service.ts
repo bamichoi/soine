@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DEFAULT_PAGE_SIZE, type Pagination, toPagination } from '../../common/page-size';
 // biome-ignore lint/style/useImportType: NestJS needs the runtime value for dependency injection metadata.
 import { PrismaService } from '../../prisma/prisma.service';
+import { sumExpenses, toIncomeAmount } from '../reservations/income';
 import type { SalesItemsQueryDto, SalesPeriodQueryDto } from './dto/sales-query.dto';
 import {
   monthPeriod,
@@ -15,13 +16,13 @@ import {
 
 export type SalesSummary = {
   period: { kind: 'month' | 'year'; key: string };
-  /** 매출 합계 = 업무 완료 금액 + 취소 수익 */
+  /** 매출 합계 = 업무 완료 수입 + 취소 수익 */
   totalAmount: number;
   /** 업무 완료 건수 */
   count: number;
-  /** 업무 완료 건당 평균 (원, 반올림). 취소 수익은 넣지 않는다. 건수가 0이면 0 */
+  /** 업무 완료 건당 평균 수입 (원, 반올림). 취소 수익은 넣지 않는다. 건수가 0이면 0 */
   averageAmount: number;
-  /** 업무 완료된 예약의 최종 결제 금액 (완료 시각 기준) */
+  /** 업무 완료된 예약의 수입 = 최종 결제 금액 − 지출 합계 (완료 시각 기준, ADR-0029) */
   completed: { totalAmount: number; count: number };
   /** 취소 수익: 취소환불하며 돌려주지 않은 예약금 (취소 시각 기준, 0원 취소는 빼고 센다) */
   cancelRevenue: { totalAmount: number; count: number };
@@ -29,18 +30,18 @@ export type SalesSummary = {
   previousTotalAmount: number;
   /** 앞 기간 대비 증감률(%). 앞 기간 매출이 0이면 null */
   changeRate: number | null;
-  /** 예정 매출: 이 기간에 행사가 있는 예약중 예약 */
+  /** 예정 매출: 이 기간에 행사가 있는 예약중 예약의 수입 */
   expected: { totalAmount: number; count: number };
   /** 12개 달의 매출(취소 수익 포함)과 매출 건수 (월 보기: 최근 12개월, 연 보기: 그해 1~12월) */
   trend: { month: string; totalAmount: number; count: number }[];
-  /** 돌상 컨셉별 업무 완료 매출, 많은 순. 취소 수익은 넣지 않는다. */
+  /** 돌상 컨셉별 업무 완료 수입, 많은 순. 취소 수익은 넣지 않는다. */
   byConcept: {
     conceptId: string;
     name: string;
     isDeleted: boolean;
     count: number;
     totalAmount: number;
-    /** 이 기간 업무 완료 매출에서 차지하는 비중(%, 소수 첫째 자리) */
+    /** 이 기간 업무 완료 수입에서 차지하는 비중(%, 소수 첫째 자리) */
     share: number;
   }[];
 };
@@ -54,7 +55,7 @@ export type SalesItem = {
   eventAt: string;
   customerName: string;
   conceptName: string;
-  /** 매출 금액: 업무 완료는 최종 결제 금액, 취소는 취소 수익 */
+  /** 매출 금액: 업무 완료는 수입(최종 결제 금액 − 지출), 취소는 취소 수익 */
   amount: number;
 };
 
@@ -65,7 +66,26 @@ export type SalesItemsResponse = {
 
 type Range = { start: Date; end: Date };
 
-/** 업무 완료 매출: 완료를 누른 시각 기준 */
+/** 행마다 지출 금액을 함께 읽는다(수입 계산) */
+const EXPENSE_AMOUNTS = { select: { amount: true } } as const;
+
+/** 행 하나의 수입 = 최종 결제 금액 − 지출 합계 */
+function incomeOf(row: { totalAmount: number; expenses: { amount: number }[] }): number {
+  return toIncomeAmount(row.totalAmount, sumExpenses(row.expenses));
+}
+
+/** 합계 집계 결과에서 수입 합계 = 최종 결제 금액 합계 − 지출 합계 */
+function incomeSum(
+  reservations: { _sum: { totalAmount: number | null } },
+  expenses: { _sum: { amount: number | null } },
+): number {
+  return toIncomeAmount(reservations._sum.totalAmount ?? 0, expenses._sum.amount ?? 0);
+}
+
+/**
+ * 업무 완료 매출: 완료를 누른 시각 기준. 금액은 수입(최종 결제 금액 − 지출 합계)이다.
+ * 사람이 확정해야 함: 매출 정의 변경(ADR-0029 결정 4, ADR-0007 결정 1 개정, 2026-12-09 사용자 확정).
+ */
 function completedIn({ start, end }: Range) {
   return { completedAt: { gte: start, lt: end }, status: 'completed' as const };
 }
@@ -101,6 +121,11 @@ export class ChoidolsangSalesService {
     const before = previousPeriod(period);
     const trendRange = monthRange(months);
     const reservation = this.prisma.choidolsangReservation;
+    const expense = this.prisma.choidolsangReservationExpense;
+    const expectedWhere = {
+      eventAt: { gte: period.start, lt: period.end },
+      status: 'reserved' as const,
+    };
 
     const [
       completed,
@@ -111,6 +136,9 @@ export class ChoidolsangSalesService {
       completedTrendRows,
       cancelledTrendRows,
       conceptRows,
+      completedExpenses,
+      previousCompletedExpenses,
+      expectedExpenses,
     ] = await this.prisma.$transaction([
       reservation.aggregate({
         _count: true,
@@ -124,13 +152,9 @@ export class ChoidolsangSalesService {
       }),
       reservation.aggregate({ _sum: { totalAmount: true }, where: completedIn(before) }),
       reservation.aggregate({ _sum: { cancelRevenue: true }, where: cancelRevenueIn(before) }),
-      reservation.aggregate({
-        _count: true,
-        _sum: { totalAmount: true },
-        where: { eventAt: { gte: period.start, lt: period.end }, status: 'reserved' },
-      }),
+      reservation.aggregate({ _count: true, _sum: { totalAmount: true }, where: expectedWhere }),
       reservation.findMany({
-        select: { completedAt: true, totalAmount: true },
+        select: { completedAt: true, expenses: EXPENSE_AMOUNTS, totalAmount: true },
         where: completedIn(trendRange),
       }),
       reservation.findMany({
@@ -140,26 +164,34 @@ export class ChoidolsangSalesService {
       reservation.findMany({
         select: {
           concept: { select: { deletedAt: true, id: true, name: true } },
+          expenses: EXPENSE_AMOUNTS,
           totalAmount: true,
         },
         where: completedIn(period),
       }),
+      expense.aggregate({ _sum: { amount: true }, where: { reservation: completedIn(period) } }),
+      expense.aggregate({ _sum: { amount: true }, where: { reservation: completedIn(before) } }),
+      expense.aggregate({ _sum: { amount: true }, where: { reservation: expectedWhere } }),
     ]);
 
-    const completedAmount = completed._sum.totalAmount ?? 0;
+    const completedAmount = incomeSum(completed, completedExpenses);
     const cancelRevenueAmount = cancelled._sum.cancelRevenue ?? 0;
     const totalAmount = completedAmount + cancelRevenueAmount;
     const count = completed._count;
     const previousTotalAmount =
-      (previousCompleted._sum.totalAmount ?? 0) + (previousCancelled._sum.cancelRevenue ?? 0);
+      incomeSum(previousCompleted, previousCompletedExpenses) +
+      (previousCancelled._sum.cancelRevenue ?? 0);
     const trendRows = [
-      ...completedTrendRows.map((row) => ({ amount: row.totalAmount, at: row.completedAt })),
+      ...completedTrendRows.map((row) => ({ amount: incomeOf(row), at: row.completedAt })),
       ...cancelledTrendRows.map((row) => ({ amount: row.cancelRevenue ?? 0, at: row.cancelledAt })),
     ];
 
     return {
       averageAmount: count > 0 ? Math.round(completedAmount / count) : 0,
-      byConcept: this.groupByConcept(conceptRows, completedAmount),
+      byConcept: this.groupByConcept(
+        conceptRows.map((row) => ({ amount: incomeOf(row), concept: row.concept })),
+        completedAmount,
+      ),
       cancelRevenue: { count: cancelled._count, totalAmount: cancelRevenueAmount },
       changeRate:
         previousTotalAmount > 0
@@ -167,7 +199,7 @@ export class ChoidolsangSalesService {
           : null,
       completed: { count, totalAmount: completedAmount },
       count,
-      expected: { count: expected._count, totalAmount: expected._sum.totalAmount ?? 0 },
+      expected: { count: expected._count, totalAmount: incomeSum(expected, expectedExpenses) },
       period: { key: period.key, kind: period.kind },
       previousTotalAmount,
       totalAmount,
@@ -193,6 +225,7 @@ export class ChoidolsangSalesService {
       createdAt: true,
       customerName: true,
       eventAt: true,
+      expenses: EXPENSE_AMOUNTS,
       totalAmount: true,
     } as const;
     const [completedRows, cancelledRows] = await this.prisma.$transaction([
@@ -204,7 +237,7 @@ export class ChoidolsangSalesService {
     const toItem = (row: Row, status: SalesItem['status']) => ({
       createdAt: row.createdAt,
       item: {
-        amount: status === 'completed' ? row.totalAmount : (row.cancelRevenue ?? 0),
+        amount: status === 'completed' ? incomeOf(row) : (row.cancelRevenue ?? 0),
         code: row.code,
         conceptName: row.concept.name,
         customerName: row.customerName,
@@ -252,12 +285,12 @@ export class ChoidolsangSalesService {
   }
 
   private groupByConcept(
-    rows: { concept: { id: string; name: string; deletedAt: Date | null }; totalAmount: number }[],
+    rows: { concept: { id: string; name: string; deletedAt: Date | null }; amount: number }[],
     totalAmount: number,
   ): SalesSummary['byConcept'] {
     const byConcept = new Map<string, SalesSummary['byConcept'][number]>();
 
-    for (const { concept, totalAmount: amount } of rows) {
+    for (const { concept, amount } of rows) {
       const entry = byConcept.get(concept.id) ?? {
         conceptId: concept.id,
         count: 0,

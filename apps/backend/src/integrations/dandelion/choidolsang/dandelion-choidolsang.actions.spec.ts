@@ -1,5 +1,6 @@
 import type { ChoidolsangConceptsService } from '../../../choidolsang/concepts/concepts.service';
 import type { ChoidolsangInquiriesService } from '../../../choidolsang/inquiries/inquiries.service';
+import * as editPolicy from '../../../choidolsang/reservations/edit-policy';
 import type { ChoidolsangReservationsService } from '../../../choidolsang/reservations/reservations.service';
 import type { Transaction } from '../../../common/transaction';
 import { DandelionError } from '../dandelion-errors';
@@ -9,6 +10,26 @@ const INQUIRY_ID = '11111111-1111-4111-8111-111111111111';
 const RESERVATION_ID = '22222222-2222-4222-8222-222222222222';
 const CONCEPT_ID = '33333333-3333-4333-8333-333333333333';
 const UPDATED_AT = new Date('2026-11-30T01:02:03.123Z');
+const EXPENSE_ID = '44444444-4444-4444-8444-444444444444';
+const EXPENSE_UPDATED_AT = new Date('2026-12-09T01:02:03.456Z');
+
+/** 서비스 지출 한 줄 변경 결과(예약중, 떡값 30,000원 → 최종 결제 금액 330,000원) */
+const EXPENSE_LINE_RESULT = {
+  expense: {
+    amount: 30000,
+    category: 'rice_cake',
+    id: EXPENSE_ID,
+    updatedAt: '2026-12-09T01:02:04.000Z',
+  },
+  reservation: {
+    expenseAmount: 30000,
+    id: RESERVATION_ID,
+    incomeAmount: 300000,
+    status: 'reserved',
+    totalAmount: 330000,
+    updatedAt: '2026-12-09T01:02:04.000Z',
+  },
+};
 
 const INQUIRY_ROW = {
   code: '7K3FQ9AM',
@@ -89,6 +110,11 @@ function createTx() {
         }),
       ),
     },
+    choidolsangReservationExpense: {
+      findFirst: jest.fn(
+        (): Promise<unknown> => Promise.resolve({ updatedAt: EXPENSE_UPDATED_AT }),
+      ),
+    },
   };
 }
 
@@ -105,6 +131,18 @@ function setup() {
     updateRecord: jest.fn(() => Promise.resolve(DETAIL)),
   };
   const reservations = {
+    addExpense: jest.fn(() => Promise.resolve(EXPENSE_LINE_RESULT)),
+    removeExpense: jest.fn(() =>
+      Promise.resolve({
+        expense: null,
+        reservation: {
+          ...EXPENSE_LINE_RESULT.reservation,
+          expenseAmount: 0,
+          totalAmount: 300000,
+        },
+      }),
+    ),
+    updateExpense: jest.fn(() => Promise.resolve(EXPENSE_LINE_RESULT)),
     cancel: jest.fn(() =>
       Promise.resolve({
         ...RESERVATION,
@@ -480,6 +518,20 @@ describe('DandelionChoidolsangActions reservations', () => {
     );
   });
 
+  // ADR-0029: C7은 지출을 넘기지 않으므로 서비스가 지금 지출을 그대로 둔다.
+  it('C7 never passes expenses to the service', async () => {
+    const { actions, reservations, tx, txClient } = setup();
+    tx.choidolsangReservation.findUnique.mockResolvedValueOnce({ inquiryId: INQUIRY_ID });
+
+    await actions.updateReservation(txClient, RESERVATION_ID, {
+      ...FIELDS,
+      expectedUpdatedAt: UPDATED_AT.toISOString(),
+    });
+
+    const calls = reservations.update.mock.calls as unknown as [string, object, unknown][];
+    expect(calls[0]?.[1]).not.toHaveProperty('expenses');
+  });
+
   it('C7 replaces extraComponents with an empty list when [] is sent', async () => {
     const { actions, reservations, tx, txClient } = setup();
     tx.choidolsangReservation.findUnique.mockResolvedValueOnce({ inquiryId: INQUIRY_ID });
@@ -554,6 +606,221 @@ describe('DandelionChoidolsangActions reservations', () => {
     );
 
     expect(error.code).toBe('INVALID_TRANSITION');
+  });
+});
+
+describe('DandelionChoidolsangActions reservation expenses (ADR-0029 결정 7-2)', () => {
+  /** 잠근 예약의 상태를 정한다 */
+  function withStatus(status: string) {
+    const context = setup();
+    context.tx.choidolsangReservation.findUnique.mockResolvedValueOnce({ inquiryId: INQUIRY_ID });
+    context.tx.choidolsangReservation.findUniqueOrThrow.mockResolvedValueOnce({
+      code: '7K3FQ9AM',
+      id: RESERVATION_ID,
+      inquiryId: INQUIRY_ID,
+      status,
+      updatedAt: UPDATED_AT,
+    });
+    return context;
+  }
+
+  const LINE = { amount: 30000, category: 'rice_cake' as const };
+  const LINE_DATA = {
+    amount: 30000,
+    category: 'rice_cake',
+    expenseAmount: 30000,
+    expenseId: EXPENSE_ID,
+    expenseUpdatedAt: '2026-12-09T01:02:04.000Z',
+    incomeAmount: 300000,
+    reservationId: RESERVATION_ID,
+    reservationStatus: 'reserved',
+    reservationUpdatedAt: '2026-12-09T01:02:04.000Z',
+    totalAmount: 330000,
+  };
+
+  it('C13 adds a line through the service and reports the new id and amounts', async () => {
+    const { actions, reservations, txClient } = withStatus('reserved');
+    const result = await actions.addReservationExpense(txClient, RESERVATION_ID, {
+      ...LINE,
+      expectedStatus: 'reserved',
+    });
+
+    // 연동 전용 필드(expectedStatus)는 서비스에 넘기지 않는다.
+    expect(reservations.addExpense).toHaveBeenCalledWith(RESERVATION_ID, LINE, txClient);
+    expect(result).toEqual({ data: LINE_DATA });
+  });
+
+  it('C13 accepts a completed reservation while the edit policy allows it', async () => {
+    const { actions, reservations, txClient } = withStatus('completed');
+
+    await actions.addReservationExpense(txClient, RESERVATION_ID, {
+      ...LINE,
+      expectedStatus: 'completed',
+    });
+
+    expect(reservations.addExpense).toHaveBeenCalled();
+  });
+
+  it('C13 answers 409 with currentStatus when expectedStatus differs', async () => {
+    const { actions, reservations, txClient } = withStatus('completed');
+    const error = await errorOf(() =>
+      actions.addReservationExpense(txClient, RESERVATION_ID, {
+        ...LINE,
+        expectedStatus: 'reserved',
+      }),
+    );
+
+    expect([error.code, error.details]).toEqual(['STATE_CHANGED', { currentStatus: 'completed' }]);
+    expect(reservations.addExpense).not.toHaveBeenCalled();
+  });
+
+  it('C13 answers 422 INVALID_TRANSITION for a cancelled reservation', async () => {
+    const { actions, reservations, txClient } = withStatus('cancelled');
+    const error = await errorOf(() =>
+      actions.addReservationExpense(txClient, RESERVATION_ID, {
+        ...LINE,
+        expectedStatus: 'cancelled',
+      }),
+    );
+
+    expect([error.code, error.details]).toEqual([
+      'INVALID_TRANSITION',
+      { currentStatus: 'cancelled' },
+    ]);
+    expect(reservations.addExpense).not.toHaveBeenCalled();
+  });
+
+  it('C13 answers 422 for a completed reservation once the edit policy is reverted', async () => {
+    const policy = jest
+      .spyOn(editPolicy, 'isEditableReservationStatus')
+      .mockImplementation((status) => status === 'reserved');
+    const { actions, txClient } = withStatus('completed');
+    const error = await errorOf(() =>
+      actions.addReservationExpense(txClient, RESERVATION_ID, {
+        ...LINE,
+        expectedStatus: 'completed',
+      }),
+    );
+
+    expect(error.code).toBe('INVALID_TRANSITION');
+    policy.mockRestore();
+  });
+
+  it('C14 locks the inquiry, the reservation, then the expense line (lock order)', async () => {
+    const { actions, reservations, tx, txClient } = withStatus('reserved');
+    const result = await actions.updateReservationExpense(txClient, RESERVATION_ID, EXPENSE_ID, {
+      ...LINE,
+      expectedUpdatedAt: EXPENSE_UPDATED_AT.toISOString(),
+    });
+
+    const sql = tx.$executeRaw.mock.calls.map((call) => (call as unknown[])[0] as string[]);
+    expect(sql.map((parts) => parts.join(''))).toEqual([
+      expect.stringContaining('"choidolsang"."inquiries"'),
+      expect.stringContaining('"choidolsang"."reservations"'),
+      expect.stringContaining('"choidolsang"."reservation_expenses"'),
+    ]);
+    expect(tx.choidolsangReservationExpense.findFirst).toHaveBeenCalledWith({
+      select: { updatedAt: true },
+      where: { id: EXPENSE_ID, reservationId: RESERVATION_ID },
+    });
+    expect(reservations.updateExpense).toHaveBeenCalledWith(
+      RESERVATION_ID,
+      EXPENSE_ID,
+      LINE,
+      txClient,
+    );
+    expect(result).toEqual({ data: LINE_DATA });
+  });
+
+  it('C14 answers 409 with the line updatedAt when expectedUpdatedAt is stale', async () => {
+    const { actions, reservations, txClient } = withStatus('reserved');
+    const error = await errorOf(() =>
+      actions.updateReservationExpense(txClient, RESERVATION_ID, EXPENSE_ID, {
+        ...LINE,
+        expectedUpdatedAt: UPDATED_AT.toISOString(),
+      }),
+    );
+
+    expect([error.code, error.details]).toEqual([
+      'STATE_CHANGED',
+      { currentUpdatedAt: EXPENSE_UPDATED_AT.toISOString() },
+    ]);
+    expect(reservations.updateExpense).not.toHaveBeenCalled();
+  });
+
+  it('C14 and C15 answer 404 expense for a line of another reservation', async () => {
+    const update = withStatus('reserved');
+    update.tx.choidolsangReservationExpense.findFirst.mockResolvedValueOnce(null);
+    const remove = withStatus('reserved');
+    remove.tx.choidolsangReservationExpense.findFirst.mockResolvedValueOnce(null);
+    const expected = EXPENSE_UPDATED_AT.toISOString();
+
+    const errors = [
+      await errorOf(() =>
+        update.actions.updateReservationExpense(update.txClient, RESERVATION_ID, EXPENSE_ID, {
+          ...LINE,
+          expectedUpdatedAt: expected,
+        }),
+      ),
+      await errorOf(() =>
+        remove.actions.deleteReservationExpense(remove.txClient, RESERVATION_ID, EXPENSE_ID, {
+          expectedUpdatedAt: expected,
+        }),
+      ),
+    ];
+
+    expect(errors.map((error) => [error.code, error.details])).toEqual([
+      ['NOT_FOUND', { resource: 'expense' }],
+      ['NOT_FOUND', { resource: 'expense' }],
+    ]);
+    expect(update.reservations.updateExpense).not.toHaveBeenCalled();
+    expect(remove.reservations.removeExpense).not.toHaveBeenCalled();
+  });
+
+  it('C14 answers 404 reservation before looking at the line', async () => {
+    const { actions, tx, txClient } = setup();
+    const error = await errorOf(() =>
+      actions.updateReservationExpense(txClient, RESERVATION_ID, EXPENSE_ID, {
+        ...LINE,
+        expectedUpdatedAt: EXPENSE_UPDATED_AT.toISOString(),
+      }),
+    );
+
+    expect(error.details).toEqual({ resource: 'reservation' });
+    expect(tx.choidolsangReservationExpense.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('C15 deletes the line and reports deleted with the new amounts', async () => {
+    const { actions, reservations, txClient } = withStatus('reserved');
+    const result = await actions.deleteReservationExpense(txClient, RESERVATION_ID, EXPENSE_ID, {
+      expectedUpdatedAt: EXPENSE_UPDATED_AT.toISOString(),
+    });
+
+    expect(reservations.removeExpense).toHaveBeenCalledWith(RESERVATION_ID, EXPENSE_ID, txClient);
+    expect(result).toEqual({
+      data: {
+        deleted: true,
+        expenseAmount: 0,
+        expenseId: EXPENSE_ID,
+        incomeAmount: 300000,
+        reservationId: RESERVATION_ID,
+        reservationStatus: 'reserved',
+        reservationUpdatedAt: '2026-12-09T01:02:04.000Z',
+        totalAmount: 300000,
+      },
+    });
+  });
+
+  it('C15 answers 422 INVALID_TRANSITION for a cancelled reservation', async () => {
+    const { actions, reservations, txClient } = withStatus('cancelled');
+    const error = await errorOf(() =>
+      actions.deleteReservationExpense(txClient, RESERVATION_ID, EXPENSE_ID, {
+        expectedUpdatedAt: EXPENSE_UPDATED_AT.toISOString(),
+      }),
+    );
+
+    expect(error.code).toBe('INVALID_TRANSITION');
+    expect(reservations.removeExpense).not.toHaveBeenCalled();
   });
 });
 

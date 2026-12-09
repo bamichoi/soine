@@ -122,16 +122,17 @@ describeWithDatabase('choidolsang direct reservation with a real database (ADR-0
   });
 
   it('keeps neither the inquiry nor the reservation when the reservation fails', async () => {
-    const before = await prisma.choidolsangInquiry.count();
+    // 다른 통합 시험 파일이 같은 DB에 동시에 문의를 만들 수 있어 전체 수가 아니라 이 시험의 닉네임으로 센다.
+    const nickname = `실패 ${tag}`;
 
     // 예약자 성함이 열 길이(100자)를 넘어 예약 INSERT가 실패한다. 문의 INSERT도 함께 되돌아가야 한다.
     await expect(
       reservations.createDirect({
         ...fields({ customerName: `${tag}${'가'.repeat(120)}` }),
-        kakaoNickname: `실패 ${tag}`,
+        kakaoNickname: nickname,
       }),
     ).rejects.toThrow();
-    expect(await prisma.choidolsangInquiry.count()).toBe(before);
+    expect(await prisma.choidolsangInquiry.count({ where: { kakaoNickname: nickname } })).toBe(0);
   });
 
   it('counts direct reservations and schedule-registered customers in the dashboard', async () => {
