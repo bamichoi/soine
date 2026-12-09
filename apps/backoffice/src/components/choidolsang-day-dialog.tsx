@@ -9,8 +9,8 @@ import { formatDayHeadingFrom } from '@/lib/calendar';
 import { toSeoulDateAndTime } from '@/lib/choidolsang-inquiries-api';
 import type { ReservationCalendarItem } from '@/lib/choidolsang-reservations-api';
 import {
+  SCHEDULE_ENTRY_CHOICES,
   SCHEDULE_ENTRY_LABELS,
-  SCHEDULE_ENTRY_TYPES,
   scheduleEntryHref,
 } from '@/lib/choidolsang-schedule-links';
 import { formatPhone } from '@/lib/phone';
@@ -119,7 +119,7 @@ function DayReservationList({
   );
 }
 
-/** 남길 일 세 줄: 돌잔치 예약 일정 / 거절한 고객 / 예약하지 않은 고객. 고르면 등록 폼 페이지로 간다. */
+/** 남길 일: 돌잔치 예약 일정 / 예약하지 않은 고객(거절한 고객은 숨김). 고르면 등록 폼 페이지로 간다. */
 function ChooseStep({
   date,
   firstRef,
@@ -129,7 +129,7 @@ function ChooseStep({
 }) {
   return (
     <ul className="flex flex-col gap-2">
-      {SCHEDULE_ENTRY_TYPES.map((type, index) => (
+      {SCHEDULE_ENTRY_CHOICES.map((type, index) => (
         <li key={type}>
           <Link
             className={CHOICE_CLASS_NAME}

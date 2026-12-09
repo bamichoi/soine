@@ -5,6 +5,12 @@ import { parseDateKey } from './calendar.ts';
 export const SCHEDULE_ENTRY_TYPES = ['reservation', 'rejected', 'pending'] as const;
 export type ScheduleEntryType = (typeof SCHEDULE_ENTRY_TYPES)[number];
 
+/**
+ * 날짜 창 `일정 등록`에 보이는 선택지. 거절한 고객 등록은 2026-12-09 사용자 요청으로 숨겼다.
+ * 주소(?type=rejected)와 폼은 그대로 열린다. 다시 보이려면 여기에 'rejected'를 되돌린다.
+ */
+export const SCHEDULE_ENTRY_CHOICES: readonly ScheduleEntryType[] = ['reservation', 'pending'];
+
 /** 고객으로 남기는 두 가지(문의 상태로 저장). 저장 뒤 일정 화면에 확인 한 줄을 띄운다. */
 export type ScheduleCustomerType = Exclude<ScheduleEntryType, 'reservation'>;
 

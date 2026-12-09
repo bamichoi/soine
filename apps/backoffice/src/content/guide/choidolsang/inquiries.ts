@@ -2,9 +2,9 @@ import type { GuideArticlePart } from '@/content/guide/types';
 
 // 화면 코드(choidolsang-inquiry-table.tsx, -detail.tsx, -form.tsx, inquiry-reject-dialog.tsx)를 읽고 쓴 글.
 // 근거: ADR-0004, ADR-0006, ADR-0024(카카오톡 닉네임), ADR-0025(거절 사유 종류), ADR-0028.
-// 문의 메뉴는 숨겼고 이 글도 목차에서 뺐다(registry.ts GUIDE_UNLISTED_SLUGS). 문의 주소의 도움말 버튼이 이 글을 연다.
+// 문의 메뉴는 ADR-0028에서 숨겼다가 2026-12-09에 다시 보인다. 이 글도 목차에 다시 넣었다.
 export const choidolsangInquiriesGuide: GuideArticlePart = {
-  checkedOn: '2026-12-02',
+  checkedOn: '2026-12-09',
   intro: '고객이 남긴 돌상 문의를 기록으로 쌓고, 거절하거나 예약으로 넘겨요.',
   scope: 'choidolsang',
   sections: [

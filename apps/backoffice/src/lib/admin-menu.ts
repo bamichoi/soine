@@ -27,8 +27,8 @@ export const ADMIN_MENUS: Record<AdminService, AdminMenuItem[]> = {
   choidolsang: [
     { href: '/choidolsang/dashboard', icon: 'layout-dashboard', label: '대시보드' },
     { href: '/choidolsang/schedule', icon: 'calendar', label: '일정' },
-    // 일정에서 바로 남기므로 메뉴에서 숨긴다(ADR-0028). 주소·화면·API는 그대로 둔다.
-    { hidden: true, href: '/choidolsang/inquiries', icon: 'message', label: '문의' },
+    // ADR-0028에서 숨겼다가 2026-12-09 사용자 요청으로 다시 보인다.
+    { href: '/choidolsang/inquiries', icon: 'message', label: '문의' },
     { href: '/choidolsang/reservations', icon: 'clipboard-check', label: '예약' },
     { href: '/choidolsang/agent', icon: 'bot', label: '에이전트' },
     // '기타' 묶음 (2026-12-02 사용자 결정). 기본 접힘.
