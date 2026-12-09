@@ -135,7 +135,7 @@ export class DandelionChoidolsangActions {
 
   // ─── 잠금 ───
 
-  /** 문의 행을 잠그고 읽는다. 없거나 숨김 삭제됐으면 404. */
+  /** 문의 행을 잠그고 읽는다. 없거나 숨김 삭제됐으면 404(C2~C6, ADR-0030에서도 그대로). */
   private async lockInquiry(tx: Transaction, inquiryId: string) {
     await tx.$executeRaw`SELECT 1 FROM "choidolsang"."inquiries" WHERE "id" = ${inquiryId}::uuid FOR UPDATE`;
     const inquiry = await tx.choidolsangInquiry.findUnique({
@@ -150,7 +150,11 @@ export class DandelionChoidolsangActions {
     return inquiry;
   }
 
-  /** 예약 행을 잠그고 읽는다. 예약을 만든 문의가 숨김 삭제됐으면 그 예약도 없는 것으로 본다. */
+  /**
+   * 예약 행을 잠그고 읽는다. 없으면 404.
+   * 예약을 만든 문의가 숨김 삭제됐어도 예약은 그대로 다룬다(ADR-0030, 백오피스와 같음).
+   * 사람이 확정해야 함: 단델리온 동작 변경(C7~C9·C13~C15, 예전에는 404 reservation).
+   */
   private async lockReservation(tx: Transaction, reservationId: string) {
     const head = await tx.choidolsangReservation.findUnique({
       select: { inquiryId: true },
@@ -163,15 +167,6 @@ export class DandelionChoidolsangActions {
 
     // 잠금 순서: 문의 → 예약 (예약 만들기·취소와 같다)
     await tx.$executeRaw`SELECT 1 FROM "choidolsang"."inquiries" WHERE "id" = ${head.inquiryId}::uuid FOR UPDATE`;
-    const inquiry = await tx.choidolsangInquiry.findUnique({
-      select: { deletedAt: true },
-      where: { id: head.inquiryId },
-    });
-
-    if (!inquiry || inquiry.deletedAt) {
-      throw notFound('reservation');
-    }
-
     await tx.$executeRaw`SELECT 1 FROM "choidolsang"."reservations" WHERE "id" = ${reservationId}::uuid FOR UPDATE`;
 
     return tx.choidolsangReservation.findUniqueOrThrow({

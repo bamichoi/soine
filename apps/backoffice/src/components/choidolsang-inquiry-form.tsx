@@ -12,7 +12,7 @@ import {
   CREATABLE_INQUIRY_STATUSES,
   type CreateInquiryInput,
   createInquiry,
-  getInquiry,
+  getEditableInquiry,
   getSeoulToday,
   INQUIRY_CONTENT_MAX_LENGTH,
   INQUIRY_SHORT_TEXT_MAX_LENGTH,
@@ -451,7 +451,7 @@ export function ChoidolsangInquiryForm({ inquiry, schedule }: ChoidolsangInquiry
 /** 문의를 불러와 수정 폼을 보여 준다. */
 export function ChoidolsangInquiryEditForm({ code }: { code: string }) {
   return (
-    <DataLoader load={getInquiry} loadKey={code} noun="문의">
+    <DataLoader load={getEditableInquiry} loadKey={code} noun="문의">
       {(inquiry) => <ChoidolsangInquiryForm inquiry={inquiry} />}
     </DataLoader>
   );

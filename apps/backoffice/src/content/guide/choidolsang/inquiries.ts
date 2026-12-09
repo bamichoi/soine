@@ -1,7 +1,7 @@
 import type { GuideArticlePart } from '@/content/guide/types';
 
 // 화면 코드(choidolsang-inquiry-table.tsx, -detail.tsx, -form.tsx, inquiry-reject-dialog.tsx)를 읽고 쓴 글.
-// 근거: ADR-0004, ADR-0006, ADR-0024(카카오톡 닉네임), ADR-0025(거절 사유 종류), ADR-0028.
+// 근거: ADR-0004, ADR-0006, ADR-0024(카카오톡 닉네임), ADR-0025(거절 사유 종류), ADR-0028, ADR-0030(문의 숨김 삭제).
 // 문의 메뉴는 ADR-0028에서 숨겼다가 2026-12-09에 다시 보인다. 이 글도 목차에 다시 넣었다.
 export const choidolsangInquiriesGuide: GuideArticlePart = {
   checkedOn: '2026-12-09',
@@ -11,7 +11,7 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
     {
       cautions: [
         '예약확정과 취소는 직접 고르지 않아요. 예약을 만들면 예약확정, 그 예약을 취소하면 취소로 저절로 바뀌어요.',
-        '문의는 지우지 않아요.',
+        '지운 문의는 목록과 검색에 보이지 않아요. 대시보드 숫자에는 그대로 들어가요.',
       ],
       does: [
         '모든 문의를 문의 날짜가 최근인 것부터 보여 줘요.',
@@ -66,7 +66,14 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
       title: '문의',
     },
     {
-      callouts: [{ text: '문의 내용 기록은 지울 수 없어요. 고치기만 할 수 있어요.', tone: 'note' }],
+      callouts: [
+        { text: '문의 내용 기록은 지울 수 없어요. 고치기만 할 수 있어요.', tone: 'note' },
+        // 사람이 확정해야 함: 데이터 삭제 규칙 (ADR-0030)
+        {
+          text: '지운 문의는 되살릴 수 없어요. 목록과 검색에서만 빠지고, 대시보드 숫자와 이어진 예약은 그대로 남아요.',
+          tone: 'warning',
+        },
+      ],
       cautions: [
         '`거절`은 대기인 문의에만, `대기`는 거절인 문의에만 보여요.',
         '예약확정이나 취소인 문의에는 `예약 진행` 대신 `예약 정보`가 보여요. 누르면 이어진 예약으로 가요.',
@@ -74,7 +81,7 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
       ],
       does: [
         '문의 하나의 희망 예약 정보와 문의 내용 기록을 한곳에서 봐요. 제목은 문의 내용의 첫 줄이에요.',
-        '기록을 더하고, 거절하거나 다시 대기로 돌리고, 예약을 시작해요.',
+        '기록을 더하고, 거절하거나 다시 대기로 돌리고, 예약을 시작해요. 잘못 만든 문의는 지울 수 있어요.',
       ],
       related: ['reservations', 'concepts'],
       screen: 'detail',
@@ -106,6 +113,14 @@ export const choidolsangInquiriesGuide: GuideArticlePart = {
             '예약 확정 화면에서 내용을 채우고 `예약 확정`을 눌러요. 예약 설명의 예약 확정 · 예약 수정 절을 보세요.',
           ],
           title: '예약 시작하기',
+        },
+        {
+          steps: [
+            '제목 줄의 `삭제`를 눌러요. 어느 상태의 문의든, 예약이 이어진 문의도 지울 수 있어요.',
+            '확인 창에서 `삭제`를 누르면 문의 목록으로 돌아가요. 지운 문의는 목록과 검색에 보이지 않아요.',
+            '이어진 예약은 예약 메뉴에 그대로 있고, 예약 상세의 문의 내용도 그대로 보여요.',
+          ],
+          title: '문의 지우기',
         },
       ],
       terms: [

@@ -152,7 +152,7 @@ model ChoidolsangInquiry {
   rejectionCategory    ChoidolsangRejectionCategory?
   /// 거절 사유. 거절(rejected) 상태일 때만 값이 있다.
   rejectionReason      String?                       @db.Text
-  /// 숨김 삭제 시각. 값이 있으면 목록·상세에서 보이지 않는다.
+  /// 숨김 삭제 시각. 값이 있으면 문의 목록·검색에서만 빠진다(ADR-0030). 되살리기 없음.
   deletedAt            DateTime?                     @db.Timestamptz(3)
   createdAt            DateTime                      @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime                      @updatedAt @db.Timestamptz(3)
@@ -194,7 +194,7 @@ model ChoidolsangConcept {
   components String[]  @default([])
   /// 가격 (원, 필수)
   price      Int
-  /// 숨김 삭제 시각. 값이 있으면 목록·상세에서 보이지 않는다.
+  /// 숨김 삭제 시각. 값이 있으면 문의 목록·검색에서만 빠진다(ADR-0030). 되살리기 없음.
   deletedAt  DateTime? @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
