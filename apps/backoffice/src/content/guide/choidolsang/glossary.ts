@@ -2,7 +2,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 
 // 초이돌상 용어 (기획 문서 4-4 초이돌상). 공통 용어(common/glossary.ts) 뒤에 이어 붙는다.
 // '잔금'은 굿플레이스와 뜻이 다르다. 굿플레이스 용어를 섞지 않는다.
-// 문의는 메뉴에서 숨겨 '예전 화면 이름'으로만 남긴다(ADR-0028).
+// 문의 메뉴는 ADR-0028에서 숨겼다가 2026-12-09에 다시 보인다.
 export const choidolsangGlossaryGuide: GuideArticlePart = {
   checkedOn: '2026-12-09',
   intro: '초이돌상 화면에 나오는 말이에요.',
@@ -11,13 +11,12 @@ export const choidolsangGlossaryGuide: GuideArticlePart = {
     {
       terms: [
         {
-          meaning:
-            '일정 날짜 창에서 돌잔치 예약 일정, 거절한 고객, 예약하지 않은 고객을 남기는 버튼이에요.',
+          meaning: '일정 날짜 창에서 돌잔치 예약 일정이나 예약하지 않은 고객을 남기는 버튼이에요.',
           term: '일정 등록',
         },
         {
           meaning:
-            '예약을 받지 못한 고객이에요. 거절 사유 종류를 골라 남겨요. 달력에는 보이지 않아요.',
+            '예약을 받지 못한 고객이에요. `문의` 상세에서 `거절`을 누르고 거절 사유 종류를 골라요. 달력에는 보이지 않아요.',
           term: '거절한 고객',
         },
         {
@@ -40,7 +39,7 @@ export const choidolsangGlossaryGuide: GuideArticlePart = {
         },
         {
           meaning:
-            '예전 화면 이름이에요. 지금은 일정에서 남긴 고객이 뒤에서 문의로 쌓이고, 대시보드 숫자에 들어가요.',
+            '고객이 남긴 돌상 문의예요. `문의` 메뉴에서 보고, 일정에서 남긴 고객도 문의로 쌓여 대시보드 숫자에 들어가요.',
           term: '문의',
         },
         { meaning: '예약마다 붙는 8자리 번호예요.', term: '예약 번호' },

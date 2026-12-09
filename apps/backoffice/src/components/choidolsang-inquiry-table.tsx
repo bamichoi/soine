@@ -147,7 +147,6 @@ function getMobileCard(inquiry: Inquiry): ListMobileCard {
   return {
     badges: <InquiryStatusBadge status={inquiry.status} />,
     details: [
-      inquiry.kakaoNickname,
       // 날짜가 둘이라 무슨 날짜인지 글로 붙인다(사용자 요청).
       inquiry.desiredReservationAt ? `희망 예약 ${formatDesiredReservationAt(inquiry)}` : null,
       inquiry.location,
@@ -155,7 +154,8 @@ function getMobileCard(inquiry: Inquiry): ListMobileCard {
         <DesiredConceptName concept={inquiry.desiredConcept} key="concept" />
       ) : null,
     ],
-    meta: `문의일 ${formatInquiryDate(inquiry.inquiredOn)}`,
+    // 카톡 닉네임은 문의일 옆에 붙인다. 없으면 '미입력'(사용자 요청 2026-12-09).
+    meta: `문의일 ${formatInquiryDate(inquiry.inquiredOn)} · 카톡 닉네임: ${inquiry.kakaoNickname || '미입력'}`,
     title: getFirstLine(inquiry.content) || EMPTY_VALUE,
   };
 }
