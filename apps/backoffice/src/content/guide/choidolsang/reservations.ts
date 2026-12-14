@@ -5,7 +5,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 // 임시(ADR-0029 결정 5): 완료 예약 수정을 되돌리면 '지금 잠시'가 들어간 문장을 지우고 예전 문장으로 되돌린다.
 // 담당자 이름은 기획 문서 4-3과 Issue #30 수락 기준에 따라 적지 않는다(담당자 목록에서 고른다고만 쓴다).
 export const choidolsangReservationsGuide: GuideArticlePart = {
-  checkedOn: '2026-12-09',
+  checkedOn: '2026-12-14',
   intro:
     '일정에서 등록한 예약을 모아 보고, 행사를 마치면 업무 완료로, 고객이 취소하면 예약 취소로 정리해요.',
   scope: 'choidolsang',
@@ -123,7 +123,7 @@ export const choidolsangReservationsGuide: GuideArticlePart = {
         },
         { meaning: '행사 날짜·시간, 행사 장소, 참석 인원, 담당자예요.', term: '행사' },
         {
-          meaning: '돌상 컨셉, 스냅 촬영 포함 여부, 추가 요청 구성품, 추가 요청 사항이에요.',
+          meaning: '돌상 컨셉, 스냅 촬영 포함 여부, 추가 요청 사항이에요.',
           term: '상품',
         },
         {
@@ -173,7 +173,7 @@ export const choidolsangReservationsGuide: GuideArticlePart = {
             '예약자 성함, 예약자 연락처, 행사 날짜·시간, 행사 장소, 참석 인원을 넣어요.',
             '일정에서 등록할 때는 카카오톡 닉네임과 문의 내용 칸도 보여요. 적고 싶을 때만 적어요.',
             '아기 이름을 넣고 아기 성별(`남아`·`여아`)을 골라요.',
-            '돌상 컨셉과 스냅 촬영(`포함`·`미포함`)을 고르고, 필요하면 추가 요청 구성품과 추가 요청 사항을 적어요.',
+            '돌상 컨셉과 스냅 촬영(`포함`·`미포함`)을 고르고, 필요하면 추가 요청 사항을 적어요.',
             '떡값처럼 밖에 내는 돈이 있으면 `지출`에 금액을 넣어요. 없으면 비워 두면 돼요.',
             '최종 결제 금액과 예약금, 예약 확정 날짜를 확인하고 `예약 확정`을 눌러요.',
           ],
@@ -195,13 +195,6 @@ export const choidolsangReservationsGuide: GuideArticlePart = {
             '예약중 예약은 지출을 넣거나 고치거나 빼면 최종 결제 금액이 그만큼 저절로 바뀌어요. 완료한 예약은 바뀌지 않아요.',
           ],
           title: '지출 넣기',
-        },
-        {
-          steps: [
-            '구성품을 한 칸에 적고 `추가`를 누르거나 Enter를 쳐요.',
-            '뺄 구성품은 그 항목의 빼기 버튼을 눌러요.',
-          ],
-          title: '추가 요청 구성품 넣기',
         },
       ],
       terms: [

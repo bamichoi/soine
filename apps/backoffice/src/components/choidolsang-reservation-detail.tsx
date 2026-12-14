@@ -19,6 +19,7 @@ import { ReservationStatusBadge } from '@/components/reservation-status-badge';
 import { AdminApiError } from '@/lib/admin-auth-api';
 import { refreshNotifications } from '@/lib/admin-notifications';
 import { formatInquiryDate, formatSeoulDateTime } from '@/lib/choidolsang-inquiries-api';
+import { SHOW_RESERVATION_EXTRA_COMPONENTS } from '@/lib/choidolsang-reservation-visibility';
 import {
   ASSIGNEE_UNSET_LABEL,
   BABY_GENDER_LABELS,
@@ -290,10 +291,12 @@ function ReservationBody({ reservation, onChange }: ReservationActionsProps) {
           </InfoItem>
           <InfoItem label="스냅 촬영">{reservation.hasSnap ? '포함' : '미포함'}</InfoItem>
         </InfoGroup>
-        <InfoTextGroup
-          text={toComponentLines(reservation.extraComponents)}
-          title="추가 요청 구성품"
-        />
+        {SHOW_RESERVATION_EXTRA_COMPONENTS ? (
+          <InfoTextGroup
+            text={toComponentLines(reservation.extraComponents)}
+            title="추가 요청 구성품"
+          />
+        ) : null}
         <InfoTextGroup text={reservation.requests} title="추가 요청 사항" />
         <InfoTextGroup text={reservation.inquiryContent} title="문의 내용" />
         <AmountGroup reservation={reservation} />
