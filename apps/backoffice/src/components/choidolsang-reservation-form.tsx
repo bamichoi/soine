@@ -33,6 +33,7 @@ import {
   toExpenseInputs,
   toExpenseRows,
 } from '@/lib/choidolsang-reservation-expenses';
+import { SHOW_RESERVATION_EXTRA_COMPONENTS } from '@/lib/choidolsang-reservation-visibility';
 import {
   BABY_GENDER_LABELS,
   BABY_GENDERS,
@@ -754,21 +755,11 @@ function ReservationForm({ target }: { target: FormTarget }) {
               value={values.hasSnap}
             />
           </FormField>
-          <FormField
-            hint="입력하고 추가를 누르거나 Enter를 치면 목록에 더해집니다."
-            htmlFor={id('extra-components')}
-            label="추가 요청 구성품"
-          >
-            <StringListInput
-              inputId={id('extra-components')}
-              items={values.extraComponents}
-              listLabel="추가 요청 구성품"
-              maxCount={EXTRA_COMPONENTS_MAX_COUNT}
-              maxLength={EXTRA_COMPONENT_MAX_LENGTH}
-              onChange={(items) => update('extraComponents', items)}
-              placeholder="예: 풍선 장식"
-            />
-          </FormField>
+          <ExtraComponentsField
+            inputId={id('extra-components')}
+            items={values.extraComponents}
+            onChange={(items) => update('extraComponents', items)}
+          />
           <FormField htmlFor={id('requests')} label="추가 요청 사항">
             <textarea
               className={`${INPUT_TEXTAREA_CLASS_NAME} min-h-28`}
@@ -1141,6 +1132,42 @@ function IncomeField({ incomeAmount }: { incomeAmount: number | null }) {
 }
 
 /** 업무 완료 예약을 고칠 때 폼 맨 위 경고 상자(임시 수정, ADR-0029 결정 5). 아니면(null) 없음 */
+/**
+ * 추가 요청 구성품 칸. 지금은 숨긴다(SHOW_RESERVATION_EXTRA_COMPONENTS).
+ * 숨겨도 폼 값은 그대로 들고 있다가 저장하므로 저장된 구성품은 바뀌지 않는다.
+ */
+function ExtraComponentsField({
+  inputId,
+  items,
+  onChange,
+}: {
+  inputId: string;
+  items: StringListItem[];
+  onChange: (items: StringListItem[]) => void;
+}) {
+  if (!SHOW_RESERVATION_EXTRA_COMPONENTS) {
+    return null;
+  }
+
+  return (
+    <FormField
+      hint="입력하고 추가를 누르거나 Enter를 치면 목록에 더해집니다."
+      htmlFor={inputId}
+      label="추가 요청 구성품"
+    >
+      <StringListInput
+        inputId={inputId}
+        items={items}
+        listLabel="추가 요청 구성품"
+        maxCount={EXTRA_COMPONENTS_MAX_COUNT}
+        maxLength={EXTRA_COMPONENT_MAX_LENGTH}
+        onChange={onChange}
+        placeholder="예: 풍선 장식"
+      />
+    </FormField>
+  );
+}
+
 function CompletedEditNote({ reservation }: { reservation: Reservation | null }) {
   if (!reservation) {
     return null;
