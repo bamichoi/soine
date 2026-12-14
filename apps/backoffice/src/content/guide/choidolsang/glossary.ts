@@ -4,7 +4,7 @@ import type { GuideArticlePart } from '@/content/guide/types';
 // '잔금'은 굿플레이스와 뜻이 다르다. 굿플레이스 용어를 섞지 않는다.
 // 문의 메뉴는 ADR-0028에서 숨겼다가 2026-12-09에 다시 보인다.
 export const choidolsangGlossaryGuide: GuideArticlePart = {
-  checkedOn: '2026-12-09',
+  checkedOn: '2026-12-14',
   intro: '초이돌상 화면에 나오는 말이에요.',
   scope: 'choidolsang',
   sections: [
@@ -111,8 +111,8 @@ export const choidolsangGlossaryGuide: GuideArticlePart = {
         },
         { meaning: '판매하는 돌상 상품이에요. 구성품, 가격과 함께 등록해요.', term: '돌상 컨셉' },
         {
-          meaning: '예약에 더하는 구성품 목록 · 스냅 촬영 포함 여부예요.',
-          term: '추가 요청 구성품 · 스냅 촬영',
+          meaning: '예약에 스냅 촬영이 들어가는지예요.',
+          term: '스냅 촬영',
         },
         {
           meaning: '그 달 일정에서 남긴 고객 중 예약한 고객의 비율이에요. 대시보드에서 봐요.',
