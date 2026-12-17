@@ -13,7 +13,10 @@ const nextConfig: NextConfig = {
   },
   // rewrite 프록시의 기본 시간 한도는 30초다. 지표 자동 생성(F5)은 백엔드가 단델리온을 최대 30초 기다리므로
   // 프록시가 먼저 끊지 않게 늘린다(ADR-0023 2).
+  // 포트폴리오 사진 업로드(ADR-0031)는 한 장 30MB까지라, rewrite 프록시가 본문을 담아 두는 한도(기본 10MB)를
+  // 30MB + multipart 머리말보다 조금 크게 둔다. 넘으면 앞부분만 넘어가므로 백엔드 30MB 한도(413)가 먼저 걸리게 한다.
   experimental: {
+    proxyClientMaxBodySize: '32mb',
     proxyTimeout: 40_000,
   },
   // 웹 푸시 서비스 워커·manifest (ADR-0027 9절 6). 서비스 워커는 늘 새로 받아 옛 코드가 남지 않게 한다.

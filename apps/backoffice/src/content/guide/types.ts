@@ -18,6 +18,7 @@ export type GuideSlug =
   | 'concepts'
   | 'sales'
   | 'agent'
+  | 'portfolio'
   | 'follow-up'
   | 'notifications'
   | 'accounts'

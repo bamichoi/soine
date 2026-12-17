@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>초이돌상 시안 - 백오피스 포트폴리오</title>
+<style>
+  /* apps/backoffice/src/app/globals.css 토큰과 같은 값. 명세: choidolsang-backoffice-portfolio.md
+     보기: 주소 끝 #dark / #light. 사진은 시안용 그림(실제 앱은 변환본 WebP).
+     편집 창의 초점 칸은 실제로 눌러 보거나(클릭) 화살표 키로 옮겨 볼 수 있다. */
+  :root {
+    color-scheme: light;
+    --background: #f4f6f9; --surface: #ffffff; --foreground: #1d2433; --muted: #667085; --line: #d9dee6;
+    --brand: #094ea3; --brand-hover: #0b5cc0; --brand-strong: #073b7b; --brand-soft: #e6eef8;
+    --error: #b42318; --error-soft: #fef3f2; --success: #067647; --success-soft: #ecfdf3;
+    --warning: #b54708; --warning-soft: #fffaeb; --on-accent: #ffffff;
+    --backdrop: rgb(0 0 0 / 0.4);
+    --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.06);
+    --shadow-sm: 0 2px 6px rgba(16, 24, 40, 0.1);
+    --shadow-lift: 0 4px 16px rgba(16, 24, 40, 0.06);
+    --shadow-pop: 0 12px 40px rgba(16, 24, 40, 0.16);
+    --shadow-fill: 0 1px 2px rgba(16, 24, 40, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+    --shadow-fill-hover: 0 4px 12px rgba(9, 78, 163, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+    --canvas: #dde1e7;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --background: #1d2025; --surface: #22252b; --foreground: #e4e6ea; --muted: #8d929b; --line: #30343b;
+    --brand: #8eb2ea; --brand-hover: #a8c4f0; --brand-strong: #c3d7f6; --brand-soft: #28303c;
+    --error: #e0857c; --error-soft: #3a2a29; --success: #7fc79a; --success-soft: #22332a;
+    --warning: #e3b06a; --warning-soft: #3a3124; --on-accent: #1a1d21;
+    --backdrop: rgb(0 0 0 / 0.5);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --shadow-sm: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 2px 6px rgba(0, 0, 0, 0.4);
+    --shadow-lift: 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 16px 48px rgba(0, 0, 0, 0.6);
+    --shadow-fill: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    --shadow-fill-hover: 0 4px 12px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    --canvas: #121418;
+  }
+  :root {
+    --faint: color-mix(in srgb, var(--muted) 70%, transparent);
+    --line-60: color-mix(in srgb, var(--line) 60%, transparent);
+    --line-40: color-mix(in srgb, var(--line) 40%, transparent);
+    --bg-60: color-mix(in srgb, var(--background) 60%, transparent);
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 72px 0 120px; min-width: 1520px; background: var(--canvas); color: var(--foreground);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+    font-size: 14px; line-height: 1.5; }
+  h1, h2, h3, p, dl, dd, ul, ol { margin: 0; }
+  ul, ol { list-style: none; padding: 0; }
+  a { color: inherit; text-decoration: none; }
+  a, button, select, label { cursor: pointer; }
+  button:disabled { cursor: default; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 0; }
+  .num { font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  svg.s14 { width: 14px; height: 14px; } svg.s20 { width: 20px; height: 20px; } svg.s24 { width: 24px; height: 24px; }
+  .faint { color: var(--faint); }
+  .muted { color: var(--muted); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* 시안 틀(시안 전용) */
+  .section-title { width: 1440px; margin: 64px auto 6px; font-size: 20px; font-weight: 800; }
+  .caption { width: 1440px; margin: 0 auto 14px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .caption b { color: var(--foreground); }
+  .viewer { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 100; display: flex; gap: 12px; align-items: center;
+    padding: 6px 6px 6px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-pop); font-size: 13px; font-weight: 600; color: var(--muted); }
+  .seg { display: inline-flex; padding: 4px; border-radius: 14px; background: var(--line); }
+  .seg button { border-radius: 10px; padding: 6px 14px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-xs); }
+  .row-wrap { width: 1440px; margin: 0 auto; display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; }
+  .label-sm { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
+  .note { width: 1440px; margin: 12px auto 0; font-size: 12px; color: var(--muted); }
+  .note b { color: var(--brand); }
+
+  /* 셸 (admin-shell.tsx) */
+  .desk { width: 1440px; margin: 0 auto; background: var(--background); border-radius: 16px; overflow: hidden; }
+  .hdr { height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 32px 0 24px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; color: var(--brand); }
+  .logo { width: 32px; height: 32px; border-radius: 8px; background: var(--brand-soft); }
+  .hdr-r { display: flex; align-items: center; gap: 12px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .shell { display: flex; }
+  .aside { width: 240px; flex: none; padding: 8px 12px 16px; display: flex; flex-direction: column; gap: 2px; }
+  .mi { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--muted); }
+  .mi svg { width: 20px; height: 20px; color: var(--faint); }
+  .mi:hover { background: color-mix(in srgb, var(--surface) 60%, transparent); color: var(--foreground); }
+  .mi[aria-current="page"] { background: var(--surface); font-weight: 700; color: var(--foreground); box-shadow: var(--shadow-xs); }
+  .mi[aria-current="page"] svg { color: var(--brand); }
+  .mi .chev { margin-left: auto; width: 16px; height: 16px; }
+  .mi.new::after { content: "새로"; margin-left: auto; font-size: 10px; font-weight: 700; color: var(--brand); }
+  .main { flex: 1; min-width: 0; padding: 8px 32px 32px; }
+  .w4 { max-width: 896px; }
+
+  .phone { width: 375px; flex: none; background: var(--background); border-radius: 16px; overflow: hidden; }
+  .p-hdr { height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 16px; }
+  .p-hdr .brand { font-size: 18px; }
+  .p-body { padding: 0 16px 24px; }
+
+  /* 제목 줄 (page-parts.tsx) */
+  .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 8px 0 20px; }
+  .head h2 { font-size: 26px; line-height: 1.25; font-weight: 800; letter-spacing: -0.02em; }
+  .head h2 em { margin-left: 8px; font-size: 17px; font-style: normal; font-weight: 700; color: var(--brand); font-variant-numeric: tabular-nums; }
+  .phone .head { margin-top: 0; }
+  .hmeta { margin-bottom: 6px; font-size: 13px; color: var(--muted); }
+  .help { display: inline-grid; place-items: center; width: 32px; height: 32px; margin-left: 4px; vertical-align: middle; border-radius: 10px; color: var(--faint); }
+  .help:hover { background: var(--surface); color: var(--foreground); }
+  .sub-line { margin: -12px 0 4px; font-size: 13px; color: var(--faint); }
+  .group-head { margin: 28px 0 12px; font-size: 19px; font-weight: 800; }
+  .group-head.first { margin-top: 20px; }
+  .group-desc { margin: -4px 0 12px; font-size: 13px; color: var(--muted); }
+  .back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 14px; font-weight: 600; color: var(--muted); }
+
+  /* 버튼 (lib/ui.tsx) */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; border: 1px solid transparent; flex: none;
+    transition: color .15s, background-color .15s, border-color .15s, box-shadow .15s, transform .15s; }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .45; box-shadow: none; pointer-events: none; }
+  .btn.sm { height: 32px; padding: 0 12px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+  .btn.md { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14px; font-weight: 700; }
+  .btn.sub { border-color: var(--line); background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-xs); }
+  .btn.sub:hover { border-color: color-mix(in srgb, var(--muted) 45%, transparent); background: var(--background); box-shadow: var(--shadow-sm); }
+  .btn.primary { background: var(--brand); color: var(--on-accent); box-shadow: var(--shadow-fill); }
+  .btn.primary:hover { background: var(--brand-hover); box-shadow: var(--shadow-fill-hover); }
+  .btn.danger { border-color: color-mix(in srgb, var(--error) 30%, transparent); background: var(--surface); color: var(--error); box-shadow: var(--shadow-xs); }
+  .btn.danger:hover { border-color: color-mix(in srgb, var(--error) 60%, transparent); background: var(--error-soft); }
+  .btn.danger-fill { background: var(--error); color: var(--on-accent); box-shadow: var(--shadow-fill); }
+  .btn.row-act { height: 32px; padding: 0 8px 0 12px; gap: 2px; border-radius: 10px; font-size: 13px; font-weight: 700;
+    border-color: color-mix(in srgb, var(--brand) 35%, transparent); background: var(--surface); color: var(--brand); box-shadow: var(--shadow-xs); }
+  .btn.row-act:hover { border-color: var(--brand); background: var(--brand-soft); }
+  .btn.row-act:hover svg { transform: translateX(2px); }
+  .btn.row-act svg { width: 14px; height: 14px; transition: transform .15s; }
+  .icon-btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--muted); flex: none; transition: background-color .15s, color .15s; }
+  .icon-btn:hover { background: var(--background); color: var(--foreground); }
+  .icon-btn:disabled { opacity: .4; pointer-events: none; }
+  .text-btn { font-size: 13px; font-weight: 600; color: var(--muted); border-radius: 6px; text-underline-offset: 4px; }
+  .text-btn:hover { color: var(--foreground); text-decoration: underline; }
+  .text-btn:disabled { opacity: .45; pointer-events: none; }
+  .w-full { width: 100%; }
+
+  .tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--background); color: var(--muted); cursor: default; }
+  .tag.warn { background: var(--warning-soft); color: var(--warning); }
+
+  /* 카드 */
+  .card { border-radius: 18px; background: var(--surface); }
+  .list-card { border-radius: 18px; background: var(--surface); padding: 0 8px; }
+
+  /* 목록 줄 */
+  .slot-row { display: grid; grid-template-columns: 128px minmax(0, 1fr) 88px 16px; align-items: center; gap: 16px; min-height: 96px; padding: 12px 14px;
+    border-radius: 12px; border-bottom: 1px solid var(--line-40); transition: background-color .15s; }
+  .slot-row:last-child { border-bottom: 0; }
+  .slot-row:hover { background: var(--bg-60); }
+  .slot-row:hover .go { transform: translateX(2px); }
+  .slot-row .go { color: var(--faint); transition: transform .15s; }
+  .slot-row > span:nth-child(2) { min-width: 0; }
+  .slot-name, .slot-sub { display: block; }
+  .slot-name { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot-sub { margin-top: 2px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot-count { text-align: right; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .slot-count.zero { color: var(--faint); }
+  .phone .slot-row { grid-template-columns: 100px minmax(0, 1fr) 16px; gap: 12px; min-height: 80px; padding: 10px; }
+  .phone .slot-count { display: none; }
+  .m-count { display: none; }
+  .phone .m-count { display: inline; }
+
+  .thumb-cell { width: 128px; height: 72px; display: flex; align-items: center; }
+  .phone .thumb-cell { width: 100px; height: 56px; }
+  .thumb { height: 100%; width: auto; border-radius: 8px; object-fit: cover; display: block; background: var(--background); }
+  .empty-thumb { width: 100%; height: 100%; border-radius: 8px; background: var(--background); display: grid; place-items: center; align-content: center; gap: 2px; color: var(--muted); font-size: 11px; font-weight: 600; }
+  .empty-thumb svg { width: 20px; height: 20px; color: color-mix(in srgb, var(--muted) 50%, transparent); }
+  .phone .empty-thumb svg { width: 16px; height: 16px; }
+
+  /* 안내 카드 (detail-parts.tsx InfoSheet/InfoGroup) */
+  .sheet { border-radius: 18px; background: var(--surface); padding: 4px 28px 0; }
+  .phone .sheet { padding: 4px 20px 0; }
+  .grp { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 24px; padding: 18px 0; border-top: 1px solid var(--line-60); }
+  .grp:first-child { border-top: 0; }
+  .phone .grp { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .grp h3 { font-size: 14px; font-weight: 700; padding-top: 1px; }
+  .grp dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 24px; row-gap: 14px; }
+  .phone .grp dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grp .span2 { grid-column: span 2; }
+  .grp dt { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .grp dd { margin-top: 3px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .grp dd small { display: block; font-size: 12px; font-weight: 500; color: var(--faint); }
+  .sheet-foot { border-top: 1px solid var(--line-60); padding: 14px 0; font-size: 13px; color: var(--muted); }
+
+  /* 올리기 카드 */
+  .up-card { margin-top: 12px; padding: 16px; }
+  .phone .up-card { padding: 12px; }
+  .drop { display: flex; align-items: center; gap: 16px; padding: 20px; border-radius: 12px; border: 1px dashed var(--line);
+    background: color-mix(in srgb, var(--background) 50%, transparent); cursor: pointer; transition: border-color .15s, background-color .15s; }
+  .drop:hover { border-color: color-mix(in srgb, var(--muted) 45%, transparent); }
+  .drop.over { border-color: var(--brand); background: var(--brand-soft); }
+  .drop.full { cursor: default; }
+  .drop.full:hover { border-color: var(--line); }
+  .drop > svg { width: 24px; height: 24px; color: var(--faint); }
+  .drop .txt { flex: 1; min-width: 0; }
+  .drop .big { font-size: 15px; font-weight: 600; }
+  .drop .small { margin-top: 2px; font-size: 13px; color: var(--muted); }
+  .phone .drop { flex-direction: column; align-items: stretch; gap: 12px; padding: 16px; text-align: center; }
+  .phone .drop > svg { display: none; }
+  .queue { margin-top: 4px; }
+  .q-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px; border-top: 1px solid var(--line-40); font-size: 14px; }
+  .q-row:first-child { border-top: 0; }
+  .q-name { flex: 1; min-width: 0; }
+  .q-name b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .q-name .err { margin-top: 2px; font-size: 13px; color: var(--error); }
+  .q-state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .q-state.going { color: var(--brand); }
+  .spin { display: inline-block; width: 14px; height: 14px; border-radius: 999px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+  /* 알림 줄 */
+  .notice-line { display: block; margin-top: 12px; border-radius: 12px; padding: 12px 16px; font-size: 14px; }
+  .notice-line.ok { background: var(--success-soft); color: var(--success); }
+  .notice-line.warn { background: var(--warning-soft); color: var(--warning); }
+  .notice-line.err { background: var(--error-soft); color: var(--error); }
+
+  /* 사진 줄 */
+  .ph-row { display: grid; grid-template-columns: 16px 20px 128px minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 96px; padding: 12px 14px;
+    border-radius: 12px; border-bottom: 1px solid var(--line-40); transition: background-color .7s; }
+  .ph-row:last-child { border-bottom: 0; }
+  .ph-row.single { grid-template-columns: 128px minmax(0, 1fr) auto; }
+  .ph-row.moved { background: var(--brand-soft); }
+  .ph-row.dragging { opacity: .5; }
+  .grip { color: color-mix(in srgb, var(--muted) 50%, transparent); cursor: grab; }
+  .ord { text-align: right; font-size: 13px; font-weight: 600; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .ph-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .ph-title b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .ph-title b.none { font-weight: 500; color: var(--faint); }
+  .ph-sub { margin-top: 2px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tags { display: inline-flex; gap: 6px; flex: none; }
+  .acts { display: flex; align-items: center; gap: 4px; }
+  .acts .row-act { margin-left: 4px; }
+  .ord-inline { display: none; }
+  .drop-line { height: 2px; margin: 0 14px; border-radius: 999px; background: var(--brand); }
+  .phone .ph-row { grid-template-columns: 100px minmax(0, 1fr); column-gap: 12px; row-gap: 8px; padding: 10px; min-height: 0; align-items: start; }
+  .phone .ph-row .grip, .phone .ph-row .ord { display: none; }
+  .phone .ph-row .acts { grid-column: 2; }
+  .phone .ph-row .acts .row-act { margin-left: auto; }
+  .phone .ord-inline { display: inline; }
+  .phone .ph-title { flex-wrap: wrap; }
+  .phone .ph-title b { flex-basis: 100%; }
+  .phone .ph-title .tags { order: 3; flex-wrap: wrap; }
+  .phone .ph-title { row-gap: 4px; }
+  .empty-list { padding: 40px 24px; text-align: center; font-size: 14px; color: var(--muted); }
+
+  /* 모달 (modal.tsx) */
+  .stage { width: 1440px; margin: 0 auto; background: var(--backdrop); border-radius: 16px; padding: 48px; display: flex; justify-content: center; align-items: flex-start; gap: 32px; }
+  .modal { width: 56rem; max-width: 100%; background: var(--surface); border-radius: 20px; box-shadow: var(--shadow-pop); display: flex; flex-direction: column; }
+  .modal.confirm { width: 26rem; }
+  .m-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 24px 24px 8px; }
+  .m-head h2 { font-size: 18px; font-weight: 800; }
+  .m-head p { margin-top: 4px; font-size: 12px; color: var(--muted); }
+  .m-head .icon-btn { margin: -4px -8px 0 0; }
+  .m-body { padding: 16px 24px; display: flex; flex-direction: column; gap: 24px; }
+  .m-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 24px 24px; }
+  .m-foot .left { margin-right: auto; }
+  .sec-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 15px; font-weight: 700; }
+  .sec-h .tag { margin-left: 6px; }
+  .sec-body { margin-top: 12px; }
+  .focal-grid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; }
+  .picker-box { display: flex; justify-content: center; align-items: center; border-radius: 12px; background: var(--background); }
+  .picker { position: relative; display: inline-block; cursor: crosshair; border-radius: 12px; line-height: 0; }
+  .picker img { display: block; max-height: 400px; max-width: 100%; border-radius: 12px; user-select: none; -webkit-user-drag: none; }
+  .dot { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 999px; background: var(--brand);
+    border: 2px solid #fff; box-shadow: var(--shadow-pop); pointer-events: none; }
+  .focal-help { display: flex; justify-content: space-between; gap: 16px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .focal-help .pos { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .pv-col { display: flex; flex-direction: column; gap: 16px; }
+  .pv { display: block; border-radius: 8px; object-fit: cover; background: var(--background); }
+  .pv-label { margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .pv-pair { display: flex; gap: 16px; align-items: flex-end; }
+  .input { height: 44px; width: 100%; border-radius: 12px; border: 1px solid transparent; background: var(--background); padding: 0 14px; font-size: 15px; outline: none; }
+  .input::placeholder { color: var(--faint); }
+  .input:focus { border-color: var(--brand); background: var(--surface); }
+  .field-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .field-foot .num { color: var(--faint); flex: none; }
+  .file-line { display: flex; align-items: center; gap: 12px; }
+  .file-line .meta { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .file-line img { border-radius: 8px; object-fit: cover; display: block; flex: none; }
+  .warn-box { margin-top: 8px; border-radius: 12px; background: var(--warning-soft); padding: 12px 16px; font-size: 14px; color: var(--warning); }
+  .ok-text { margin-top: 8px; font-size: 13px; color: var(--success); }
+  .error-box { border-radius: 12px; background: var(--error-soft); padding: 12px 16px; font-size: 14px; color: var(--error); }
+
+  /* 모바일 시트 */
+  .sheet-wrap { width: 375px; height: 812px; flex: none; position: relative; border-radius: 16px; overflow: hidden; background: var(--background); }
+  .sheet-wrap::before { content: ""; position: absolute; inset: 0; background: var(--backdrop); }
+  .m-sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 88%; overflow: hidden; display: flex; flex-direction: column;
+    background: var(--surface); border-radius: 20px 20px 0 0; box-shadow: var(--shadow-pop); }
+  .m-sheet .m-head { padding: 24px 16px 8px; }
+  .m-sheet .m-body { padding: 16px; overflow-y: auto; }
+  .m-sheet .m-foot { padding: 8px 16px 24px; }
+  .m-sheet .picker img { max-height: 300px; }
+  .m-sheet .focal-help { flex-direction: column; gap: 2px; }
+
+  .notice-card { padding: 40px 24px; text-align: center; font-size: 14px; color: var(--muted); }
+  .notice-card.err { color: var(--error); display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .state-grid { width: 1440px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .state { background: var(--background); border-radius: 16px; padding: 20px 24px 24px; }
+  .state > .label-sm { margin-bottom: 12px; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-down-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+  <symbol id="i-dash" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M12 8V4M8 14h.01M16 14h.01"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M2 21a8 8 0 0 1 13-6"/><circle cx="18" cy="18" r="3"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></symbol>
+</svg>
+
+<div class="viewer">
+  화면 모드
+  <div class="seg" role="group" aria-label="화면 모드">
+    <button type="button" data-theme-btn="light" aria-pressed="true">라이트</button>
+    <button type="button" data-theme-btn="dark" aria-pressed="false">다크</button>
+  </div>
+</div>
+
+<!-- ================================================================ 1. 데스크톱 목록 -->
+<h2 class="section-title">1. 자리 목록 — 데스크톱 1440</h2>
+<p class="caption">명세 3절. 묶음별 카드 하나 안의 줄 목록. 줄 전체가 자리 화면 링크. <b>미리보기는 초점대로 자른 첫 장</b>, 비면 '비어 있음' 칸.</p>
+<div class="desk">
+  <header class="hdr">
+    <span class="brand"><span class="logo"></span>초이돌상</span>
+    <span class="hdr-r">김초이 <button class="btn sm sub" type="button">로그아웃</button></span>
+  </header>
+  <div class="shell">
+    <nav class="aside" aria-label="메인 메뉴">
+      <a class="mi" href="#"><svg class="i"><use href="#i-dash"/></svg>대시보드</a>
+      <a class="mi" href="#"><svg class="i"><use href="#i-cal"/></svg>일정</a>
+      <a class="mi" href="#"><svg class="i"><use href="#i-msg"/></svg>문의</a>
+      <a class="mi" href="#"><svg class="i"><use href="#i-clip"/></svg>예약</a>
+      <a class="mi" href="#"><svg class="i"><use href="#i-bot"/></svg>에이전트</a>
+      <a class="mi" href="#" aria-current="page"><svg class="i"><use href="#i-photo"/></svg>포트폴리오</a>
+      <button class="mi" type="button" aria-expanded="false"><svg class="i"><use href="#i-folder"/></svg>기타<svg class="i chev"><use href="#i-down-chev"/></svg></button>
+      <a class="mi" href="#"><svg class="i"><use href="#i-user"/></svg>계정</a>
+      <a class="mi" href="#" style="margin-top:220px"><svg class="i"><use href="#i-book"/></svg>사용 설명서</a>
+    </nav>
+    <main class="main">
+      <div class="w4">
+        <div class="head"><h2>포트폴리오<button class="help" type="button" aria-label="포트폴리오 화면 도움말"><svg class="i s20"><use href="#i-help"/></svg></button></h2></div>
+        <p class="sub-line">바꾼 사진은 고객 사이트에 1분 안에 반영돼요.</p>
+
+        <h3 class="group-head first">사이트 공통</h3>
+        <ul class="list-card">
+          <li><a class="slot-row" href="#" aria-label="홈 첫 화면, 3장 중 2장">
+            <span class="thumb-cell"><img class="thumb" data-p="home1" alt="" style="aspect-ratio:16/9;object-position:55% 50%"></span>
+            <span><span class="slot-name">홈 첫 화면</span><span class="slot-sub">화면 가득 · 데스크톱 16:9 · 모바일 9:19<span class="m-count"> · 2 / 3장</span></span></span>
+            <span class="slot-count">2 / 3장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#" aria-label="About 사진, 1장 중 1장">
+            <span class="thumb-cell"><img class="thumb" data-p="about" alt="" style="aspect-ratio:738/531;object-position:50% 45%"></span>
+            <span><span class="slot-name">About 사진</span><span class="slot-sub">약 7:5 가로</span></span>
+            <span class="slot-count">1 / 1장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#" aria-label="Contact 사진, 비어 있음">
+            <span class="thumb-cell"><span class="empty-thumb"><svg class="i"><use href="#i-photo"/></svg>비어 있음</span></span>
+            <span><span class="slot-name">Contact 사진</span><span class="slot-sub">2:3 세로</span></span>
+            <span class="slot-count zero">0 / 1장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#" aria-label="공유 미리보기, 비어 있음">
+            <span class="thumb-cell"><span class="empty-thumb"><svg class="i"><use href="#i-photo"/></svg>비어 있음</span></span>
+            <span><span class="slot-name">공유 미리보기</span><span class="slot-sub">1.91:1 가로 · 비어 있어 홈 첫 사진을 써요</span></span>
+            <span class="slot-count zero">0 / 1장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+        </ul>
+
+        <h3 class="group-head">컨셉</h3>
+        <ul class="list-card">
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><img class="thumb" data-p="bjCover" alt="" style="aspect-ratio:2/3;object-position:50% 40%"></span>
+            <span><span class="slot-name">백자 · 표지</span><span class="slot-sub">목록 2:3 · 상세 4:5</span></span><span class="slot-count">1 / 1장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><img class="thumb" data-p="bj1" alt="" style="aspect-ratio:3/2;object-position:50% 50%"></span>
+            <span><span class="slot-name">백자 · 사진</span><span class="slot-sub">첫 장 3:2 · 둘째부터 4:5</span></span><span class="slot-count">3 / 8장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><img class="thumb" data-p="dkCover" alt="" style="aspect-ratio:2/3;object-position:45% 40%"></span>
+            <span><span class="slot-name">들꽃 · 표지</span><span class="slot-sub">목록 2:3 · 상세 4:5</span></span><span class="slot-count">1 / 1장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><span class="empty-thumb"><svg class="i"><use href="#i-photo"/></svg>비어 있음</span></span>
+            <span><span class="slot-name">들꽃 · 사진</span><span class="slot-sub">첫 장 3:2 · 둘째부터 4:5</span></span><span class="slot-count zero">0 / 8장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><img class="thumb" data-p="mjCover" alt="" style="aspect-ratio:2/3;object-position:50% 45%"></span>
+            <span><span class="slot-name">달항아리 · 표지</span><span class="slot-sub">목록 2:3 · 상세 4:5</span></span><span class="slot-count">1 / 1장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><img class="thumb" data-p="mj1" alt="" style="aspect-ratio:3/2;object-position:50% 50%"></span>
+            <span><span class="slot-name">달항아리 · 사진</span><span class="slot-sub">첫 장 3:2 · 둘째부터 4:5</span></span><span class="slot-count">5 / 8장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><span class="empty-thumb"><svg class="i"><use href="#i-photo"/></svg>비어 있음</span></span>
+            <span><span class="slot-name">모던 화이트 · 표지</span><span class="slot-sub">목록 2:3 · 상세 4:5</span></span><span class="slot-count zero">0 / 1장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><span class="empty-thumb"><svg class="i"><use href="#i-photo"/></svg>비어 있음</span></span>
+            <span><span class="slot-name">모던 화이트 · 사진</span><span class="slot-sub">첫 장 3:2 · 둘째부터 4:5</span></span><span class="slot-count zero">0 / 8장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+        </ul>
+
+        <h3 class="group-head">아카이브</h3>
+        <ul class="list-card">
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><img class="thumb" data-p="ar1" alt="" style="aspect-ratio:512/635;object-position:50% 40%"></span>
+            <span><span class="slot-name">2026.11 Baekja · 표지</span><span class="slot-sub">약 4:5 세로</span></span><span class="slot-count">1 / 1장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><img class="thumb" data-p="ar2" alt="" style="aspect-ratio:2/3;object-position:50% 40%"></span>
+            <span><span class="slot-name">2026.11 Baekja · 사진</span><span class="slot-sub">2:3 세로</span></span><span class="slot-count">18 / 40장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><span class="empty-thumb"><svg class="i"><use href="#i-photo"/></svg>비어 있음</span></span>
+            <span><span class="slot-name">2026.10 Moon Jar · 표지</span><span class="slot-sub">약 4:5 세로 · 비어 있어 사진 첫 장을 써요</span></span><span class="slot-count zero">0 / 1장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><img class="thumb" data-p="ar3" alt="" style="aspect-ratio:2/3;object-position:50% 40%"></span>
+            <span><span class="slot-name">2026.10 Moon Jar · 사진</span><span class="slot-sub">2:3 세로</span></span><span class="slot-count">24 / 40장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li style="padding:10px 14px" class="faint">… 2026.09 Deulkkot · 2026.08 Hanok · 2026.07 Garden 도 같은 모양 (시안 생략)</li>
+        </ul>
+
+        <h3 class="group-head">목록에 없는 자리</h3>
+        <p class="group-desc">컨셉이나 기록이 목록에서 빠져 고객 사이트에 보이지 않는 사진이에요. 삭제만 할 수 있어요.</p>
+        <ul class="list-card">
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><img class="thumb" data-p="old" alt="" style="aspect-ratio:2/3;object-position:50% 50%"></span>
+            <span><span class="slot-name">컨셉 <span class="mono" translate="no">hanbok-2025</span> · 표지</span><span class="slot-sub">고객 사이트에 보이지 않음</span></span><span class="slot-count">1 / 1장</span><svg class="i go"><use href="#i-right"/></svg></a></li>
+        </ul>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- ================================================================ 2. 데스크톱 자리 화면 -->
+<h2 class="section-title">2. 자리 화면 — 데스크톱 1440 (백자 · 사진, 올리는 중)</h2>
+<p class="caption">명세 5절. 안내 카드 → 올리기 카드(대기열) → 사진 목록. 한 장씩 차례로 올린다. 3번 줄은 <b>서버 경고</b>(작음·방향) 태그. 2번 줄은 방금 순서를 옮긴 강조.</p>
+<div class="desk">
+  <header class="hdr">
+    <span class="brand"><span class="logo"></span>초이돌상</span>
+    <span class="hdr-r">김초이 <button class="btn sm sub" type="button">로그아웃</button></span>
+  </header>
+  <div class="shell">
+    <nav class="aside" aria-label="메인 메뉴">
+      <a class="mi" href="#"><svg class="i"><use href="#i-dash"/></svg>대시보드</a>
+      <a class="mi" href="#"><svg class="i"><use href="#i-cal"/></svg>일정</a>
+      <a class="mi" href="#"><svg class="i"><use href="#i-msg"/></svg>문의</a>
+      <a class="mi" href="#"><svg class="i"><use href="#i-clip"/></svg>예약</a>
+      <a class="mi" href="#"><svg class="i"><use href="#i-bot"/></svg>에이전트</a>
+      <a class="mi" href="#" aria-current="page"><svg class="i"><use href="#i-photo"/></svg>포트폴리오</a>
+      <button class="mi" type="button" aria-expanded="false"><svg class="i"><use href="#i-folder"/></svg>기타<svg class="i chev"><use href="#i-down-chev"/></svg></button>
+      <a class="mi" href="#"><svg class="i"><use href="#i-user"/></svg>계정</a>
+    </nav>
+    <main class="main">
+      <div class="w4">
+        <div class="head"><div><p class="hmeta">컨셉</p><h2>백자 · 사진<em>3 / 8장</em><button class="help" type="button" aria-label="포트폴리오 화면 도움말"><svg class="i s20"><use href="#i-help"/></svg></button></h2></div></div>
+
+        <section class="sheet" aria-label="사진 안내">
+          <div class="grp"><h3>이 자리</h3><dl>
+            <div class="span2"><dt>보이는 곳</dt><dd>컨셉 화면 아래 사진. 첫 장은 큰 가로 칸</dd></div>
+            <div class="span2"><dt>화면 비율</dt><dd>첫 장 3:2 가로 · 둘째부터 4:5 세로</dd></div>
+          </dl></div>
+          <div class="grp"><h3>올릴 사진</h3><dl>
+            <div><dt>권장 크기</dt><dd>첫 장 2400×1600<br>둘째부터 1200×1500</dd></div>
+            <div><dt>최소 크기</dt><dd>1600×1067 · 800×1000<small>작아도 올릴 수 있지만 흐려 보여요</small></dd></div>
+            <div><dt>받는 형식</dt><dd>JPEG · PNG · WebP</dd></div>
+            <div><dt>한 장 크기</dt><dd>30MB까지</dd></div>
+          </dl></div>
+          <p class="sheet-foot">올리면 화면에 맞는 크기로 자동으로 줄여요. 원본 파일은 고객에게 보이지 않아요.</p>
+        </section>
+
+        <div class="card up-card">
+          <div class="drop">
+            <svg class="i"><use href="#i-photo"/></svg>
+            <div class="txt"><p class="big">사진을 여기로 끌어다 놓거나 골라 주세요.</p><p class="small" id="d-small" aria-live="polite">3장 중 1장째 올리는 중</p></div>
+            <button class="btn md primary" type="button" aria-describedby="d-small"><svg class="i"><use href="#i-plus"/></svg>사진 고르기</button>
+          </div>
+          <ul class="queue" aria-label="올리는 사진">
+            <li class="q-row"><span class="q-name"><b>IMG_2031.jpg</b></span><span class="q-state going"><span class="spin" aria-hidden="true"></span>올리는 중</span></li>
+            <li class="q-row"><span class="q-name"><b>IMG_2032.jpg</b></span><span class="q-state faint">기다리는 중</span></li>
+            <li class="q-row"><span class="q-name"><b>IMG_1188.HEIC</b><p class="err">JPEG, PNG, WebP 사진만 올릴 수 있어요. 아이폰 HEIC 사진은 JPEG로 바꿔 올려 주세요.</p></span>
+              <button class="icon-btn" type="button" aria-label="IMG_1188.HEIC 목록에서 빼기"><svg class="i"><use href="#i-x"/></svg></button></li>
+          </ul>
+        </div>
+
+        <h3 class="group-head">사진</h3>
+        <ul class="list-card" aria-label="백자 · 사진 사진 목록">
+          <li class="ph-row">
+            <svg class="i grip" aria-hidden="true"><use href="#i-grip"/></svg><span class="ord">1</span>
+            <span class="thumb-cell"><img class="thumb" data-p="bj1" alt="" style="aspect-ratio:3/2;object-position:50% 50%"></span>
+            <div><p class="ph-title"><b>백자 돌상 정면</b><span class="tags"><span class="tag">큰 칸</span></span></p><p class="ph-sub">3600 × 2400 · 12월 17일 김초이</p></div>
+            <div class="acts"><button class="icon-btn" type="button" aria-label="1번째 사진 앞으로" disabled><svg class="i"><use href="#i-up"/></svg></button><button class="icon-btn" type="button" aria-label="1번째 사진 뒤로"><svg class="i"><use href="#i-down"/></svg></button><button class="btn row-act" type="button">편집<svg class="i"><use href="#i-right"/></svg></button></div>
+          </li>
+          <li class="ph-row moved">
+            <svg class="i grip" aria-hidden="true"><use href="#i-grip"/></svg><span class="ord">2</span>
+            <span class="thumb-cell"><img class="thumb" data-p="bj2" alt="" style="aspect-ratio:4/5;object-position:50% 35%"></span>
+            <div><p class="ph-title"><b class="none">설명 없음 · 기본 문구로 읽어요</b></p><p class="ph-sub">2400 × 3000 · 12월 17일 김초이</p></div>
+            <div class="acts"><button class="icon-btn" type="button" aria-label="2번째 사진 앞으로"><svg class="i"><use href="#i-up"/></svg></button><button class="icon-btn" type="button" aria-label="2번째 사진 뒤로"><svg class="i"><use href="#i-down"/></svg></button><button class="btn row-act" type="button">편집<svg class="i"><use href="#i-right"/></svg></button></div>
+          </li>
+          <li class="ph-row">
+            <svg class="i grip" aria-hidden="true"><use href="#i-grip"/></svg><span class="ord">3</span>
+            <span class="thumb-cell"><img class="thumb" data-p="bj3" alt="" style="aspect-ratio:4/5;object-position:60% 50%"></span>
+            <div><p class="ph-title"><b>상 위 백자 그릇</b><span class="tags"><span class="tag warn" title="권장 크기(1200×1500)보다 작아서 큰 화면에서 흐려 보일 수 있어요.">권장보다 작음</span><span class="tag warn" title="세로 자리에 가로 사진이라 좌우가 많이 잘려요. 초점을 확인해 주세요.">가로 사진</span></span></p><p class="ph-sub">1024 × 768 · 12월 16일 박소이</p></div>
+            <div class="acts"><button class="icon-btn" type="button" aria-label="3번째 사진 앞으로"><svg class="i"><use href="#i-up"/></svg></button><button class="icon-btn" type="button" aria-label="3번째 사진 뒤로" disabled><svg class="i"><use href="#i-down"/></svg></button><button class="btn row-act" type="button">편집<svg class="i"><use href="#i-right"/></svg></button></div>
+          </li>
+        </ul>
+        <p class="sr-only" aria-live="polite">2번째로 옮겼어요.</p>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- ================================================================ 3. 편집 창 데스크톱 -->
+<h2 class="section-title">3. 사진 편집 창 — 데스크톱 (홈 첫 화면 1번째 사진)</h2>
+<p class="caption">명세 5-5. <b>사진 위를 눌러 보거나, 사진을 누른 뒤 화살표 키</b>로 초점을 옮기면 오른쪽 미리보기가 바뀐다. 모바일 사진은 아직 없음 상태.</p>
+<div class="stage">
+  <div class="modal" role="dialog" aria-labelledby="m1-title">
+    <header class="m-head"><div><h2 id="m1-title">1번째 사진</h2><p>홈 첫 화면</p></div>
+      <button class="icon-btn" type="button" aria-label="닫기"><svg class="i"><use href="#i-x"/></svg></button></header>
+    <div class="m-body">
+      <section>
+        <h3 class="sec-h">초점<button class="text-btn" type="button" data-center="f1">가운데로</button></h3>
+        <div class="sec-body focal-grid">
+          <div>
+            <div class="picker-box"><div class="picker" tabindex="0" role="group" aria-label="초점 고르기. 화살표 키로 옮겨요" aria-describedby="f1-pos" data-focal="f1" data-x="62" data-y="48">
+              <img data-p="home1" alt="" draggable="false"><span class="dot"></span></div></div>
+            <p class="focal-help"><span>모바일에서 좌우가 크게 잘려요. 아이와 상 가운데를 눌러 주세요. 너무 잘리면 모바일 사진을 따로 올려 주세요.</span><span class="pos" id="f1-pos" aria-live="polite"></span></p>
+          </div>
+          <div class="pv-col">
+            <div><img class="pv" data-p="home1" data-pv="f1" alt="" style="width:280px;aspect-ratio:16/9"><p class="pv-label">데스크톱 16:9</p></div>
+            <div><img class="pv" data-p="home1" data-pv="f1" alt="" style="height:180px;aspect-ratio:9/19"><p class="pv-label">모바일 9:19</p></div>
+          </div>
+        </div>
+      </section>
+      <section>
+        <label class="sec-h" for="alt1" style="display:block">사진 설명</label>
+        <div class="sec-body">
+          <input class="input" id="alt1" maxlength="80" placeholder="초이돌상 돌상 사진" value="백자 돌상 앞에서 웃는 아이">
+          <p class="field-foot"><span>보이지 않는 분께 읽어 주는 글이에요. 비우면 '초이돌상 돌상 사진'으로 읽어요.</span><span class="num">14 / 80</span></p>
+        </div>
+      </section>
+      <section>
+        <h3 class="sec-h">사진 파일</h3>
+        <div class="sec-body file-line"><img data-p="home1" alt="" style="width:56px;height:56px"><span class="meta">4032 × 2688 · 12월 17일 김초이</span><button class="btn sm sub" type="button">사진 바꾸기</button></div>
+      </section>
+      <section>
+        <h3 class="sec-h"><span>모바일 사진<span class="tag">선택</span></span></h3>
+        <div class="sec-body file-line"><span class="meta">모바일에서 너무 잘리면 세로 사진을 따로 올려 주세요. 권장 1080×1920 이상.</span><button class="btn sm sub" type="button"><svg class="i s14"><use href="#i-plus"/></svg>모바일 사진 올리기</button></div>
+      </section>
+    </div>
+    <footer class="m-foot"><button class="btn md danger left" type="button">사진 삭제</button><button class="btn md sub" type="button">취소</button><button class="btn md primary" type="button">저장</button></footer>
+  </div>
+</div>
+
+<!-- ================================================================ 4. 모바일 -->
+<h2 class="section-title">4. 모바일 375 — 목록 · 자리 화면 · 편집 시트</h2>
+<p class="caption">좌우 16px, 가로 스크롤 없음. 목록은 장수를 둘째 줄로. 사진 줄은 두 줄(미리보기+글 / 동작), 순서는 버튼만. 편집 창은 아래 시트, 미리보기는 2열.</p>
+<div class="row-wrap">
+  <div>
+    <p class="label-sm">목록</p>
+    <div class="phone">
+      <header class="p-hdr"><span class="brand"><span class="logo"></span>초이돌상</span><button class="icon-btn" type="button" aria-label="메뉴 열기" style="width:40px;height:40px"><svg class="i s20"><use href="#i-menu"/></svg></button></header>
+      <div class="p-body">
+        <div class="head"><h2>포트폴리오<button class="help" type="button" aria-label="포트폴리오 화면 도움말"><svg class="i s20"><use href="#i-help"/></svg></button></h2></div>
+        <p class="sub-line">바꾼 사진은 고객 사이트에 1분 안에 반영돼요.</p>
+        <h3 class="group-head first">사이트 공통</h3>
+        <ul class="list-card">
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><img class="thumb" data-p="home1" alt="" style="aspect-ratio:16/9;object-position:55% 50%"></span>
+            <span style="min-width:0"><span class="slot-name" style="display:block">홈 첫 화면</span><span class="slot-sub" style="display:block">화면 가득 · 16:9 · 9:19<span class="m-count"> · 2 / 3장</span></span></span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><img class="thumb" data-p="about" alt="" style="aspect-ratio:738/531;object-position:50% 45%"></span>
+            <span style="min-width:0"><span class="slot-name" style="display:block">About 사진</span><span class="slot-sub" style="display:block">약 7:5 가로<span class="m-count"> · 1 / 1장</span></span></span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><span class="empty-thumb"><svg class="i"><use href="#i-photo"/></svg>비어 있음</span></span>
+            <span style="min-width:0"><span class="slot-name" style="display:block">Contact 사진</span><span class="slot-sub" style="display:block">2:3 세로<span class="m-count"> · 0 / 1장</span></span></span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><span class="empty-thumb"><svg class="i"><use href="#i-photo"/></svg>비어 있음</span></span>
+            <span style="min-width:0"><span class="slot-name" style="display:block">공유 미리보기</span><span class="slot-sub" style="display:block">1.91:1 · 비어 있어 홈 첫 사진을 써요</span></span><svg class="i go"><use href="#i-right"/></svg></a></li>
+        </ul>
+        <h3 class="group-head">컨셉</h3>
+        <ul class="list-card">
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><img class="thumb" data-p="bjCover" alt="" style="aspect-ratio:2/3;object-position:50% 40%"></span>
+            <span style="min-width:0"><span class="slot-name" style="display:block">백자 · 표지</span><span class="slot-sub" style="display:block">목록 2:3 · 상세 4:5<span class="m-count"> · 1 / 1장</span></span></span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li><a class="slot-row" href="#"><span class="thumb-cell"><img class="thumb" data-p="bj1" alt="" style="aspect-ratio:3/2;object-position:50% 50%"></span>
+            <span style="min-width:0"><span class="slot-name" style="display:block">백자 · 사진</span><span class="slot-sub" style="display:block">첫 장 3:2 · 둘째부터 4:5<span class="m-count"> · 3 / 8장</span></span></span><svg class="i go"><use href="#i-right"/></svg></a></li>
+          <li style="padding:10px" class="faint">… 아래로 이어짐</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="label-sm">자리 화면 (저장 직후 알림 줄)</p>
+    <div class="phone">
+      <header class="p-hdr"><span class="brand"><span class="logo"></span>초이돌상</span><button class="icon-btn" type="button" aria-label="메뉴 열기" style="width:40px;height:40px"><svg class="i s20"><use href="#i-menu"/></svg></button></header>
+      <div class="p-body">
+        <a class="back" href="#"><svg class="i"><use href="#i-left"/></svg>포트폴리오</a>
+        <div class="head"><div><p class="hmeta">컨셉</p><h2>백자 · 사진<em>3 / 8장</em></h2></div></div>
+        <section class="sheet" aria-label="사진 안내">
+          <div class="grp"><h3>이 자리</h3><dl>
+            <div class="span2"><dt>보이는 곳</dt><dd>컨셉 화면 아래 사진. 첫 장은 큰 가로 칸</dd></div>
+            <div class="span2"><dt>화면 비율</dt><dd>첫 장 3:2 가로 · 둘째부터 4:5 세로</dd></div>
+          </dl></div>
+          <div class="grp"><h3>올릴 사진</h3><dl>
+            <div><dt>권장 크기</dt><dd>첫 장 2400×1600<br>둘째부터 1200×1500</dd></div>
+            <div><dt>최소 크기</dt><dd>1600×1067<br>800×1000<small>작아도 올릴 수 있지만 흐려 보여요</small></dd></div>
+            <div><dt>받는 형식</dt><dd>JPEG · PNG · WebP</dd></div>
+            <div><dt>한 장 크기</dt><dd>30MB까지</dd></div>
+          </dl></div>
+          <p class="sheet-foot">올리면 화면에 맞는 크기로 자동으로 줄여요. 원본 파일은 고객에게 보이지 않아요.</p>
+        </section>
+        <div class="card up-card">
+          <div class="drop"><div class="txt"><p class="big">사진을 골라 주세요.</p><p class="small">여러 장을 고를 수 있어요 · 5장 더 올릴 수 있어요</p></div>
+            <button class="btn md primary w-full" type="button"><svg class="i"><use href="#i-plus"/></svg>사진 고르기</button></div>
+        </div>
+        <output class="notice-line ok">저장했어요. 고객 사이트에는 1분 안에 보여요.</output>
+        <h3 class="group-head">사진</h3>
+        <ul class="list-card">
+          <li class="ph-row">
+            <svg class="i grip"><use href="#i-grip"/></svg><span class="ord">1</span>
+            <span class="thumb-cell"><img class="thumb" data-p="bj1" alt="" style="aspect-ratio:3/2;object-position:50% 50%"></span>
+            <div style="min-width:0"><p class="ph-title"><b><span class="ord-inline faint">1 · </span>백자 돌상 정면</b><span class="tags"><span class="tag">큰 칸</span></span></p><p class="ph-sub">3600 × 2400 · 12월 17일 김초이</p></div>
+            <div class="acts"><button class="icon-btn" type="button" aria-label="1번째 사진 앞으로" disabled><svg class="i"><use href="#i-up"/></svg></button><button class="icon-btn" type="button" aria-label="1번째 사진 뒤로"><svg class="i"><use href="#i-down"/></svg></button><button class="btn row-act" type="button">편집<svg class="i"><use href="#i-right"/></svg></button></div>
+          </li>
+          <li class="ph-row">
+            <svg class="i grip"><use href="#i-grip"/></svg><span class="ord">2</span>
+            <span class="thumb-cell"><img class="thumb" data-p="bj2" alt="" style="aspect-ratio:4/5;object-position:50% 35%"></span>
+            <div style="min-width:0"><p class="ph-title"><b class="none"><span class="ord-inline">2 · </span>설명 없음 · 기본 문구로 읽어요</b></p><p class="ph-sub">2400 × 3000 · 12월 17일 김초이</p></div>
+            <div class="acts"><button class="icon-btn" type="button" aria-label="2번째 사진 앞으로"><svg class="i"><use href="#i-up"/></svg></button><button class="icon-btn" type="button" aria-label="2번째 사진 뒤로"><svg class="i"><use href="#i-down"/></svg></button><button class="btn row-act" type="button">편집<svg class="i"><use href="#i-right"/></svg></button></div>
+          </li>
+          <li class="ph-row">
+            <svg class="i grip"><use href="#i-grip"/></svg><span class="ord">3</span>
+            <span class="thumb-cell"><img class="thumb" data-p="bj3" alt="" style="aspect-ratio:4/5;object-position:60% 50%"></span>
+            <div style="min-width:0"><p class="ph-title"><b><span class="ord-inline faint">3 · </span>상 위 백자 그릇</b><span class="tags"><span class="tag warn">권장보다 작음</span><span class="tag warn">가로 사진</span></span></p><p class="ph-sub">1024 × 768 · 12월 16일 박소이</p></div>
+            <div class="acts"><button class="icon-btn" type="button" aria-label="3번째 사진 앞으로"><svg class="i"><use href="#i-up"/></svg></button><button class="icon-btn" type="button" aria-label="3번째 사진 뒤로" disabled><svg class="i"><use href="#i-down"/></svg></button><button class="btn row-act" type="button">편집<svg class="i"><use href="#i-right"/></svg></button></div>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="label-sm">편집 시트 (백자 · 표지, 경고 있음)</p>
+    <div class="sheet-wrap">
+      <div class="m-sheet" role="dialog" aria-labelledby="m2-title">
+        <header class="m-head"><div><h2 id="m2-title">사진</h2><p>백자 · 표지</p></div>
+          <button class="icon-btn" type="button" aria-label="닫기"><svg class="i"><use href="#i-x"/></svg></button></header>
+        <div class="m-body">
+          <section>
+            <h3 class="sec-h">초점<button class="text-btn" type="button" data-center="f2">가운데로</button></h3>
+            <div class="sec-body">
+              <div class="picker-box"><div class="picker" tabindex="0" role="group" aria-label="초점 고르기. 화살표 키로 옮겨요" aria-describedby="f2-pos" data-focal="f2" data-x="50" data-y="38">
+                <img data-p="bjCover" alt="" draggable="false"><span class="dot"></span></div></div>
+              <p class="focal-help"><span>상세(4:5)에서 위아래가 잘려요. 세로 위치를 잘 정해 주세요.</span><span class="pos" id="f2-pos" aria-live="polite"></span></p>
+              <div class="pv-pair" style="margin-top:12px">
+                <div><img class="pv" data-p="bjCover" data-pv="f2" alt="" style="height:140px;aspect-ratio:2/3"><p class="pv-label">목록 2:3</p></div>
+                <div><img class="pv" data-p="bjCover" data-pv="f2" alt="" style="height:140px;aspect-ratio:4/5"><p class="pv-label">상세 4:5</p></div>
+              </div>
+            </div>
+          </section>
+          <section>
+            <label class="sec-h" for="alt2" style="display:block">사진 설명</label>
+            <div class="sec-body">
+              <input class="input" id="alt2" maxlength="80" placeholder="백자 돌상">
+              <p class="field-foot"><span>보이지 않는 분께 읽어 주는 글이에요. 비우면 '백자 돌상'으로 읽어요.</span><span class="num">0 / 80</span></p>
+            </div>
+          </section>
+          <section>
+            <h3 class="sec-h">사진 파일</h3>
+            <div class="sec-body">
+              <div class="file-line"><img data-p="bjCover" alt="" style="width:56px;height:56px"><span class="meta">900 × 1350 · 12월 15일 김초이</span><button class="btn sm sub" type="button">사진 바꾸기</button></div>
+              <p class="warn-box">권장 크기(1600×2400)보다 작아서 큰 화면에서 흐려 보일 수 있어요.</p>
+            </div>
+          </section>
+        </div>
+        <footer class="m-foot"><button class="btn md danger left" type="button">사진 삭제</button><button class="btn md sub" type="button">취소</button><button class="btn md primary" type="button" disabled>저장</button></footer>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================================================================ 5. 상태 모음 -->
+<h2 class="section-title">5. 상태 모음</h2>
+<p class="caption">올리기 카드의 자리 상태별 모양(명세 5-3 표), 모바일 사진이 있을 때, 삭제 확인 창, 불러오기·오류, 목록에 없는 자리.</p>
+<div class="state-grid">
+  <div class="state">
+    <p class="label-sm">낱장 · 비어 있음 (About 사진)</p>
+    <div class="card up-card" style="margin-top:0">
+      <div class="drop"><svg class="i"><use href="#i-photo"/></svg><div class="txt"><p class="big">사진을 여기로 끌어다 놓거나 골라 주세요.</p></div>
+        <button class="btn md primary" type="button"><svg class="i"><use href="#i-plus"/></svg>사진 고르기</button></div>
+    </div>
+    <h3 class="group-head" style="margin-top:20px">사진</h3>
+    <div class="list-card"><p class="empty-list">아직 사진이 없어요. 위에서 올려 주세요.</p></div>
+  </div>
+
+  <div class="state">
+    <p class="label-sm">낱장 · 차 있음 → 바꾸기 카드 (Contact 사진)</p>
+    <div class="card up-card" style="margin-top:0">
+      <div class="drop"><svg class="i"><use href="#i-photo"/></svg><div class="txt"><p class="big">바꿀 사진을 끌어다 놓거나 골라 주세요.</p><p class="small">사진 설명과 초점은 그대로 둬요.</p></div>
+        <button class="btn md sub" type="button">사진 바꾸기</button></div>
+    </div>
+    <h3 class="group-head" style="margin-top:20px">사진</h3>
+    <ul class="list-card"><li class="ph-row single">
+      <span class="thumb-cell"><img class="thumb" data-p="contact" alt="" style="aspect-ratio:2/3;object-position:50% 40%"></span>
+      <div style="min-width:0"><p class="ph-title"><b>창가 앞 백자 돌상</b></p><p class="ph-sub">2400 × 3600 · 12월 17일 김초이</p></div>
+      <div class="acts"><button class="btn row-act" type="button">편집<svg class="i"><use href="#i-right"/></svg></button></div>
+    </li></ul>
+  </div>
+
+  <div class="state">
+    <p class="label-sm">묶음 · 가득 참 (홈 첫 화면 3 / 3장)</p>
+    <div class="card up-card" style="margin-top:0">
+      <div class="drop full"><svg class="i"><use href="#i-photo"/></svg><div class="txt"><p class="big">3장을 모두 채웠어요.</p><p class="small">사진을 삭제하면 더 올릴 수 있어요.</p></div></div>
+    </div>
+    <p class="label-sm" style="margin-top:20px">끌어 올리는 중 (파일을 칸 위로 가져왔을 때)</p>
+    <div class="card up-card" style="margin-top:0">
+      <div class="drop over"><svg class="i" style="color:var(--brand)"><use href="#i-photo"/></svg><div class="txt"><p class="big">놓으면 올려요</p><p class="small">여러 장을 고를 수 있어요 · 5장 더 올릴 수 있어요</p></div>
+        <button class="btn md primary" type="button"><svg class="i"><use href="#i-plus"/></svg>사진 고르기</button></div>
+    </div>
+    <p class="label-sm" style="margin-top:20px">데스크톱 끌기 중 (손잡이로 끌 때, 놓을 자리 선)</p>
+    <ul class="list-card">
+      <li class="ph-row dragging"><svg class="i grip" style="cursor:grabbing"><use href="#i-grip"/></svg><span class="ord">3</span><span class="thumb-cell"><img class="thumb" data-p="bj3" alt="" style="aspect-ratio:4/5"></span><div><p class="ph-title"><b>상 위 백자 그릇</b></p></div><div class="acts"></div></li>
+      <li aria-hidden="true"><div class="drop-line"></div></li>
+      <li class="ph-row"><svg class="i grip"><use href="#i-grip"/></svg><span class="ord">1</span><span class="thumb-cell"><img class="thumb" data-p="bj1" alt="" style="aspect-ratio:3/2"></span><div><p class="ph-title"><b>백자 돌상 정면</b></p></div><div class="acts"></div></li>
+    </ul>
+  </div>
+
+  <div class="state">
+    <p class="label-sm">편집 창 · 모바일 사진이 있을 때 (홈 첫 화면)</p>
+    <div class="card" style="padding:20px 24px">
+      <h3 class="sec-h"><span>모바일 사진<span class="tag">선택</span></span></h3>
+      <div class="sec-body file-line"><img data-p="homeM" alt="" style="width:32px;height:56px"><span class="meta">1080 × 2280 · 12월 17일 김초이</span>
+        <button class="btn sm sub" type="button">바꾸기</button><button class="text-btn" type="button">삭제</button></div>
+      <p class="ok-text">바꿨어요. 고객 사이트에는 1분 안에 보여요.</p>
+      <div class="pv-pair" style="margin-top:16px">
+        <div><img class="pv" data-p="home1" alt="" style="width:200px;aspect-ratio:16/9;object-position:62% 48%"><p class="pv-label">데스크톱 16:9</p></div>
+        <div><img class="pv" data-p="homeM" alt="" style="height:140px;aspect-ratio:9/19;object-position:62% 48%"><p class="pv-label">모바일 9:19 · 모바일 사진</p></div>
+      </div>
+    </div>
+    <p class="label-sm" style="margin-top:20px">알림 줄 · 주의 / 오류</p>
+    <output class="notice-line warn" style="margin-top:0">남은 자리가 2장이라 앞의 2장만 올려요.</output>
+    <p class="notice-line err" role="alert">순서를 저장하지 못했어요. 다시 해 주세요.</p>
+  </div>
+
+  <div class="state">
+    <p class="label-sm">삭제 확인 창 (편집 창 위에 겹침)</p>
+    <div style="background:var(--backdrop);border-radius:16px;padding:32px;display:flex;justify-content:center">
+      <div class="modal confirm" role="alertdialog" aria-labelledby="c-title">
+        <div style="padding:24px;display:flex;flex-direction:column;gap:16px">
+          <h2 id="c-title" style="font-size:18px;font-weight:800">사진 삭제</h2>
+          <p style="font-size:14px;line-height:1.7">이 사진을 삭제할까요? 고객 사이트에서 1분 안에 사라지고 되살릴 수 없어요.</p>
+          <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn md sub" type="button">취소</button><button class="btn md danger-fill" type="button">삭제</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="state">
+    <p class="label-sm">불러오는 중 / 불러오기 실패 / 없는 자리</p>
+    <p class="card notice-card">불러오고 있습니다.</p>
+    <div class="card notice-card err" role="alert" style="margin-top:12px"><p>사진 자리를 불러오지 못했어요.</p><button class="btn sm sub" type="button">다시 시도</button></div>
+    <div class="card notice-card err" role="alert" style="margin-top:12px"><p>이 사진 자리를 찾을 수 없어요.</p><a class="btn sm sub" href="#">포트폴리오로</a></div>
+  </div>
+
+  <div class="state" style="grid-column:span 2">
+    <p class="label-sm">목록에 없는 자리 화면 (삭제만)</p>
+    <div class="w4">
+      <div class="head" style="margin-top:0"><div><p class="hmeta">목록에 없는 자리</p><h2>컨셉 <span class="mono" translate="no" style="font-size:22px">hanbok-2025</span> · 표지</h2></div></div>
+      <output class="notice-line warn" style="margin-top:0">이 자리는 고객 사이트에 보이지 않아요. 사진 삭제만 할 수 있어요.</output>
+      <h3 class="group-head" style="margin-top:20px">사진</h3>
+      <ul class="list-card"><li class="ph-row single">
+        <span class="thumb-cell"><img class="thumb" data-p="old" alt="" style="aspect-ratio:2/3"></span>
+        <div style="min-width:0"><p class="ph-title"><b>한복 돌상</b></p><p class="ph-sub">3000 × 4500 · 2025년 11월 3일 김초이</p></div>
+        <div class="acts"><button class="btn sm sub" type="button">삭제</button></div>
+      </li></ul>
+    </div>
+  </div>
+</div>
+
+<script>
+  // 시안용 사진: 크기가 있는 SVG를 만들어 object-fit/object-position이 실제 사진처럼 잘리게 한다.
+  function photo(w, h, top, bottom, sx, sy) {
+    const r = Math.min(w, h) * 0.17;
+    const s = `<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}' viewBox='0 0 ${w} ${h}'>`
+      + `<defs><linearGradient id='g' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='${top}'/><stop offset='1' stop-color='${bottom}'/></linearGradient></defs>`
+      + `<rect width='${w}' height='${h}' fill='url(#g)'/>`
+      + `<rect x='0' y='${h * 0.7}' width='${w}' height='${h * 0.3}' fill='rgba(90,64,40,0.22)'/>`
+      + `<rect x='${w * sx - r * 2}' y='${h * 0.66}' width='${r * 4}' height='${r * 0.5}' rx='${r * 0.1}' fill='rgba(255,255,255,0.7)'/>`
+      + `<circle cx='${w * sx}' cy='${h * sy}' r='${r}' fill='rgba(255,255,255,0.8)'/>`
+      + `<circle cx='${w * sx}' cy='${h * sy}' r='${r * 0.45}' fill='rgba(160,112,80,0.6)'/>`
+      + `<circle cx='${w * 0.12}' cy='${h * 0.2}' r='${r * 0.5}' fill='rgba(255,255,255,0.35)'/></svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s);
+  }
+  const PHOTOS = {
+    home1: photo(4032, 2688, '#efe6da', '#c9b49a', 0.62, 0.48),
+    homeM: photo(1080, 2280, '#efe6da', '#c4ad92', 0.55, 0.5),
+    about: photo(2560, 1840, '#e8e2d6', '#b8a68e', 0.5, 0.45),
+    contact: photo(2400, 3600, '#e9eef0', '#a9b6bb', 0.5, 0.42),
+    bjCover: photo(900, 1350, '#f4f1ea', '#cfc6b6', 0.5, 0.38),
+    bj1: photo(3600, 2400, '#f1ede4', '#cbbfa9', 0.5, 0.5),
+    bj2: photo(2400, 3000, '#f6f3ec', '#d6ccbb', 0.5, 0.35),
+    bj3: photo(1024, 768, '#ece6db', '#bfae95', 0.6, 0.5),
+    dkCover: photo(1600, 2400, '#eef1e3', '#a9b78e', 0.45, 0.4),
+    mjCover: photo(1600, 2400, '#f1ece4', '#c3b39e', 0.5, 0.45),
+    mj1: photo(2400, 1600, '#eee7dc', '#bba78c', 0.5, 0.5),
+    ar1: photo(1440, 1800, '#efe9e1', '#c2b19c', 0.5, 0.4),
+    ar2: photo(1440, 2160, '#f0ebe3', '#c9b8a2', 0.5, 0.4),
+    ar3: photo(1440, 2160, '#ece7e0', '#b9a993', 0.5, 0.4),
+    old: photo(3000, 4500, '#ecdfe0', '#b9989b', 0.5, 0.5),
+  };
+  document.querySelectorAll('img[data-p]').forEach((img) => { img.src = PHOTOS[img.dataset.p]; });
+
+  // 초점 고르기: 누르면 점이 옮겨 가고 미리보기가 바뀐다. 화살표 5%, Shift+화살표 1%, Home = 가운데.
+  function setFocal(picker, x, y) {
+    x = Math.max(0, Math.min(100, Math.round(x)));
+    y = Math.max(0, Math.min(100, Math.round(y)));
+    picker.dataset.x = x; picker.dataset.y = y;
+    const dot = picker.querySelector('.dot');
+    dot.style.left = x + '%'; dot.style.top = y + '%';
+    const id = picker.dataset.focal;
+    document.getElementById(id + '-pos').textContent = `가로 ${x}% · 세로 ${y}%`;
+    document.querySelectorAll(`[data-pv="${id}"]`).forEach((pv) => { pv.style.objectPosition = `${x}% ${y}%`; });
+    const center = document.querySelector(`[data-center="${id}"]`);
+    if (center) center.disabled = x === 50 && y === 50;
+  }
+  document.querySelectorAll('.picker').forEach((picker) => {
+    setFocal(picker, +picker.dataset.x, +picker.dataset.y);
+    picker.addEventListener('click', (e) => {
+      const rect = picker.querySelector('img').getBoundingClientRect();
+      setFocal(picker, ((e.clientX - rect.left) / rect.width) * 100, ((e.clientY - rect.top) / rect.height) * 100);
+    });
+    picker.addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? 1 : 5;
+      let x = +picker.dataset.x, y = +picker.dataset.y;
+      if (e.key === 'ArrowLeft') x -= step;
+      else if (e.key === 'ArrowRight') x += step;
+      else if (e.key === 'ArrowUp') y -= step;
+      else if (e.key === 'ArrowDown') y += step;
+      else if (e.key === 'Home') { x = 50; y = 50; }
+      else return;
+      e.preventDefault();
+      setFocal(picker, x, y);
+    });
+  });
+  document.querySelectorAll('[data-center]').forEach((btn) => {
+    btn.addEventListener('click', () => setFocal(document.querySelector(`[data-focal="${btn.dataset.center}"]`), 50, 50));
+  });
+
+  // 화면 모드
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    document.querySelectorAll('[data-theme-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeBtn === theme)));
+  }
+  document.querySelectorAll('[data-theme-btn]').forEach((b) => b.addEventListener('click', () => { applyTheme(b.dataset.themeBtn); history.replaceState(null, '', '#' + b.dataset.themeBtn); }));
+  applyTheme(location.hash === '#dark' ? 'dark' : 'light');
+</script>
+</body>
+</html>
