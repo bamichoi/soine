@@ -11,7 +11,8 @@ import { ADMIN_SERVICE_KEY, AdminSessionGuard } from './admin-session.guard';
 // 다른 서비스 관리자에게 열린다. 앱에 등록된 모든 컨트롤러를 모아 가드와 서비스가 맞는지 확인한다.
 
 // 로그인 없이 열리는 컨트롤러(경로). 여기에 넣을 때는 사람이 확인한다.
-const PUBLIC_CONTROLLER_PATHS = new Set(['health', 'admin/auth']);
+// choidolsang/public: 초이돌상 포트폴리오 공개 API(읽기 전용, ADR-0031 결정 6). 사람이 확정해야 함.
+const PUBLIC_CONTROLLER_PATHS = new Set(['health', 'admin/auth', 'choidolsang/public']);
 
 // 단델리온 연동 컨트롤러는 세션이 아니라 서명 가드(DandelionSignatureGuard)를 단다.
 // dandelion-guards.spec.ts가 따로 확인한다(ADR-0020 3-8).

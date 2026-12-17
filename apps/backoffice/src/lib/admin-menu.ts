@@ -31,6 +31,8 @@ export const ADMIN_MENUS: Record<AdminService, AdminMenuItem[]> = {
     { href: '/choidolsang/inquiries', icon: 'message', label: '문의' },
     { href: '/choidolsang/reservations', icon: 'clipboard-check', label: '예약' },
     { href: '/choidolsang/agent', icon: 'bot', label: '에이전트' },
+    // 고객 사이트 사진 관리 (ADR-0031). 2026-12-17 사용자 요청으로 '홈페이지'로 이름을 바꾸고 기타 묶음에 둔다.
+    { group: 'more', href: '/choidolsang/portfolio', icon: 'photo', label: '홈페이지' },
     // '기타' 묶음 (2026-12-02 사용자 결정). 기본 접힘.
     { group: 'more', href: '/choidolsang/concepts', icon: 'sparkles', label: '돌상 컨셉' },
     { group: 'more', href: '/choidolsang/marketing', icon: 'megaphone', label: '마케팅' },

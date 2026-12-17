@@ -6,6 +6,8 @@ dist/
 coverage/
 *.tsbuildinfo
 apps/backend/src/generated/prisma/
+# 포트폴리오 사진 로컬 저장 폴더 (ADR-0031, MEDIA_STORAGE_DRIVER=local)
+apps/backend/.media/
 
 .env
 .env.*

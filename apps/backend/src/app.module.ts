@@ -18,6 +18,7 @@ import { ChoidolsangConceptsModule } from './choidolsang/concepts/concepts.modul
 import { ChoidolsangDashboardModule } from './choidolsang/dashboard/dashboard.module';
 import { ChoidolsangInquiriesModule } from './choidolsang/inquiries/inquiries.module';
 import { ChoidolsangNotificationsModule } from './choidolsang/notifications/notifications.module';
+import { ChoidolsangPortfolioModule } from './choidolsang/portfolio/portfolio.module';
 import { ChoidolsangReservationsModule } from './choidolsang/reservations/reservations.module';
 import { ChoidolsangSalesModule } from './choidolsang/sales/sales.module';
 import { AppValidationPipe } from './common/validation-pipe';
@@ -43,6 +44,8 @@ import { PrismaModule } from './prisma/prisma.module';
     ChoidolsangSalesModule,
     ChoidolsangNotificationsModule,
     ChoidolsangDashboardModule,
+    // 포트폴리오 사진 관리 /admin/choidolsang/portfolio, 공개 /choidolsang/public/* (ADR-0031).
+    ChoidolsangPortfolioModule,
     // 단델리온 연동 API /integrations/dandelion/v1 (ADR-0020). 세션 미들웨어(admin/*)는 붙지 않는다.
     DandelionModule,
     // 단델리온 에이전트 대화창·후속 평가 /admin/<service>/agent, /admin/<service>/follow-ups (ADR-0021).
