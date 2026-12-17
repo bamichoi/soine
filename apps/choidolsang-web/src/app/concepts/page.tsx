@@ -42,14 +42,14 @@ export default async function ConceptsPage() {
         <p className="px-(--gutter) pb-30 text-muted">컨셉을 준비하고 있어요.</p>
       ) : null}
       {cards && cards.length > 0 ? (
-        <ul className="grid grid-cols-1 gap-x-6 gap-y-14 px-(--gutter) pb-30 md:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-x-1 gap-y-8 px-(--gutter) pb-20 md:grid-cols-3">
           {cards.map(({ concept, cover }) => (
             <li key={concept.id}>
               <Link href={`/concepts/${concept.id}`} className="group block">
-                <div className="relative mb-3.5 aspect-[4/5] w-full">
+                <div className="relative mb-2 aspect-[4/5] w-full">
                   <SlotPicture image={cover} sizes="(min-width: 768px) 33vw, 100vw" />
                 </div>
-                <h2 className="font-serif text-[26px] leading-[1.2] group-hover:italic">
+                <h2 className="text-base group-hover:underline group-hover:underline-offset-4">
                   {concept.name}
                 </h2>
               </Link>

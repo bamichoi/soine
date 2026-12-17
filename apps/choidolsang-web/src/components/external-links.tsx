@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { EXTERNAL_LINKS } from '@/content/site';
-import { FILLED_BUTTON, FILLED_BUTTON_DISABLED } from './button-styles';
+import { DISABLED_BUTTON, OUTLINE_BUTTON } from './button-styles';
 import { Icon } from './icon';
 
 type ExternalTextLinkProps = {
@@ -38,7 +38,7 @@ type KakaoInquiryButtonProps = {
 };
 
 /**
- * 카카오톡 채널 문의 버튼 (검정 채움 + 말풍선).
+ * 카카오톡 채널 문의 버튼 (1px 검정 테두리 + 말풍선).
  * 채널 주소가 아직 없으면 누를 수 없는 버튼으로 보인다.
  */
 export function KakaoInquiryButton({ children, label, blockOnMobile }: KakaoInquiryButtonProps) {
@@ -50,9 +50,9 @@ export function KakaoInquiryButton({ children, label, blockOnMobile }: KakaoInqu
         type="button"
         disabled
         aria-label={`${label} (카카오톡 채널 준비 중)`}
-        className={`${FILLED_BUTTON_DISABLED} ${width}`}
+        className={`${DISABLED_BUTTON} ${width}`}
       >
-        <Icon name="chat" className="size-[18px]" />
+        <Icon name="chat" className="size-4" />
         {children}
       </button>
     );
@@ -63,9 +63,9 @@ export function KakaoInquiryButton({ children, label, blockOnMobile }: KakaoInqu
       target="_blank"
       rel="noopener noreferrer"
       aria-label={`${label} (새 창)`}
-      className={`${FILLED_BUTTON} ${width}`}
+      className={`${OUTLINE_BUTTON} ${width}`}
     >
-      <Icon name="chat" className="size-[18px]" />
+      <Icon name="chat" className="size-4" />
       {children}
     </a>
   );

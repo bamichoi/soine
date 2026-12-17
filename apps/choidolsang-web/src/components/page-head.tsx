@@ -7,13 +7,13 @@ type PageHeadProps = {
   afterPhoto?: boolean;
 };
 
-/** 페이지 제목 머리 (세리프 40~72px) */
+/** 페이지 제목 머리 (산세리프 20px, 2026-12-17 변경) */
 export function PageHead({ title, lead, afterPhoto = false }: PageHeadProps) {
-  const top = afterPhoto ? 'pt-16' : 'pt-[calc(var(--header-h)+64px)]';
+  const top = afterPhoto ? 'pt-10' : 'pt-[calc(var(--header-h)+40px)]';
   return (
-    <div className={`px-(--gutter) pb-10 ${top}`}>
-      <h1 className="font-serif text-[clamp(40px,7vw,72px)] leading-none">{title}</h1>
-      {lead ? <p className="mt-4 max-w-[32em] text-muted">{lead}</p> : null}
+    <div className={`px-(--gutter) pb-8 ${top}`}>
+      <h1 className="text-[20px] leading-tight">{title}</h1>
+      {lead ? <p className="mt-2 max-w-[32em] text-muted">{lead}</p> : null}
     </div>
   );
 }

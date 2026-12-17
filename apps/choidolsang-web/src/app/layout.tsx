@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Cormorant_Garamond, Gowun_Batang } from 'next/font/google';
+import { Cormorant_Garamond, Inter } from 'next/font/google';
 import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 import { SiteFooter } from '@/components/site-footer';
@@ -8,25 +8,22 @@ import { SITE_DESCRIPTION, SITE_NAME } from '@/content/site';
 import { getSlot, getSlotGroup } from '@/lib/slots';
 import './globals.css';
 
-// 영문 세리프: 워드마크·제목·메뉴 큰 글자
+// 영문 세리프: 홈 워드마크에만 쓴다
 const cormorant = Cormorant_Garamond({
   weight: '400',
-  style: ['normal', 'italic'],
   subsets: ['latin'],
   display: 'swap',
   variable: '--font-cormorant',
 });
 
-// 한글 세리프: 세리프 자리에 한글이 올 때 (소제목 등). 한글 글자 파일은 크므로 미리 받지 않는다.
-const gowunBatang = Gowun_Batang({
-  weight: '400',
+// 영문 본문·라벨·버튼: 가는 그로테스크 (가변 글꼴, 본문은 굵기 300)
+const inter = Inter({
   subsets: ['latin'],
   display: 'swap',
-  preload: false,
-  variable: '--font-gowun-batang',
+  variable: '--font-inter',
 });
 
-// 본문·라벨·버튼. 자체 호스팅(pretendard 패키지의 가변 글꼴)
+// 한글 본문. 자체 호스팅(pretendard 패키지의 가변 글꼴). Inter에 없는 글자가 여기로 넘어온다.
 const pretendard = localFont({
   src: '../../node_modules/pretendard/dist/web/variable/woff2/PretendardVariable.woff2',
   weight: '45 920',
@@ -71,10 +68,7 @@ type RootLayoutProps = {
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
-    <html
-      lang="ko"
-      className={`${cormorant.variable} ${gowunBatang.variable} ${pretendard.variable}`}
-    >
+    <html lang="ko" className={`${cormorant.variable} ${inter.variable} ${pretendard.variable}`}>
       <body>
         <a
           href="#main"

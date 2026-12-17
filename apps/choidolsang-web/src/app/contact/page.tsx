@@ -19,14 +19,14 @@ export default async function ContactPage() {
         </div>
       ) : null}
       <div
-        className={`flex flex-col justify-center px-(--gutter) pb-20 ${side ? 'pt-14 md:px-16 md:py-0' : 'mx-auto w-full max-w-[40em] pt-[calc(var(--header-h)+64px)]'}`}
+        className={`flex flex-col justify-center px-(--gutter) pb-20 ${side ? 'pt-10 md:px-10 md:py-0' : 'w-full max-w-[40em] pt-[calc(var(--header-h)+40px)]'}`}
       >
-        <h1 className="mb-5 font-serif text-[clamp(40px,7vw,72px)] leading-none">Contact</h1>
-        <p className="mb-8 max-w-[26em]">{CONTACT_COPY.lead}</p>
-        <ol className="mb-10 text-sm">
+        <h1 className="mb-4 text-[20px] leading-tight">Contact</h1>
+        <p className="mb-6 max-w-[26em]">{CONTACT_COPY.lead}</p>
+        <ol className="mb-8 text-sm">
           {CONTACT_COPY.steps.map((step, index) => (
             <li key={step} className="flex gap-4 border-line border-t py-2.5">
-              <span aria-hidden="true" className="pt-0.5 text-muted text-xs">
+              <span aria-hidden="true" className="pt-0.5 text-[12px] text-muted">
                 {String(index + 1).padStart(2, '0')}
               </span>
               {step}
@@ -38,7 +38,7 @@ export default async function ContactPage() {
             카카오톡으로 문의
           </KakaoInquiryButton>
         </div>
-        <p className="mt-4 text-[13px] text-muted">{CONTACT_COPY.replyHours}</p>
+        <p className="mt-3 text-[13px] text-muted">{CONTACT_COPY.replyHours}</p>
       </div>
     </div>
   );

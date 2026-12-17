@@ -49,7 +49,7 @@ export function Lightbox({ items, index, onIndexChange, onClose }: LightboxProps
       role="dialog"
       aria-modal="true"
       aria-label="사진 크게 보기"
-      className="fixed inset-0 z-50 grid grid-rows-[var(--header-h)_1fr_auto] bg-[rgba(20,18,15,0.96)] text-on-photo"
+      className="fixed inset-0 z-50 grid grid-rows-[var(--header-h)_1fr_auto] bg-[rgba(0,0,0,0.95)] text-on-photo"
       onTouchStart={(event) => {
         touchStartX.current = event.touches[0]?.clientX ?? null;
       }}

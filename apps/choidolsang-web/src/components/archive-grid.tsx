@@ -65,7 +65,7 @@ export function ArchiveGrid({ items }: { items: ArchiveItem[] }) {
 
   return (
     <>
-      <ul className="grid grid-cols-2 gap-1 pb-20 md:grid-cols-3 md:gap-1.5 md:px-(--gutter) md:pb-30">
+      <ul className="grid grid-cols-2 gap-1 pb-15 md:grid-cols-3 md:px-(--gutter) md:pb-20">
         {shown.map((item, index) => (
           <li key={item.id} className={cellClass(wideMobile[index], wideDesktop[index])}>
             <button
@@ -82,7 +82,9 @@ export function ArchiveGrid({ items }: { items: ArchiveItem[] }) {
                 />
               </span>
               {item.caption ? (
-                <span className="block px-3 pt-2 text-muted text-xs md:px-0">{item.caption}</span>
+                <span className="block px-(--gutter) pt-1.5 text-[12px] text-muted md:px-0">
+                  {item.caption}
+                </span>
               ) : null}
             </button>
           </li>

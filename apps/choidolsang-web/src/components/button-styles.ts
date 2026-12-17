@@ -1,11 +1,8 @@
-// 버튼 모양 (명세 4-5). 채움은 카카오톡 문의 한 종류만, 나머지 이동은 테두리.
+// 버튼 모양 (명세 4-5, 2026-12-17 변경): 둥근 모서리 없는 1px 검정 테두리, 누르면 반전.
 const BASE =
-  'inline-flex min-h-12 cursor-pointer items-center justify-center gap-2.5 border border-ink px-7 text-sm tracking-[0.04em] transition-colors';
+  'inline-flex min-h-11 items-center justify-center gap-2 border px-5 text-[13px] transition-colors';
 
-export const OUTLINE_BUTTON = `${BASE} hover:bg-ink hover:text-paper`;
+export const OUTLINE_BUTTON = `${BASE} cursor-pointer border-ink hover:bg-ink hover:text-paper`;
 
-export const FILLED_BUTTON = `${BASE} bg-ink text-paper hover:bg-black`;
-
-/** 주소가 아직 없어 누를 수 없는 채움 버튼 */
-export const FILLED_BUTTON_DISABLED =
-  'inline-flex min-h-12 cursor-not-allowed items-center justify-center gap-2.5 border border-line bg-line px-7 text-sm tracking-[0.04em] text-muted';
+/** 주소가 아직 없어 누를 수 없는 버튼 */
+export const DISABLED_BUTTON = `${BASE} cursor-not-allowed border-line text-muted`;

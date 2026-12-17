@@ -26,7 +26,7 @@ export async function generateMetadata(props: ConceptPageProps): Promise<Metadat
   return { title: result.status === 'ok' ? result.concept.name : '돌상 컨셉' };
 }
 
-const BACK_LINK = 'caps-label mb-4 inline-flex min-h-11 items-center text-muted';
+const BACK_LINK = 'caps-label mb-2 inline-flex min-h-11 items-center text-muted hover:text-ink';
 
 export default async function ConceptDetailPage(props: ConceptPageProps) {
   const { id } = await props.params;
@@ -37,7 +37,7 @@ export default async function ConceptDetailPage(props: ConceptPageProps) {
   }
   if (result.status === 'error') {
     return (
-      <div className="px-(--gutter) pt-[calc(var(--header-h)+64px)] pb-30">
+      <div className="px-(--gutter) pt-[calc(var(--header-h)+40px)] pb-20">
         <Link href="/concepts" className={BACK_LINK}>
           ← Concepts
         </Link>
@@ -54,23 +54,21 @@ export default async function ConceptDetailPage(props: ConceptPageProps) {
   ]);
 
   return (
-    <div className="grid gap-8 pt-[calc(var(--header-h)+24px)] pb-20 md:grid-cols-[7fr_5fr] md:items-start md:gap-12 md:px-(--gutter)">
+    <div className="grid gap-5 pt-(--header-h) pb-20 md:grid-cols-[7fr_5fr] md:items-start md:gap-x-10 md:gap-y-1 md:px-(--gutter)">
       <div className="relative aspect-[4/5] w-full md:col-start-1">
         <SlotPicture image={cover} sizes="(min-width: 768px) 58vw, 100vw" eager />
       </div>
 
-      <div className="px-(--gutter) md:sticky md:top-[calc(var(--header-h)+24px)] md:col-start-2 md:row-span-2 md:row-start-1 md:px-0">
+      <div className="px-(--gutter) md:sticky md:top-(--header-h) md:col-start-2 md:row-span-2 md:row-start-1 md:px-0">
         <Link href="/concepts" className={BACK_LINK}>
           ← Concepts
         </Link>
-        <h1 className="mb-8 font-serif text-[clamp(40px,6vw,64px)] leading-[1.05]">
-          {concept.name}
-        </h1>
+        <h1 className="mb-6 text-[20px] leading-tight">{concept.name}</h1>
         {concept.components.length > 0 ? (
-          <dl className="mb-10 border-line border-t">
-            <dt className="caps-label mt-5 mb-2.5">구성</dt>
+          <dl className="mb-8 border-line border-t">
+            <dt className="caps-label mt-4 mb-2 text-muted">구성</dt>
             <dd>
-              <ul className="columns-2 gap-x-6 text-sm">
+              <ul className="columns-2 gap-x-5 text-sm">
                 {concept.components.map((item) => (
                   <li key={item} className="break-inside-avoid py-[3px]">
                     {item}
@@ -80,7 +78,7 @@ export default async function ConceptDetailPage(props: ConceptPageProps) {
             </dd>
           </dl>
         ) : (
-          <div className="mb-10 border-line border-t" />
+          <div className="mb-8 border-line border-t" />
         )}
         <KakaoInquiryButton label="이 컨셉으로 카카오톡 문의" blockOnMobile>
           이 컨셉으로 문의
@@ -88,10 +86,7 @@ export default async function ConceptDetailPage(props: ConceptPageProps) {
       </div>
 
       {photos.length > 0 ? (
-        <ul
-          aria-label={`${concept.name} 사진`}
-          className="grid grid-cols-2 gap-1 md:col-start-1 md:gap-1.5"
-        >
+        <ul aria-label={`${concept.name} 사진`} className="grid grid-cols-2 gap-1 md:col-start-1">
           {photos.map((photo, index) => (
             <li
               key={photo.id}

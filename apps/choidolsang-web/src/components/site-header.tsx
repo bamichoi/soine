@@ -15,9 +15,9 @@ const HEADER_LINKS = [
   { href: '/contact', label: 'Contact', mobile: true },
 ];
 
-/** 헤더 색 상태 (명세 2-1): 사진 위 / 바탕 위 맨 위 / 스크롤 후 */
+/** 헤더 색 상태 (명세 2-1): 사진 위(흰 글자) / 바탕 위 맨 위(투명) / 스크롤 후(흰 바탕) */
 function readHeaderMode(header: HTMLElement | null): HeaderMode {
-  const headerHeight = header?.offsetHeight ?? 56;
+  const headerHeight = header?.offsetHeight ?? 60;
   const photo = document.querySelector(`[${HEADER_PHOTO_ATTR}]`);
   if (photo && photo.getBoundingClientRect().bottom > headerHeight) {
     return 'photo';
@@ -28,7 +28,7 @@ function readHeaderMode(header: HTMLElement | null): HeaderMode {
 const MODE_CLASS: Record<HeaderMode, string> = {
   photo: 'text-on-photo',
   top: 'text-ink',
-  solid: 'bg-paper/92 text-ink backdrop-blur-[6px]',
+  solid: 'bg-paper text-ink',
 };
 
 export function SiteHeader() {
@@ -66,16 +66,16 @@ export function SiteHeader() {
     <>
       <header
         ref={headerRef}
-        className={`fixed inset-x-0 top-0 z-30 flex h-(--header-h) items-center justify-between px-(--gutter) transition-[background-color,color] duration-200 ${MODE_CLASS[mode]}`}
+        className={`fixed inset-x-0 top-0 z-30 flex h-(--header-h) items-center justify-between px-(--gutter) py-[17px] transition-[background-color,color] duration-300 ${MODE_CLASS[mode]}`}
       >
         {mode === 'photo' ? (
-          // 사진 위 글자 대비를 위한 얇은 그늘 (위→아래 rgba(20,18,15,.25)→0, 120px)
+          // 사진 위 글자 대비를 위한 얇은 그늘 (위→아래 rgba(0,0,0,.25)→0, 120px)
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[120px] bg-linear-to-b from-[rgba(20,18,15,0.25)] to-transparent"
+            className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[120px] bg-linear-to-b from-[rgba(0,0,0,0.25)] to-transparent"
           />
         ) : null}
-        <div className="flex min-w-0 items-center gap-6">
+        <div className="flex min-w-0 items-center gap-5">
           <button
             type="button"
             className="caps-label inline-flex min-h-11 items-center"
@@ -86,15 +86,12 @@ export function SiteHeader() {
             Menu
           </button>
           {isHome ? null : (
-            <Link
-              href="/"
-              className="hidden min-h-11 items-center font-serif text-lg tracking-[0.02em] md:inline-flex"
-            >
+            <Link href="/" className="hidden min-h-11 items-center text-[13px] md:inline-flex">
               {WORDMARK}
             </Link>
           )}
         </div>
-        <nav aria-label="주요 메뉴" className="caps-label flex gap-6">
+        <nav aria-label="주요 메뉴" className="caps-label -mr-[5px] flex">
           {HEADER_LINKS.map((link) => {
             const current = isCurrentPath(pathname, link.href);
             return (
@@ -102,7 +99,7 @@ export function SiteHeader() {
                 key={link.href}
                 href={link.href}
                 aria-current={current ? 'page' : undefined}
-                className={`min-h-11 items-center ${link.mobile ? 'inline-flex' : 'hidden md:inline-flex'} ${current ? 'underline underline-offset-4' : ''}`}
+                className={`min-h-11 items-center px-[5px] ${link.mobile ? 'inline-flex' : 'hidden md:inline-flex'}`}
               >
                 {link.label}
               </Link>

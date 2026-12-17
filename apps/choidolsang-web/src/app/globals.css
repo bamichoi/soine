@@ -1,38 +1,32 @@
 @import "tailwindcss";
 
-/* 색·글꼴 토큰 (명세 4-1, 4-2). 사진이 주인공이므로 강조색은 두지 않는다. */
+/* 색·글꼴 토큰 (명세 4-1, 4-2 → 2026-12-17 순백·순검정, 가는 산세리프로 변경). 강조색은 두지 않는다. */
 @theme inline {
-  --color-paper: #faf8f3;
-  --color-ink: #1c1b19;
-  --color-muted: #6f6a62;
-  --color-line: #e4ded3;
+  --color-paper: #ffffff;
+  --color-ink: #000000;
+  --color-muted: #666666;
+  --color-line: #e5e5e5;
   --color-on-photo: #ffffff;
-  --color-placeholder: #efeae1;
-  --font-serif: var(--font-cormorant), var(--font-gowun-batang), "Times New Roman", serif;
+  --color-placeholder: #f2f2f2;
+  /* 세리프는 워드마크에만 쓴다 */
+  --font-serif: var(--font-cormorant), "Times New Roman", serif;
   --font-sans:
-    var(--font-pretendard), -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
-    "Noto Sans KR", sans-serif;
+    var(--font-inter), var(--font-pretendard), -apple-system, BlinkMacSystemFont,
+    "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
 }
 
 :root {
-  --header-h: 48px;
-  --gutter: 16px;
-  --scrim: rgba(20, 18, 15, 0.32);
+  --header-h: 60px;
+  --gutter: 20px;
+  --scrim: rgba(0, 0, 0, 0.32);
 }
 
-@media (min-width: 48rem) {
-  :root {
-    --header-h: 56px;
-    --gutter: 32px;
-  }
-}
-
-/* 작은 대문자 라벨 (헤더·메뉴·작은 링크) */
+/* 작은 대문자 라벨 (헤더·메뉴 외부 링크·작은 링크) */
 @utility caps-label {
   font-family: var(--font-sans);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.18em;
+  font-size: 13px;
+  font-weight: 300;
+  letter-spacing: normal;
   text-transform: uppercase;
 }
 
@@ -45,8 +39,9 @@
     background: var(--color-paper);
     color: var(--color-ink);
     font-family: var(--font-sans);
-    font-size: 15px;
-    line-height: 1.7;
+    font-size: 16px;
+    font-weight: 300;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     /* 페이지 가로 스크롤 막기. hidden 대신 clip을 써서 sticky가 깨지지 않게 한다. */
     overflow-x: clip;
@@ -64,7 +59,7 @@
   }
 }
 
-/* 움직임 줄이기: 메뉴 페이드·헤더 색 전환·부드러운 스크롤·사진 서서히 나타나기를 모두 끈다 */
+/* 움직임 줄이기: 메뉴 서랍·헤더 색 전환·부드러운 스크롤·사진 서서히 나타나기를 모두 끈다 */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

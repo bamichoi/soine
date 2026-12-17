@@ -18,8 +18,8 @@ type ArchiveViewProps = {
   activeConceptId: string | null;
 };
 
-const CHIP =
-  'flex-none cursor-pointer rounded-full border px-3.5 py-2 text-[13px] tracking-[0.02em] whitespace-nowrap';
+// 칩: 글자만, 고른 칩은 1px 검정 테두리 (2026-12-17 변경)
+const CHIP = 'flex-none cursor-pointer border px-2.5 py-1.5 text-[13px] whitespace-nowrap';
 
 /** 컨셉 칩 거르기 + 사진 격자 (명세 3-3). 거르기는 주소에 남겨 공유·뒤로 가기를 지킨다. */
 export function ArchiveView({ items, chips, activeConceptId }: ArchiveViewProps) {
@@ -47,7 +47,7 @@ export function ArchiveView({ items, chips, activeConceptId }: ArchiveViewProps)
         // 칩 줄만 가로로 밀어 보기. fieldset 기본 min-width(min-content)를 0으로 풀어 페이지 가로 스크롤을 막는다.
         <fieldset className="min-w-0">
           <legend className="sr-only">컨셉으로 거르기</legend>
-          <div className="flex gap-2 overflow-x-auto px-(--gutter) pb-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="flex gap-1 overflow-x-auto px-(--gutter) pb-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {options.map((option) => {
               const pressed = option.id === active;
               return (
@@ -56,7 +56,7 @@ export function ArchiveView({ items, chips, activeConceptId }: ArchiveViewProps)
                   type="button"
                   aria-pressed={pressed}
                   onClick={() => select(option.id)}
-                  className={`${CHIP} ${pressed ? 'border-ink bg-ink text-paper' : 'border-line'}`}
+                  className={`${CHIP} ${pressed ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink'}`}
                 >
                   {option.name}
                 </button>

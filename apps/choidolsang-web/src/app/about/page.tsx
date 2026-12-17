@@ -36,10 +36,10 @@ export default async function AboutPage() {
           <section
             key={story.title}
             aria-labelledby={`about-story-${index}`}
-            className={`mx-auto grid max-w-[1200px] gap-12 px-(--gutter) py-14 md:py-20 ${photo ? 'md:grid-cols-2 md:items-center md:gap-16' : ''}`}
+            className={`grid gap-5 px-(--gutter) py-10 md:py-15 ${photo ? 'md:grid-cols-2 md:items-center md:gap-5' : ''}`}
           >
             <div className={reverse && photo ? 'md:order-2' : ''}>
-              <h2 id={`about-story-${index}`} className="mb-5 font-serif text-[32px] leading-[1.2]">
+              <h2 id={`about-story-${index}`} className="mb-4 text-base">
                 {story.title}
               </h2>
               {story.paragraphs.map((paragraph) => (

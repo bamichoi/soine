@@ -1,16 +1,15 @@
-// 사이트 메뉴. 메뉴 이름은 영어(브랜드 톤), 메뉴 덮개에서만 한국어 이름을 곁들인다 (명세 1절).
+// 사이트 메뉴. 메뉴 이름은 영어(브랜드 톤). 2026-12-17부터 한국어 병기는 하지 않는다.
 export type NavItem = {
   href: string;
   label: string;
-  koreanLabel: string;
 };
 
 export const NAV_ITEMS: NavItem[] = [
-  { href: '/', label: 'Home', koreanLabel: '홈' },
-  { href: '/about', label: 'About', koreanLabel: '소개' },
-  { href: '/archive', label: 'Archive', koreanLabel: '작업' },
-  { href: '/concepts', label: 'Concepts', koreanLabel: '돌상 컨셉' },
-  { href: '/contact', label: 'Contact', koreanLabel: '문의' },
+  { href: '/', label: 'Home' },
+  { href: '/about', label: 'About' },
+  { href: '/archive', label: 'Archive' },
+  { href: '/concepts', label: 'Concepts' },
+  { href: '/contact', label: 'Contact' },
 ];
 
 /** 지금 페이지 링크인지. 홈은 정확히 같을 때만, 나머지는 하위 경로까지 (`/concepts/백자` → Concepts). */
