@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { KakaoInquiryButton } from '@/components/external-links';
+import { PageHead } from '@/components/page-head';
 import { SlotPicture } from '@/components/slot-picture';
 import { type Concept, getConcept } from '@/lib/concepts';
 import { conceptCoverKey, conceptPhotosKey } from '@/lib/image-slots';
@@ -26,8 +26,6 @@ export async function generateMetadata(props: ConceptPageProps): Promise<Metadat
   return { title: result.status === 'ok' ? result.concept.name : '돌상 컨셉' };
 }
 
-const BACK_LINK = 'caps-label mb-2 inline-flex min-h-11 items-center text-muted hover:text-ink';
-
 export default async function ConceptDetailPage(props: ConceptPageProps) {
   const { id } = await props.params;
   const result = await loadConcept(id);
@@ -37,11 +35,11 @@ export default async function ConceptDetailPage(props: ConceptPageProps) {
   }
   if (result.status === 'error') {
     return (
-      <div className="px-(--gutter) pt-[calc(var(--header-h)+40px)] pb-20">
-        <Link href="/concepts" className={BACK_LINK}>
-          ← Concepts
-        </Link>
-        <p className="text-muted">컨셉을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</p>
+      <div className="pb-20">
+        <PageHead title="Concepts" />
+        <p className="px-(--gutter) text-muted">
+          컨셉을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.
+        </p>
       </div>
     );
   }
@@ -54,54 +52,51 @@ export default async function ConceptDetailPage(props: ConceptPageProps) {
   ]);
 
   return (
-    <div className="grid gap-5 pt-(--header-h) pb-20 md:grid-cols-[7fr_5fr] md:items-start md:gap-x-10 md:gap-y-1 md:px-(--gutter)">
-      <div className="relative aspect-[4/5] w-full md:col-start-1">
-        <SlotPicture image={cover} sizes="(min-width: 768px) 58vw, 100vw" eager />
-      </div>
+    <>
+      <PageHead title={concept.name} />
+      <div className="grid gap-5 pb-20 md:grid-cols-[7fr_5fr] md:items-start md:gap-x-10 md:gap-y-1 md:px-(--gutter)">
+        <div className="relative aspect-[4/5] w-full md:col-start-1">
+          <SlotPicture image={cover} sizes="(min-width: 768px) 58vw, 100vw" eager />
+        </div>
 
-      <div className="px-(--gutter) md:sticky md:top-(--header-h) md:col-start-2 md:row-span-2 md:row-start-1 md:px-0">
-        <Link href="/concepts" className={BACK_LINK}>
-          ← Concepts
-        </Link>
-        <h1 className="mb-6 text-[20px] leading-tight">{concept.name}</h1>
-        {concept.components.length > 0 ? (
-          <dl className="mb-8 border-line border-t">
-            <dt className="caps-label mt-4 mb-2 text-muted">구성</dt>
-            <dd>
-              <ul className="columns-2 gap-x-5 text-sm">
-                {concept.components.map((item) => (
-                  <li key={item} className="break-inside-avoid py-[3px]">
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            </dd>
-          </dl>
-        ) : (
-          <div className="mb-8 border-line border-t" />
-        )}
-        <KakaoInquiryButton label="이 컨셉으로 카카오톡 문의" blockOnMobile>
-          이 컨셉으로 문의
-        </KakaoInquiryButton>
-      </div>
+        <div className="px-(--gutter) md:sticky md:top-(--header-h) md:col-start-2 md:row-span-2 md:row-start-1 md:px-0">
+          {concept.components.length > 0 ? (
+            <dl className="mb-8 border-line border-t">
+              <dt className="caps-label mt-4 mb-2 text-muted">구성</dt>
+              <dd>
+                <ul className="columns-2 gap-x-5 text-sm">
+                  {concept.components.map((item) => (
+                    <li key={item} className="break-inside-avoid py-[3px]">
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </dl>
+          ) : null}
+          <KakaoInquiryButton label="이 컨셉으로 카카오톡 문의" blockOnMobile>
+            이 컨셉으로 문의
+          </KakaoInquiryButton>
+        </div>
 
-      {photos.length > 0 ? (
-        <ul aria-label={`${concept.name} 사진`} className="grid grid-cols-2 gap-1 md:col-start-1">
-          {photos.map((photo, index) => (
-            <li
-              key={photo.id}
-              className={`relative w-full ${index === 0 ? 'col-span-2 aspect-[3/2]' : 'aspect-[4/5]'}`}
-            >
-              <SlotPicture
-                image={photo}
-                sizes={
-                  index === 0 ? '(min-width: 768px) 58vw, 100vw' : '(min-width: 768px) 29vw, 50vw'
-                }
-              />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
+        {photos.length > 0 ? (
+          <ul aria-label={`${concept.name} 사진`} className="grid grid-cols-2 gap-1 md:col-start-1">
+            {photos.map((photo, index) => (
+              <li
+                key={photo.id}
+                className={`relative w-full ${index === 0 ? 'col-span-2 aspect-[3/2]' : 'aspect-[4/5]'}`}
+              >
+                <SlotPicture
+                  image={photo}
+                  sizes={
+                    index === 0 ? '(min-width: 768px) 58vw, 100vw' : '(min-width: 768px) 29vw, 50vw'
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+    </>
   );
 }

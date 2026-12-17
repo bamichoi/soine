@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
+  archiveCoverKey,
+  archivePhotosKey,
   conceptCoverKey,
   conceptPhotosKey,
   createSlotReader,
@@ -60,19 +62,6 @@ describe('normalizeSlotGroup', () => {
     );
   });
 
-  test('묶음 값 기본값과 연월 검사', () => {
-    const [item, bad] = normalizeSlotGroup([
-      { id: 'a', src: '/a.jpg', order: 1, takenAt: '2026-11', conceptId: ' baekja ' },
-      { id: 'b', src: '/b.jpg', order: 2, takenAt: '2026-13', wide: true, conceptId: '' },
-    ]);
-    assert.equal(item.wide, false);
-    assert.equal(item.takenAt, '2026-11');
-    assert.equal(item.conceptId, 'baekja');
-    assert.equal(bad.takenAt, null);
-    assert.equal(bad.wide, true);
-    assert.equal(bad.conceptId, null);
-  });
-
   test('배열이 아니면 빈 묶음', () => {
     assert.deepEqual(normalizeSlotGroup(null), []);
   });
@@ -83,7 +72,7 @@ describe('createSlotReader', () => {
     findSlot: (key) =>
       key === 'about-hero' ? Promise.resolve({ src: '/hero.jpg' }) : Promise.resolve(null),
     findSlotGroup: (key) =>
-      key === 'archive'
+      key === 'archive-a-photos'
         ? Promise.resolve([{ id: '1', src: '/1.jpg', order: 1 }])
         : Promise.reject(new Error('network')),
   };
@@ -93,7 +82,7 @@ describe('createSlotReader', () => {
     const hero = await reader.getSlot('about-hero');
     assert.equal(hero?.src, '/hero.jpg');
     assert.equal(hero?.alt, DEFAULT_SLOT_ALT);
-    assert.equal((await reader.getSlotGroup('archive')).length, 1);
+    assert.equal((await reader.getSlotGroup('archive-a-photos')).length, 1);
   });
 
   test('없는 슬롯은 null, 소스가 실패한 묶음은 빈 묶음', async () => {
@@ -101,8 +90,10 @@ describe('createSlotReader', () => {
     assert.deepEqual(await reader.getSlotGroup('home-feature'), []);
   });
 
-  test('컨셉 슬롯 키', () => {
+  test('컨셉·아카이브 슬롯 키', () => {
     assert.equal(conceptCoverKey('baekja'), 'concept-baekja-cover');
     assert.equal(conceptPhotosKey('baekja'), 'concept-baekja-photos');
+    assert.equal(archiveCoverKey('2026-11-baekja'), 'archive-2026-11-baekja-cover');
+    assert.equal(archivePhotosKey('2026-11-baekja'), 'archive-2026-11-baekja-photos');
   });
 });

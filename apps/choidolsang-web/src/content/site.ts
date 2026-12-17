@@ -32,37 +32,16 @@ export const BUSINESS_INFO: { label: string; value: string }[] = [
   { label: '이메일', value: 'OOO@OOO' },
 ];
 
-/** 홈 짧은 소개 (두 줄). */
-export const HOME_INTRO = ['첫 생일상을 차립니다.', '집에서도, 연회장에서도.'];
-
 /**
- * About 글·사진 묶음 문구.
- * TODO: 사용자에게 받을 값 — 아래 문구는 시안 자리표시다.
+ * About 소개 글 (문단마다 한 줄씩).
+ * TODO: 사용자에게 받을 값 — 아래는 자리표시다.
  */
-export const ABOUT_STORIES: { title: string; paragraphs: string[] }[] = [
-  {
-    title: '한 상을 오래 기억하도록',
-    paragraphs: [
-      '초이돌상은 돌상을 빌려 드리고, 원하는 곳에 찾아가 차려 드립니다.',
-      '(브랜드 소개 문단 자리. 2~3문장.)',
-    ],
-  },
-  {
-    title: '찾아가 차립니다',
-    paragraphs: ['(출장 범위·방식 소개 자리.)'],
-  },
-];
+export const ABOUT_INTRO: string[] = ['[소개 글 자리]'];
 
 /**
  * Contact 문구.
- * TODO: 사용자에게 받을 값 — 문의 순서 문구 확인, 답변 시간.
+ * TODO: 사용자에게 받을 값 — 답변 시간.
  */
 export const CONTACT_COPY = {
-  lead: '예약과 상담은 카카오톡 채널로 받습니다.',
-  steps: [
-    '날짜·장소·원하는 컨셉을 보내 주세요.',
-    '가능 여부와 견적을 알려 드립니다.',
-    '예약금을 받으면 확정됩니다.',
-  ],
   replyHours: '답변 시간 OO:OO–OO:OO',
 };

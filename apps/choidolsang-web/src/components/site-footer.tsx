@@ -20,7 +20,7 @@ export function SiteFooter() {
           label="인스타그램"
           className="inline-flex min-h-6 items-center text-[9px] uppercase"
         >
-          Instagram
+          <span className="link-underline">Instagram</span>
         </ExternalTextLink>
       </div>
     </footer>

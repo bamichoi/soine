@@ -3,8 +3,11 @@ import { EmptySlot, SlotPicture } from '@/components/slot-picture';
 import { WORDMARK } from '@/content/site';
 import { getSlotGroup } from '@/lib/slots';
 
+/** 홈 사진은 화면 꽉 찬 3장 (명세 10-2) */
+const HOME_PHOTO_COUNT = 3;
+
 export default async function HomePage() {
-  const photos = await getSlotGroup('home-feature');
+  const photos = (await getSlotGroup('home-feature')).slice(0, HOME_PHOTO_COUNT);
   const hasPhotos = photos.length > 0;
   const headerPhotoProps = hasPhotos ? { [HEADER_PHOTO_ATTR]: '' } : {};
 
@@ -12,11 +15,14 @@ export default async function HomePage() {
     // 사진 이어 보기 + 화면 아래에 고정된 큰 워드마크. 사진 구간이 끝나면 워드마크도 함께 지나가고 바로 푸터다.
     <section aria-label="대표 사진" className="relative" {...headerPhotoProps}>
       {hasPhotos ? (
-        photos.map((photo, index) => (
-          <div key={photo.id} className="relative h-svh w-full">
-            <SlotPicture image={photo} sizes="100vw" eager={index === 0} />
-          </div>
-        ))
+        // 사진 묶음은 2.5s 동안 천천히 나타난다
+        <div className="animate-photos-in">
+          {photos.map((photo, index) => (
+            <div key={photo.id} className="relative h-svh w-full">
+              <SlotPicture image={photo} sizes="100vw" eager={index === 0} />
+            </div>
+          ))}
+        </div>
       ) : (
         // 0장이면 흰 화면 가득 + 가운데 물결 표식, 워드마크는 --ink
         <div className="relative h-svh w-full">

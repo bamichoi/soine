@@ -30,8 +30,6 @@ const SINGLE_SLOTS = new Map<string, RawSlotImage>([
       height: 1200,
     },
   ],
-  ['about-story-1', { src: dummy('about-story-1'), alt: '상차림을 준비하는 손', ...PORTRAIT }],
-  ['about-story-2', { src: dummy('about-story-2'), alt: '돌상 위 소품 가까이', ...PORTRAIT }],
   [
     'contact-side',
     { src: dummy('contact-side'), alt: '연회장에 차린 돌상 옆모습', width: 1200, height: 1800 },
@@ -47,23 +45,46 @@ const SINGLE_SLOTS = new Map<string, RawSlotImage>([
   // concept-modern-white-cover 는 일부러 비워 둔다 (빈 슬롯 모습 확인용).
 ]);
 
-function archiveItem(
-  n: number,
-  conceptId: string | null,
-  takenAt: string | null,
-  wide = false,
-): RawSlotGroupItem {
-  const name = `archive-${String(n).padStart(2, '0')}`;
-  return {
-    id: name,
-    order: n,
-    src: dummy(name),
-    alt: '실제로 차린 돌상 사진',
-    conceptId,
-    takenAt,
-    wide,
-    ...(wide ? WIDE : PORTRAIT),
-  };
+/** 더미 아카이브 사진 한 장. 01·07·12는 가로 사진이다. */
+const WIDE_ARCHIVE = new Set([1, 7, 12]);
+
+function archiveFile(n: number): string {
+  return dummy(`archive-${String(n).padStart(2, '0')}`);
+}
+
+function archiveSize(n: number) {
+  return WIDE_ARCHIVE.has(n) ? WIDE : PORTRAIT;
+}
+
+/** 아카이브 기록 한 건의 사진 묶음. alt를 비워 두면 기록 제목을 쓴다. */
+function archivePhotos(numbers: number[]): RawSlotGroupItem[] {
+  return numbers.map((n, index) => ({
+    id: `p${index + 1}`,
+    order: index + 1,
+    src: archiveFile(n),
+    ...archiveSize(n),
+  }));
+}
+
+/** 아카이브 기록별 사진 번호 (더미 파일 14장을 돌려 쓴다) */
+const ARCHIVE_PHOTOS: [recordId: string, numbers: number[]][] = [
+  ['2026-11-baekja', [1, 4, 8, 11, 14, 2, 5, 9]],
+  ['2026-10-moon-jar', [3, 7, 10, 13, 6, 12, 1]],
+  ['2026-09-deulkkot', [2, 6, 9, 12, 5, 3]],
+  ['2026-08-hanok', [5, 13, 11, 4, 8, 10, 14, 7, 1, 2]],
+  ['2026-07-garden', [13, 12, 6, 9, 3, 10]],
+];
+
+/** 표지: 2026-07-garden은 일부러 비워 둔다 (사진 첫 장을 표지로 쓰는지 확인용). */
+const ARCHIVE_COVERS: [recordId: string, number: number][] = [
+  ['2026-11-baekja', 4],
+  ['2026-10-moon-jar', 3],
+  ['2026-09-deulkkot', 2],
+  ['2026-08-hanok', 5],
+];
+
+for (const [recordId, n] of ARCHIVE_COVERS) {
+  SINGLE_SLOTS.set(`archive-${recordId}-cover`, { src: archiveFile(n), ...archiveSize(n) });
 }
 
 const GROUP_SLOTS = new Map<string, RawSlotGroupItem[]>([
@@ -97,33 +118,6 @@ const GROUP_SLOTS = new Map<string, RawSlotGroupItem[]>([
         width: 2560,
         height: 1440,
       },
-      {
-        id: 'home-feature-4',
-        order: 4,
-        src: dummy('home-feature-4'),
-        alt: '실내 연회장 돌상 전경',
-        width: 2560,
-        height: 1440,
-      },
-    ],
-  ],
-  [
-    'archive',
-    [
-      archiveItem(1, 'baekja', '2026-11', true),
-      archiveItem(2, 'deulkkot', null),
-      archiveItem(3, 'moon-jar', '2026-10'),
-      archiveItem(4, 'baekja', null),
-      archiveItem(5, null, '2026-09'),
-      archiveItem(6, 'deulkkot', '2026-09'),
-      archiveItem(7, 'moon-jar', null, true),
-      archiveItem(8, 'baekja', '2026-08'),
-      archiveItem(9, 'deulkkot', null),
-      archiveItem(10, 'moon-jar', '2026-07'),
-      archiveItem(11, 'baekja', null),
-      archiveItem(12, 'deulkkot', '2026-06', true),
-      archiveItem(13, null, null),
-      archiveItem(14, 'baekja', '2026-05'),
     ],
   ],
   [
@@ -165,6 +159,10 @@ const GROUP_SLOTS = new Map<string, RawSlotGroupItem[]>([
       },
     ],
   ],
+  ...ARCHIVE_PHOTOS.map(([recordId, numbers]): [string, RawSlotGroupItem[]] => [
+    `archive-${recordId}-photos`,
+    archivePhotos(numbers),
+  ]),
 ]);
 
 /** 저장소 안 더미 모듈을 읽는 슬롯 소스. 백엔드 API로 바꿀 때 같은 모양의 소스를 새로 만든다. */

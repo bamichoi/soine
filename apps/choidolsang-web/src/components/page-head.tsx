@@ -1,19 +1,19 @@
-import type { ReactNode } from 'react';
-
 type PageHeadProps = {
+  /** 영문 제목. 화면에는 대문자로 보인다 */
   title: string;
-  lead?: ReactNode;
   /** 위에 사진이 있으면 헤더 높이만큼 띄우지 않는다 */
   afterPhoto?: boolean;
 };
 
-/** 페이지 제목 머리 (산세리프 20px, 2026-12-17 변경) */
-export function PageHead({ title, lead, afterPhoto = false }: PageHeadProps) {
-  const top = afterPhoto ? 'pt-10' : 'pt-[calc(var(--header-h)+40px)]';
+/**
+ * 페이지 제목 머리 (명세 10-3): 12px 대문자, 왼쪽 20px.
+ * 문서 위에서 132px(헤더 60px + 72px)에 놓고, 아래 내용과 17px 띄운다. 설명 문구는 두지 않는다.
+ */
+export function PageHead({ title, afterPhoto = false }: PageHeadProps) {
+  const top = afterPhoto ? 'pt-[72px]' : 'pt-[calc(var(--header-h)+72px)]';
   return (
-    <div className={`px-(--gutter) pb-8 ${top}`}>
-      <h1 className="text-[20px] leading-tight">{title}</h1>
-      {lead ? <p className="mt-2 max-w-[32em] text-muted">{lead}</p> : null}
+    <div className={`px-(--gutter) pb-[17px] ${top}`}>
+      <h1 className="text-[12px] uppercase leading-[normal]">{title}</h1>
     </div>
   );
 }

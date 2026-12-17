@@ -10,12 +10,19 @@ type SlotPictureProps = {
   image: SlotImage | null;
   /** next/image sizes. 칸 폭에 맞춰 넘긴다 */
   sizes: string;
-  /** 칸을 채우는 방식. 크게 보기만 contain */
+  /** 칸을 채우는 방식 (기본 cover) */
   fit?: 'cover' | 'contain';
   /** 첫 화면 사진이면 먼저 받는다 */
   eager?: boolean;
-  /** 빈 슬롯 표식 바탕. 어두운 덮개 위에서는 dark */
-  tone?: 'light' | 'dark';
+  /** 빈 슬롯 모습. 목록 격자에서는 표식 없는 회색 칸(blank) */
+  tone?: SlotTone;
+};
+
+type SlotTone = 'light' | 'blank';
+
+const EMPTY_TONE_CLASS: Record<SlotTone, string> = {
+  light: 'border border-line bg-paper text-ink',
+  blank: 'bg-placeholder',
 };
 
 /** 모바일 전용 사진(srcMobile)을 쓰는 폭 */
@@ -63,6 +70,8 @@ export function SlotPicture({
     sizes,
     loading: eager ? ('eager' as const) : ('lazy' as const),
     fetchPriority: eager ? ('high' as const) : undefined,
+    // 백엔드가 이미 크기별로 줄여 둔 사진은 Next 이미지 최적화를 거치지 않는다
+    unoptimized: /^https?:\/\//.test(image.src),
   };
   const { props: desktop } = getImageProps({ ...common, src: image.src });
   const mobile = image.srcMobile ? getImageProps({ ...common, src: image.srcMobile }).props : null;
@@ -89,12 +98,11 @@ export function SlotPicture({
   );
 }
 
-/** 빈 슬롯 모습: 바탕 + 가운데 물결 표식 */
-export function EmptySlot({ tone = 'light' }: { tone?: 'light' | 'dark' }) {
-  const colors = tone === 'dark' ? 'text-on-photo' : 'border border-line bg-paper text-ink';
+/** 빈 슬롯 모습: 바탕 + 가운데 물결 표식 (blank는 회색 칸만) */
+export function EmptySlot({ tone = 'light' }: { tone?: SlotTone }) {
   return (
-    <div className={`absolute inset-0 flex items-center justify-center ${colors}`}>
-      <Icon name="empty-mark" className="size-[72px] opacity-35" />
+    <div className={`absolute inset-0 flex items-center justify-center ${EMPTY_TONE_CLASS[tone]}`}>
+      {tone === 'blank' ? null : <Icon name="empty-mark" className="size-[72px] opacity-35" />}
     </div>
   );
 }

@@ -5,14 +5,13 @@
 /** 낱장 슬롯 키 */
 export type SingleSlotKey =
   | 'about-hero'
-  | 'about-story-1'
-  | 'about-story-2'
   | 'contact-side'
   | 'site-og'
-  | `concept-${string}-cover`;
+  | `concept-${string}-cover`
+  | `archive-${string}-cover`;
 
 /** 묶음 슬롯 키 */
-export type GroupSlotKey = 'home-feature' | 'archive' | `concept-${string}-photos`;
+export type GroupSlotKey = 'home-feature' | `concept-${string}-photos` | `archive-${string}-photos`;
 
 /** 데이터 소스가 돌려주는 날것의 값. 비었거나 틀린 값이 섞여 있을 수 있다. */
 export type RawSlotImage = {
@@ -28,10 +27,6 @@ export type RawSlotImage = {
 export type RawSlotGroupItem = RawSlotImage & {
   id: string;
   order?: number | null;
-  wide?: boolean | null;
-  conceptId?: string | null;
-  /** 찍은 연월 `YYYY-MM` */
-  takenAt?: string | null;
 };
 
 /** 화면이 받는 정리된 사진 한 장 */
@@ -49,10 +44,6 @@ export type SlotImage = {
 export type SlotGroupItem = SlotImage & {
   id: string;
   order: number;
-  wide: boolean;
-  conceptId: string | null;
-  /** 찍은 연월 `YYYY-MM` */
-  takenAt: string | null;
 };
 
 /** 슬롯 데이터를 꺼내 오는 곳. 더미 모듈이든 백엔드 API든 이 모양만 맞추면 된다. */
@@ -69,7 +60,6 @@ export type SlotOptions = {
 export const DEFAULT_SLOT_ALT = '초이돌상 돌상 사진';
 
 const DEFAULT_FOCAL = 50;
-const TAKEN_AT_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 export function conceptCoverKey(conceptId: string): SingleSlotKey {
   return `concept-${conceptId}-cover`;
@@ -79,7 +69,17 @@ export function conceptPhotosKey(conceptId: string): GroupSlotKey {
   return `concept-${conceptId}-photos`;
 }
 
-function cleanText(value: string | null | undefined): string {
+/** 아카이브 기록 한 건의 표지 사진 */
+export function archiveCoverKey(recordId: string): SingleSlotKey {
+  return `archive-${recordId}-cover`;
+}
+
+/** 아카이브 기록 한 건의 사진 묶음 */
+export function archivePhotosKey(recordId: string): GroupSlotKey {
+  return `archive-${recordId}-photos`;
+}
+
+export function cleanText(value: string | null | undefined): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
@@ -138,19 +138,11 @@ export function normalizeSlotGroup(
     if (!image || id === '') {
       continue;
     }
-    const takenAt = cleanText(raw.takenAt);
     const order =
       typeof raw.order === 'number' && Number.isFinite(raw.order) ? raw.order : Number.MAX_VALUE;
     items.push({
       index,
-      item: {
-        ...image,
-        id,
-        order,
-        wide: raw.wide === true,
-        conceptId: cleanText(raw.conceptId) || null,
-        takenAt: TAKEN_AT_PATTERN.test(takenAt) ? takenAt : null,
-      },
+      item: { ...image, id, order },
     });
   }
   items.sort((a, b) => a.item.order - b.item.order || a.index - b.index);

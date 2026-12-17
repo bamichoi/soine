@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Cormorant_Garamond, Inter } from 'next/font/google';
+import { Cormorant_Garamond } from 'next/font/google';
 import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 import { SiteFooter } from '@/components/site-footer';
@@ -16,17 +16,13 @@ const cormorant = Cormorant_Garamond({
   variable: '--font-cormorant',
 });
 
-// 영문 본문·라벨·버튼: 가는 그로테스크 (가변 글꼴, 본문은 굵기 300)
-const inter = Inter({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-inter',
-});
-
-// 한글 본문. 자체 호스팅(pretendard 패키지의 가변 글꼴). Inter에 없는 글자가 여기로 넘어온다.
+// 본문·라벨·버튼 전체(한글·영문): Pretendard Regular 400 한 가지 (명세 10-2).
+// 자체 호스팅(pretendard 패키지). 굵기를 하나만 쓰므로 가변 글꼴 대신 Regular 파일만 싣는다.
+// 파일이 커서(약 750KB) 미리 받기는 끄고 swap으로 시스템 글꼴 뒤에 바꿔 끼운다.
 const pretendard = localFont({
-  src: '../../node_modules/pretendard/dist/web/variable/woff2/PretendardVariable.woff2',
-  weight: '45 920',
+  src: '../../node_modules/pretendard/dist/web/static/woff2/Pretendard-Regular.woff2',
+  weight: '400',
+  style: 'normal',
   display: 'swap',
   preload: false,
   variable: '--font-pretendard',
@@ -68,7 +64,7 @@ type RootLayoutProps = {
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
-    <html lang="ko" className={`${cormorant.variable} ${inter.variable} ${pretendard.variable}`}>
+    <html lang="ko" className={`${cormorant.variable} ${pretendard.variable}`}>
       <body>
         <a
           href="#main"

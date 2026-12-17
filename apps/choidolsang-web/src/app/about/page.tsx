@@ -1,63 +1,63 @@
 import type { Metadata } from 'next';
-import { CtaBand } from '@/components/cta-band';
-import { HEADER_PHOTO_ATTR } from '@/components/navigation';
-import { PageHead } from '@/components/page-head';
 import { SlotPicture } from '@/components/slot-picture';
-import { ABOUT_STORIES } from '@/content/site';
-import type { SingleSlotKey } from '@/lib/image-slots';
+import { ABOUT_INTRO, BUSINESS_INFO, EXTERNAL_LINKS } from '@/content/site';
 import { getSlot } from '@/lib/slots';
 
 export const metadata: Metadata = {
   title: '소개',
 };
 
-const STORY_SLOTS: SingleSlotKey[] = ['about-story-1', 'about-story-2'];
-
+// 참고 사이트 About 구성 (명세 10-5): 위에 소개 글 20px, 아래 사진 + 오른쪽 연락처 14px.
 export default async function AboutPage() {
-  const [hero, ...storyPhotos] = await Promise.all([
-    getSlot('about-hero'),
-    ...STORY_SLOTS.map((key) => getSlot(key)),
-  ]);
+  const photo = await getSlot('about-hero');
+  const email = BUSINESS_INFO.find((item) => item.label === '이메일')?.value ?? '';
 
   return (
-    <>
-      {/* 사진이 없으면 영역을 없애고 제목부터 시작한다 */}
-      {hero ? (
-        <div className="relative h-[80svh] w-full" {...{ [HEADER_PHOTO_ATTR]: '' }}>
-          <SlotPicture image={hero} sizes="100vw" eager />
-        </div>
-      ) : null}
-      <PageHead title="About" afterPhoto={Boolean(hero)} />
+    <div className="pt-[140px] pb-20">
+      <h1 className="sr-only">About</h1>
+      <div className="px-(--gutter) text-[20px] leading-[28px]">
+        {ABOUT_INTRO.map((paragraph) => (
+          <p key={paragraph}>{paragraph}</p>
+        ))}
+      </div>
 
-      {ABOUT_STORIES.map((story, index) => {
-        const photo = storyPhotos[index] ?? null;
-        const reverse = index % 2 === 1;
-        return (
-          <section
-            key={story.title}
-            aria-labelledby={`about-story-${index}`}
-            className={`grid gap-5 px-(--gutter) py-10 md:py-15 ${photo ? 'md:grid-cols-2 md:items-center md:gap-5' : ''}`}
-          >
-            <div className={reverse && photo ? 'md:order-2' : ''}>
-              <h2 id={`about-story-${index}`} className="mb-4 text-base">
-                {story.title}
-              </h2>
-              {story.paragraphs.map((paragraph) => (
-                <p key={paragraph} className="mb-4 max-w-[30em]">
-                  {paragraph}
-                </p>
-              ))}
+      <div className="mt-[120px] flex flex-col gap-5 md:flex-row">
+        {photo ? (
+          <div className="relative aspect-[738/531] w-full md:w-[72%]">
+            <SlotPicture image={photo} sizes="(min-width: 768px) 72vw, 100vw" />
+          </div>
+        ) : null}
+        <dl className="flex flex-col gap-[23px] px-(--gutter) text-[14px] leading-[1.3] md:pt-[25px] md:pl-0">
+          {EXTERNAL_LINKS.instagram === '' ? null : (
+            <div>
+              <dt className="uppercase">Instagram</dt>
+              <dd>
+                <a href={EXTERNAL_LINKS.instagram} target="_blank" rel="noopener noreferrer">
+                  <span className="link-underline">
+                    {EXTERNAL_LINKS.instagram
+                      .replace(/^https?:\/\/(www\.)?instagram\.com\//, '@')
+                      .replace(/\/$/, '')}
+                  </span>
+                </a>
+              </dd>
             </div>
-            {photo ? (
-              <div className="relative aspect-[4/5] w-full">
-                <SlotPicture image={photo} sizes="(min-width: 768px) 50vw, 100vw" />
-              </div>
-            ) : null}
-          </section>
-        );
-      })}
-
-      <CtaBand />
-    </>
+          )}
+          {EXTERNAL_LINKS.kakaoChannel === '' ? null : (
+            <div>
+              <dt className="uppercase">Kakao Channel</dt>
+              <dd>
+                <a href={EXTERNAL_LINKS.kakaoChannel} target="_blank" rel="noopener noreferrer">
+                  <span className="link-underline">카카오톡 채널</span>
+                </a>
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt className="uppercase">Business Contact</dt>
+            <dd>{email}</dd>
+          </div>
+        </dl>
+      </div>
+    </div>
   );
 }

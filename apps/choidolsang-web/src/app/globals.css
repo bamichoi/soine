@@ -1,18 +1,18 @@
 @import "tailwindcss";
 
-/* 색·글꼴 토큰 (명세 4-1, 4-2 → 2026-12-17 순백·순검정, 가는 산세리프로 변경). 강조색은 두지 않는다. */
+/* 색·글꼴 토큰 (명세 4-1, 4-2 → 2026-12-17 순백·순검정, Pretendard 400 한 가지로 변경). 강조색은 두지 않는다. */
 @theme inline {
   --color-paper: #ffffff;
   --color-ink: #000000;
   --color-muted: #666666;
   --color-line: #e5e5e5;
   --color-on-photo: #ffffff;
-  --color-placeholder: #f2f2f2;
+  --color-placeholder: #eeeeee;
   /* 세리프는 워드마크에만 쓴다 */
   --font-serif: var(--font-cormorant), "Times New Roman", serif;
   --font-sans:
-    var(--font-inter), var(--font-pretendard), -apple-system, BlinkMacSystemFont,
-    "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    var(--font-pretendard), -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    "Noto Sans KR", sans-serif;
 }
 
 :root {
@@ -25,7 +25,7 @@
 @utility caps-label {
   font-family: var(--font-sans);
   font-size: 13px;
-  font-weight: 300;
+  font-weight: 400;
   letter-spacing: normal;
   text-transform: uppercase;
 }
@@ -40,22 +40,75 @@
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-size: 16px;
-    font-weight: 300;
-    line-height: 1.5;
+    font-weight: 400;
+    line-height: normal;
+    letter-spacing: normal;
     -webkit-font-smoothing: antialiased;
     /* 페이지 가로 스크롤 막기. hidden 대신 clip을 써서 sticky가 깨지지 않게 한다. */
     overflow-x: clip;
   }
 
+  /* 키보드로 옮긴 포커스에만 얇은 테두리. 마우스로 덮개를 닫은 뒤 돌려받은 포커스에는 그리지 않는다. */
   :focus-visible {
-    outline: 2px solid currentColor;
+    outline: 1px solid currentColor;
     outline-offset: 3px;
+  }
+
+  [data-pointer-focus]:focus-visible {
+    outline: none;
   }
 
   /* Tailwind 4는 버튼 기본 커서를 default로 둔다. 클릭 가능한 요소는 포인터로 되돌린다. */
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]) {
     cursor: pointer;
+  }
+}
+
+/* 페이지·사진 서서히 나타나기 (명세 10-2) */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@utility animate-page-in {
+  animation: fade-in 1s ease;
+}
+
+@utility animate-photos-in {
+  animation: fade-in 2.5s ease;
+}
+
+/*
+ * 텍스트 링크 밑줄 (명세 10-2). 글자를 감싼 span에 단다.
+ * 평소엔 오른쪽 끝으로 접혀 있고, 링크·버튼에 올리면 왼쪽부터 그어진다. 내려놓으면 오른쪽으로 걷힌다.
+ * 링크 칸(패딩·터치 영역)이 글자보다 넓어도 선은 글자 폭만큼만 그어진다.
+ */
+@utility link-underline {
+  position: relative;
+
+  &::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 1px;
+    background: currentColor;
+    transform: scaleX(0);
+    transform-origin: right;
+    transition: transform 0.3s cubic-bezier(0.45, 0.46, 0.05, 0.96);
+  }
+
+  :is(a, button):is(:hover, :focus-visible) > &::after,
+  :is(a, button):is(:hover, :focus-visible) > * > &::after {
+    transform: scaleX(1);
+    transform-origin: left;
+    transition-duration: 0.5s;
   }
 }
 
