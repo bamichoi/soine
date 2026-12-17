@@ -5,6 +5,7 @@ import { choidolsangFlowGuide } from '@/content/guide/choidolsang/flow';
 import { choidolsangGlossaryGuide } from '@/content/guide/choidolsang/glossary';
 import { choidolsangInquiriesGuide } from '@/content/guide/choidolsang/inquiries';
 import { choidolsangNotificationsGuide } from '@/content/guide/choidolsang/notifications';
+import { choidolsangPortfolioGuide } from '@/content/guide/choidolsang/portfolio';
 import { choidolsangReservationsGuide } from '@/content/guide/choidolsang/reservations';
 import { choidolsangSalesGuide } from '@/content/guide/choidolsang/sales';
 import { choidolsangScheduleGuide } from '@/content/guide/choidolsang/schedule';
@@ -50,6 +51,7 @@ const ARTICLE_PARTS: Record<AdminService, Partial<Record<GuideSlug, GuideArticle
     glossary: [commonGlossaryGuide, choidolsangGlossaryGuide],
     inquiries: [choidolsangInquiriesGuide],
     notifications: [commonNotificationsGuide, choidolsangNotificationsGuide],
+    portfolio: [choidolsangPortfolioGuide],
     reservations: [choidolsangReservationsGuide],
     sales: [choidolsangSalesGuide],
     schedule: [choidolsangScheduleGuide],
@@ -93,6 +95,7 @@ export const GUIDE_TOC: Record<AdminService, GuideTocGroup[]> = {
         'inquiries',
         'reservations',
         'agent',
+        'portfolio',
         'concepts',
         'sales',
         'follow-up',
@@ -166,6 +169,8 @@ const GUIDE_ROUTES: Record<AdminService, GuideRoute[]> = {
     { path: '/choidolsang/concepts/[id]', screen: 'detail', slug: 'concepts' },
     { path: '/choidolsang/concepts/[id]/edit', screen: 'form', slug: 'concepts' },
     { path: '/choidolsang/agent', screen: 'main', slug: 'agent' },
+    { path: '/choidolsang/portfolio', screen: 'list', slug: 'portfolio' },
+    { path: '/choidolsang/portfolio/[slotKey]', screen: 'detail', slug: 'portfolio' },
     { path: '/choidolsang/sales', screen: 'main', slug: 'sales' },
     { path: '/choidolsang/follow-up', screen: 'list', slug: 'follow-up' },
     { path: '/choidolsang/follow-up/new', screen: 'form', slug: 'follow-up' },
